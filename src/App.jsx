@@ -8,6 +8,7 @@ import { SUPER_NAV, SuperViews } from './views/SuperViews';
 import { ADMIN_NAV, AdminViews } from './views/AdminViews';
 import { TEACHER_NAV, TeacherViews } from './views/TeacherViews';
 import { LiveExamRunner, STUDENT_NAV, StudentViews } from './views/StudentViews';
+import { BillingBanner, SchoolBilling } from './views/BillingViews';
 
 const NAV_BY_ROLE = {
   super: SUPER_NAV,
@@ -49,15 +50,29 @@ export function App() {
       setUser(u);
       setView('app');
       setData(null);
+      let d;
       try {
-        await reload();
+        d = await reload();
       } catch (e) {
         if (e.status !== 401) showToast(e.message);
         return;
       }
+      // Back from Paystack checkout (?paystack=1&reference=...): confirm the payment, then open Billing
+      const qs = new URLSearchParams(window.location.search);
+      const payRef = qs.get('reference') || qs.get('trxref');
+      if (payRef && u.role === 'admin') {
+        window.history.replaceState(null, '', window.location.pathname + '#billing');
+        try {
+          const r = await api('POST', '/api/billing/verify', { reference: payRef });
+          d = await reload();
+          showToast(r.paid ? `Payment received. ${r.invoiceId} is now paid. Thank you!` : `Payment not completed (${r.status || 'pending'}). You can try again.`);
+        } catch (e) {
+          showToast(e.message);
+        }
+      }
       const k = window.location.hash.slice(1);
       const nav = NAV_BY_ROLE[u.role] || [];
-      const nextScreen = u.role !== 'gate' && nav.some(n => n[0] === k) ? k : HOME_SCREEN[u.role];
+      const nextScreen = d && d.billingLocked ? 'billing' : u.role !== 'gate' && nav.some(n => n[0] === k) ? k : HOME_SCREEN[u.role];
       setScreen(nextScreen);
       if (u.role !== 'gate' && window.location.hash !== '#' + nextScreen) {
         window.history.replaceState(null, '', window.location.pathname + '#' + nextScreen);
@@ -250,8 +265,9 @@ export function App() {
     );
   } else {
     const role = user.role;
-    const navItems = NAV_BY_ROLE[role] || [];
-    const activeScreen = screen || HOME_SCREEN[role];
+    const locked = role === 'admin' && !!data.billingLocked; // school suspended for an unpaid invoice: billing only
+    const navItems = locked ? [['billing', 'Billing']] : NAV_BY_ROLE[role] || [];
+    const activeScreen = locked ? 'billing' : screen || HOME_SCREEN[role];
     content = (
       <Shell
         role={role}
@@ -267,8 +283,13 @@ export function App() {
       >
         {role === 'super' ? (
           <SuperViews screen={activeScreen} data={data} onNav={navigate} onReload={reload} onToast={showToast} />
+        ) : role === 'admin' && activeScreen === 'billing' ? (
+          <SchoolBilling data={data} onReload={reload} onToast={showToast} />
         ) : role === 'admin' ? (
-          <AdminViews screen={activeScreen} data={data} onNav={navigate} onReload={reload} onToast={showToast} />
+          <>
+            <BillingBanner alert={data.billingAlert} onOpenBilling={() => navigate('billing')} />
+            <AdminViews screen={activeScreen} data={data} onNav={navigate} onReload={reload} onToast={showToast} />
+          </>
         ) : role === 'teacher' ? (
           <TeacherViews screen={activeScreen} data={data} onNav={navigate} onReload={reload} onToast={showToast} />
         ) : (

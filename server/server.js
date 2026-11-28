@@ -12,7 +12,10 @@ const PUBLIC_URL = (process.env.PUBLIC_URL || `http://localhost:${PORT}`).replac
 const WEBHOOK = process.env.NOTIFY_WEBHOOK_URL || '';           // optional: POST {channel,to,subject,body} to an SMS/email relay
 const GOOGLE_CLIENT_ID = process.env.GOOGLE_CLIENT_ID || '';
 const GOOGLE_CLIENT_SECRET = process.env.GOOGLE_CLIENT_SECRET || '';
-const DEV_LINKS = process.env.NODE_ENV !== 'production' && !WEBHOOK; // show reset/invite links in the UI while no real delivery is set up
+// Dev mode is OFF unless you ask for it (npm run dev:server / npm run demo, or DEV_MODE=1) and never runs with NODE_ENV=production.
+// In dev mode, reset/invite links are shown in the UI and Google sign-in can be simulated without real Google keys.
+const DEV_MODE = (process.env.DEV_MODE === '1' || process.argv.includes('--dev')) && process.env.NODE_ENV !== 'production';
+const DEV_LINKS = DEV_MODE && !WEBHOOK; // show reset/invite links in the UI while no real delivery is set up
 const COOKIE_SECURE = /^https:/.test(PUBLIC_URL);
 const IDLE_MS = 30 * 60000, MAX_SESSION_MS = 12 * 3600000;
 const STATIC = path.join(__dirname, '..', 'dist');
@@ -90,6 +93,9 @@ async function emailLink(user, kind, byUser) {
 /* ======================= sessions ======================= */
 function parseCookies(h) { const o = {}; (h || '').split(';').forEach(p => { const i = p.indexOf('='); if (i > 0) o[p.slice(0, i).trim()] = decodeURIComponent(p.slice(i + 1).trim()); }); return o; }
 const setCookie = (res, v, maxAge) => res.setHeader('Set-Cookie', `sis_sid=${v}; Path=/; HttpOnly; SameSite=Lax${COOKIE_SECURE ? '; Secure' : ''}; Max-Age=${maxAge}`);
+// A school suspended automatically for an unpaid invoice keeps one door open: its School Admins can sign in to pay.
+const billingAccessOnly = (u, sc) => !!sc && sc.status === 'Suspended' && sc.suspended_reason === 'billing' && u.role === 'admin';
+const BILLING_LOCK_ROUTES = /^\/api\/(auth\/|data$|billing\/|invoices\/[^/]+$)/;
 function loadSession(req) {
   const t = parseCookies(req.headers.cookie).sis_sid; if (!t) return { none: true };
   const s = one('SELECT s.*, u.id uid FROM sessions s JOIN users u ON u.id=s.user_id WHERE s.token=?', t); if (!s) return { expired: true };
@@ -97,22 +103,30 @@ function loadSession(req) {
   if (now - Date.parse(s.last_seen) > IDLE_MS || now - Date.parse(s.created) > MAX_SESSION_MS) { run('DELETE FROM sessions WHERE token=?', t); return { expired: true }; }
   const u = one('SELECT * FROM users WHERE id=?', s.user_id);
   if (!u || u.status !== 'Active' || u.role === 'gate') { if (u) run('DELETE FROM sessions WHERE user_id=?', u.id); return { expired: true }; }
-  if (u.school_id) { const sc = school(u.school_id); if (sc.status === 'Suspended') { run('DELETE FROM sessions WHERE user_id=?', u.id); return { expired: true }; } }
+  let billingLock = false;
+  if (u.school_id) {
+    const sc = school(u.school_id);
+    if (sc.status === 'Suspended') {
+      if (billingAccessOnly(u, sc)) billingLock = true;
+      else { run('DELETE FROM sessions WHERE user_id=?', u.id); return { expired: true }; }
+    }
+  }
   if (now - Date.parse(s.last_seen) > 30000) run('UPDATE sessions SET last_seen=? WHERE token=?', nowIso(), t);
-  return { user: u, token: t };
+  return { user: u, token: t, billingLock };
 }
 const publicUser = u => { const s = u.school_id ? school(u.school_id) : null; return { id: u.id, name: u.name, email: u.email, role: u.role, studentId: u.student_id, school: s ? { id: s.id, name: s.name, short: s.short, status: s.status, logo: s.logo || '' } : null }; };
+const suspendedHint = sid => school(sid).suspended_reason === 'billing' ? 'Your school has an unpaid SIS invoice. Ask your School Admin to sign in and pay it to restore access.' : 'Contact SIS support or your school office.';
 const loginFails = new Map(); // unknown-email attempt counter, so responses do not reveal which emails exist
 
 /* ======================= router ======================= */
 const ROUTES = [];
-const route = (method, pattern, roles, fn) => ROUTES.push({ method, re: new RegExp('^' + pattern.replace(/:(\w+)/g, '(?<$1>[^/]+)') + '$'), roles, fn });
+const route = (method, pattern, roles, fn) => ROUTES.push({ method, pattern, re: new RegExp('^' + pattern.replace(/:(\w+)/g, '(?<$1>[^/]+)') + '$'), roles, fn });
 const own = (row, u) => { if (!row || row.school_id !== u.school_id) fail(404, 'Not found.'); return row; };
 
 /* ---------- auth ---------- */
 route('GET', '/api/auth/config', null, () => ({
   devLinks: DEV_LINKS,
-  devGoogle: process.env.NODE_ENV !== 'production' && !GOOGLE_CLIENT_ID,
+  devGoogle: DEV_MODE && !GOOGLE_CLIENT_ID,
   googleOAuthEnabled: Boolean(GOOGLE_CLIENT_ID && GOOGLE_CLIENT_SECRET),
   googleClientId: GOOGLE_CLIENT_ID,
   plans: PLANS
@@ -157,7 +171,7 @@ route('POST', '/api/auth/login', null, ({ body, res }) => {
   const email = str(body.email).toLowerCase(), pw = String(body.password || '');
   if (!isEmail(email) || !pw) fail(400, 'Enter your email and password.');
   const u = one('SELECT * FROM users WHERE email=?', email), now = Date.now();
-  if (!u) { const n = (loginFails.get(email) || 0) + 1; loginFails.set(email, n % 5); if (n >= 5) fail(423, 'Account locked.'); fail(401, 'Email or password is incorrect.', { left: 5 - n }); }
+  if (!u) { if (loginFails.size > 10000) loginFails.clear(); const n = (loginFails.get(email) || 0) + 1; loginFails.set(email, n % 5); if (n >= 5) fail(423, 'Account locked.'); fail(401, 'Email or password is incorrect.', { left: 5 - n }); }
   if (u.locked_until && Date.parse(u.locked_until) > now) fail(423, 'Account locked.', { until: u.locked_until });
   if (!u.pw_hash) fail(401, 'This account uses Google Sign-In. Click Continue with Google or reset your password.');
   if (!checkPw(pw, u.pw_hash)) {
@@ -168,7 +182,7 @@ route('POST', '/api/auth/login', null, ({ body, res }) => {
   if (u.role === 'gate') fail(403, 'Separate gate login is deactivated.', { hint: 'Sign in as School Admin and open Gate scanner from the dashboard.' });
   if (u.status === 'Suspended') fail(403, 'This account is deactivated.', { hint: 'Ask your School Admin to restore access.' });
   if (u.status === 'Invited') fail(403, 'This account is not activated yet.', { hint: 'Use the link in your invitation email to set a password.' });
-  if (u.school_id && school(u.school_id).status === 'Suspended') fail(403, "Your school's access is suspended.", { hint: 'Contact SIS support or your school office.' });
+  if (u.school_id && school(u.school_id).status === 'Suspended' && !billingAccessOnly(u, school(u.school_id))) fail(403, "Your school's access is suspended.", { hint: suspendedHint(u.school_id) });
   return issueSession(res, u);
 });
 route('POST', '/api/auth/signup', null, ({ body, res }) => {
@@ -192,7 +206,7 @@ route('POST', '/api/auth/google', null, async ({ body, res }) => {
     }
     email = String(info.email).toLowerCase();
     name = str(info.name || body.name || email.split('@')[0], 100);
-  } else if (process.env.NODE_ENV !== 'production' && !GOOGLE_CLIENT_ID) {
+  } else if (DEV_MODE && !GOOGLE_CLIENT_ID) {
     email = str(body.email, 160).toLowerCase();
     name = str(body.name || email.split('@')[0], 100);
     if (!isEmail(email)) fail(400, 'Enter a valid Gmail or Google email address.', { field: 'em' });
@@ -215,7 +229,7 @@ route('POST', '/api/auth/google', null, async ({ body, res }) => {
   if (existing.role === 'gate') fail(403, 'Separate gate login is deactivated. Sign in as School Admin to use Gate scanner.');
   if (existing.status === 'Suspended') fail(403, 'This account is deactivated.', { hint: 'Ask your School Admin to restore access.' });
   if (existing.status === 'Invited') fail(403, 'This account is not activated yet.', { hint: 'Use the link in your invitation email to set a password.' });
-  if (existing.school_id && school(existing.school_id).status === 'Suspended') fail(403, "Your school's access is suspended.", { hint: 'Contact SIS support or your school office.' });
+  if (existing.school_id && school(existing.school_id).status === 'Suspended' && !billingAccessOnly(existing, school(existing.school_id))) fail(403, "Your school's access is suspended.", { hint: suspendedHint(existing.school_id) });
   return issueSession(res, existing);
 });
 route('POST', '/api/auth/logout', null, ({ session, res }) => { if (session.token) run('DELETE FROM sessions WHERE token=?', session.token); setCookie(res, '', 0); return { ok: true }; });
@@ -356,7 +370,7 @@ function sheetRow(sh, withScores) {
 
 const isSecondaryCls = c => /^(?:JSS|SS)\b/i.test(String(c || '').trim()) || /^(?:JSS|SS)\s*\d/i.test(String(c || '').trim());
 
-route('GET', '/api/data', ['super', 'admin', 'teacher', 'student', 'gate'], ({ user: u }) => {
+route('GET', '/api/data', ['super', 'admin', 'teacher', 'student', 'gate'], ({ user: u, session }) => {
   const base = {
     me: publicUser(u),
     now: nowIso(),
@@ -370,13 +384,14 @@ route('GET', '/api/data', ['super', 'admin', 'teacher', 'student', 'gate'], ({ u
     const month = new Date(); month.setDate(1); month.setHours(0, 0, 0, 0);
     const sms = one("SELECT COUNT(*) n, SUM(status='Sent') ok FROM outbox WHERE channel='sms' AND created>=?", month.toISOString());
     return Object.assign(base, {
-      schools, invoices: all('SELECT i.*, s.name school FROM invoices i JOIN schools s ON s.id=i.school_id ORDER BY i.id DESC'),
+      schools, ...billing.superBundle(),
       users: all("SELECT u.id,u.name,u.email,u.role,u.status,u.last_login,s.short school FROM users u LEFT JOIN schools s ON s.id=u.school_id WHERE u.role<>'student' ORDER BY u.id"),
       audit: all('SELECT * FROM audit ORDER BY at DESC LIMIT 500'), sms: { n: sms.n, ok: sms.ok || 0 }, health: health()
     });
   }
   const s = school(u.school_id), term = activeTerm(u.school_id);
   Object.assign(base, { school: schoolInfo(s), term: term ? { id: term.id, label: termLabel(term) } : null });
+  if (session.billingLock) return Object.assign(base, { billingLocked: true }, billing.adminBundle(s.id));
   if (u.role === 'gate') return Object.assign(base, {
     recent: recentScans(s.id), counts: one("SELECT SUM(arr IS NOT NULL) arr, SUM(dep IS NOT NULL) dep FROM attendance WHERE school_id=? AND date=?", s.id, today()),
     students: studentsOf(s.id, "AND s.status='Active'").map(x => ({ id: x.id, name: x.name, cls: x.cls }))
@@ -420,7 +435,8 @@ route('GET', '/api/data', ['super', 'admin', 'teacher', 'student', 'gate'], ({ u
     terms: all('SELECT * FROM terms WHERE school_id=? ORDER BY id', s.id), resultTerms: termLabels(s.id),
     recent: recentScans(s.id),
     counts: one("SELECT SUM(arr IS NOT NULL) arr, SUM(dep IS NOT NULL) dep FROM attendance WHERE school_id=? AND date=?", s.id, today()),
-    events: eventsFor(s.id, 'admin')
+    events: eventsFor(s.id, 'admin'),
+    ...billing.adminBundle(s.id)
   });
 });
 
@@ -440,7 +456,7 @@ route('POST', '/api/schools', SUPER, async ({ user, body }) => {
 });
 route('POST', '/api/schools/:id/status', SUPER, ({ user, params, body }) => {
   const s = school(+params.id) || fail(404, 'School not found.'), st = body.status === 'Suspended' ? 'Suspended' : 'Active';
-  run('UPDATE schools SET status=? WHERE id=?', st, s.id); if (st === 'Suspended') run('DELETE FROM sessions WHERE user_id IN (SELECT id FROM users WHERE school_id=?)', s.id);
+  run('UPDATE schools SET status=?, suspended_reason=? WHERE id=?', st, st === 'Suspended' ? 'manual' : null, s.id); if (st === 'Suspended') run('DELETE FROM sessions WHERE user_id IN (SELECT id FROM users WHERE school_id=?)', s.id);
   audit(user, (st === 'Suspended' ? 'Suspended ' : 'Reactivated ') + s.name, null); return { ok: true };
 });
 route('DELETE', '/api/schools/:id', SUPER, ({ user, params }) => {
@@ -479,26 +495,8 @@ route('POST', '/api/users/:id/status', SUPER, ({ user, params, body }) => {
   run('UPDATE users SET status=? WHERE id=?', st, u.id); if (st === 'Suspended') run('DELETE FROM sessions WHERE user_id=?', u.id);
   audit(user, (st === 'Suspended' ? 'Suspended ' : 'Restored ') + u.email, null); return { ok: true };
 });
-route('POST', '/api/invoices/:id/remind', SUPER, async ({ user, params }) => {
-  const i = one('SELECT i.*, s.name school FROM invoices i JOIN schools s ON s.id=i.school_id WHERE i.id=?', params.id) || fail(404, 'Invoice not found.');
-  const admin = one("SELECT email FROM users WHERE school_id=? AND role='admin' ORDER BY id LIMIT 1", i.school_id);
-  if (admin) await sendMessage('email', admin.email, 'Payment reminder ' + i.id, `Invoice ${i.id} for ${i.school}: ₦${i.amount.toLocaleString('en-NG')}, due ${i.due}. Please arrange payment.`);
-  audit(user, 'Sent payment reminder for ' + i.id, null); return { ok: true, to: admin ? admin.email : null };
-});
-route('POST', '/api/invoices/:id/paid', SUPER, ({ user, params }) => {
-  const i = one('SELECT * FROM invoices WHERE id=?', params.id) || fail(404, 'Invoice not found.'); run("UPDATE invoices SET status='Paid' WHERE id=?", i.id);
-  audit(user, 'Marked ' + i.id + ' as paid', null); return { ok: true };
-});
-route('POST', '/api/invoices/generate', SUPER, ({ user }) => {
-  const label = 'Term 1, 2026/2027', due = ymd(new Date(Date.now() + 14 * 86400000)); let n = 0;
-  let seq = Math.max(1051, ...all('SELECT id FROM invoices').map(r => +r.id.slice(4) || 0));
-  all("SELECT * FROM schools WHERE status<>'Suspended'").forEach(s => {
-    if (one('SELECT id FROM invoices WHERE school_id=? AND term=?', s.id, label)) return;
-    const price = (PLANS.find(p => p[0] === s.plan) || PLANS[1])[1], count = one("SELECT COUNT(*) n FROM students WHERE school_id=? AND status='Active'", s.id).n;
-    run("INSERT INTO invoices(id,school_id,amount,due,status,term) VALUES(?,?,?,?,'Due',?)", 'INV-' + (++seq), s.id, price * count, due, label); n++;
-  });
-  if (n) audit(user, `Generated ${n} invoice${n > 1 ? 's' : ''} for ${label}`, null); return { ok: true, n };
-});
+/* ---------- billing (see server/billing.js) ---------- */
+const billing = require('./billing')({ route, fail, one, all, run, tx, nowIso, today, ymd, str, school, activeTerm, termLabel, PLANS, sendMessage, audit, PUBLIC_URL, DEV_MODE });
 function health() {
   const t0 = process.hrtime.bigint(); one('SELECT COUNT(*) FROM users'); const dbMs = Number(process.hrtime.bigint() - t0) / 1e6;
   const hour = new Date(Date.now() - 3600000).toISOString(), day = new Date(Date.now() - 86400000).toISOString();
@@ -642,6 +640,7 @@ function saveStudentRegistration(user, body, existingId = null) {
     if (!isDraft) {
       const actTerm = activeTerm(user.school_id);
       if (actTerm) {
+        run('UPDATE students SET billing_term_id=? WHERE id=? AND school_id=? AND billing_term_id IS NULL', actTerm.id, id, user.school_id);
         all("SELECT id FROM sheets WHERE school_id=? AND term_id=? AND class_name=? AND status IN ('Draft','Returned')", user.school_id, actTerm.id, finalCls)
           .forEach(sh => run('INSERT OR IGNORE INTO scores(sheet_id,student_id) VALUES(?,?)', sh.id, id));
       }
@@ -1111,6 +1110,7 @@ function jobs() {
     const now = new Date(), d = today();
     all("SELECT id FROM attempts WHERE status='In progress' AND deadline<?", new Date(Date.now() - 30000).toISOString()).forEach(a => submitAttempt(a.id, false));
     run('DELETE FROM sessions WHERE last_seen<?', new Date(Date.now() - IDLE_MS).toISOString());
+    billing.runDaily().catch(e => console.error('billing job error', e)); // once a day: overdue, reminders, grace period
     if (!isSchoolDay(now)) return;
     all("SELECT * FROM schools WHERE status<>'Suspended'").forEach(s => {
       const cfg = settingsOf(s); if (nowMins() < minsOf(cfg.arrClose) || nowMins() > minsOf(cfg.arrClose) + 120 || one("SELECT 1 FROM daily_jobs WHERE school_id=? AND date=? AND job='absent'", s.id, d)) return;
@@ -1128,13 +1128,18 @@ const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; ch
 const SEC_HEADERS = { 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'same-origin', 'X-Frame-Options': 'DENY',
   'Content-Security-Policy': "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data: blob:; media-src 'self' blob:; connect-src 'self'; frame-ancestors 'none'" };
 function sendJson(res, status, obj) { const b = JSON.stringify(obj); res.writeHead(status, Object.assign({ 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' }, SEC_HEADERS)); res.end(b); }
+function readRaw(req) {
+  return new Promise((resolve, reject) => { let size = 0; const chunks = []; req.on('data', c => { size += c.length; if (size > 1e6) { reject(new HttpError(413, 'Request too large.')); req.destroy(); } else chunks.push(c); });
+    req.on('end', () => resolve(Buffer.concat(chunks))); req.on('error', reject); });
+}
 function readBody(req) {
   return new Promise((resolve, reject) => { let size = 0; const chunks = []; req.on('data', c => { size += c.length; if (size > 5e6) { reject(new HttpError(413, 'Request too large.')); req.destroy(); } else chunks.push(c); });
     req.on('end', () => { if (!chunks.length) return resolve({}); try { resolve(JSON.parse(Buffer.concat(chunks).toString('utf8'))); } catch { reject(new HttpError(400, 'Invalid JSON.')); } }); req.on('error', reject); });
 }
 function serveStatic(req, res, pathname) {
-  let p = decodeURIComponent(pathname); if (p === '/' || !path.extname(p)) p = '/index.html';
-  const file = path.normalize(path.join(STATIC, p)); if (!file.startsWith(STATIC)) { res.writeHead(403); return res.end(); }
+  let p; try { p = decodeURIComponent(pathname); } catch { res.writeHead(400); return res.end(); }
+  if (p === '/' || !path.extname(p)) p = '/index.html';
+  const file = path.normalize(path.join(STATIC, p)); if (!file.startsWith(STATIC + path.sep)) { res.writeHead(403); return res.end(); }
   fs.readFile(file, (err, data) => {
     if (err) { res.writeHead(404, { 'Content-Type': 'text/plain' }); return res.end('Not found'); }
     res.writeHead(200, Object.assign({ 'Content-Type': TYPES[path.extname(file)] || 'application/octet-stream', 'Cache-Control': p === '/index.html' ? 'no-cache' : 'public, max-age=300' }, SEC_HEADERS)); res.end(data);
@@ -1143,11 +1148,16 @@ function serveStatic(req, res, pathname) {
 const server = http.createServer(async (req, res) => {
   const url = new URL(req.url, 'http://x'), pathname = url.pathname;
   if (!pathname.startsWith('/api/')) return serveStatic(req, res, pathname);
+  if (pathname === '/api/paystack/webhook' && req.method === 'POST') {
+    try { const status = billing.handleWebhook(await readRaw(req), req.headers); return sendJson(res, status, status === 200 ? { ok: true } : { error: 'Rejected.' }); }
+    catch (e) { console.error('paystack webhook', e); return sendJson(res, 500, { error: 'Webhook error.' }); }
+  }
   try {
     const r = ROUTES.find(r => r.method === req.method && r.re.test(pathname)); if (!r) fail(404, 'Not found.');
     if (req.method !== 'GET' && !/^application\/json/.test(req.headers['content-type'] || '')) fail(415, 'Send JSON.'); // blocks cross-site form posts (CSRF)
     const session = loadSession(req);
     if (r.roles) { if (!session.user) fail(401, 'Your session has ended. Please sign in again.', { expired: !!session.expired }); if (!r.roles.includes(session.user.role)) fail(403, "You don't have permission to do that."); }
+    if (session.billingLock && !BILLING_LOCK_ROUTES.test(r.pattern)) fail(403, "Your school's access is paused because of an unpaid invoice. Pay it on the Billing page to restore access.", { billingLock: true });
     const body = req.method === 'GET' ? {} : await readBody(req);
     const out = await r.fn({ req, res, session, user: session.user, body, params: r.re.exec(pathname).groups || {}, query: Object.fromEntries(url.searchParams) });
     sendJson(res, 200, out || { ok: true });
@@ -1156,5 +1166,9 @@ const server = http.createServer(async (req, res) => {
     console.error(e); sendJson(res, 500, { error: 'Something went wrong on the server. Please try again.' });
   }
 });
-server.listen(PORT, HOST, () => console.log(`SIS running at ${PUBLIC_URL}  (notifications: ${WEBHOOK ? 'webhook ' + WEBHOOK : 'printed to this console'})`));
+server.listen(PORT, HOST, () => {
+  console.log(`SIS running at ${PUBLIC_URL}  (notifications: ${WEBHOOK ? 'webhook ' + WEBHOOK : 'printed to this console'})`);
+  if (DEV_MODE) console.log('DEV MODE is ON: reset/invite links show in the UI and Google sign-in is simulated. Never use dev mode on a live server.');
+});
+server.billing = billing; // used by the tests
 module.exports = server;

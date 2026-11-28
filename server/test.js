@@ -8,8 +8,11 @@ const path = require('node:path');
 const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'sis-test-'));
 process.env.SIS_DB = path.join(tmpDir, 'test.db');
 process.env.PORT = '0';
+process.env.DEV_MODE = '1';
 
 const server = require('./server');
+const dbm = require('./db');
+const crypto = require('node:crypto');
 let baseUrl = '';
 
 async function req(method, urlPath, body, cookie) {
@@ -485,5 +488,133 @@ describe('SIS full-stack integration', () => {
     // Admin deletes event
     const delEv = await req('DELETE', `/api/events/${postTeachersOnly.json.id}`, undefined, adminCookie);
     assert.equal(delEv.status, 200);
+  });
+  it('bills per term, carries late students forward, automates overdue/reminders/suspension, and takes payments', async () => {
+    const superCookie = await loginAs('super@sis.app');
+    const billing = server.billing;
+    const fullStudent = (first, phone) => ({
+      firstName: first, middleName: 'Test', surname: 'Pupil', gender: 'Female', dob: '2013-05-12',
+      photo: 'data:image/jpeg;base64,/9j/4AAQSkZJRgABAQEASABIAAD/', nationality: 'Nigerian', stateOrigin: 'Lagos', lga: 'Ikeja', address: '1 Test Road, Ikeja',
+      admissionType: 'Transfer', admissionDate: '2026-11-28', session: '2026/2027', term: 'Term 1',
+      section: 'Junior Secondary', classLevel: 'JSS 1', arm: 'A', boarding: 'Day', prevSchool: 'Oak College',
+      guardian: { name: 'Mrs. Pupil', rel: 'Mother', phone, email: 'parent.' + first.toLowerCase() + '@example.com', occupation: 'Trader', address: '1 Test Road, Ikeja', emergName: 'Mr. Pupil', emergPhone: '08031234588' },
+      medical: { bloodGroup: 'O+', genotype: 'AA', allergies: 'None', conditions: 'None', specialNeeds: 'None' },
+      documents: { passport: 'p.jpg', prevResult: 'r.pdf', transferCert: 't.pdf' },
+      confirmation: { accurate: true, rules: true, dataConsent: true, signerName: 'Mrs. Pupil' }
+    });
+
+    // Onboard a new school, activate its admin, switch it from Trial to Active
+    const ob = await req('POST', '/api/schools', { name: 'Billing Test College', email: 'admin@billingtest.sch', city: 'Lagos', plan: 'Basic' }, superCookie);
+    assert.equal(ob.status, 200);
+    const tok = new URL(ob.json.devLink).searchParams.get('t');
+    assert.equal((await req('POST', '/api/auth/invite', { token: tok, password: 'Billing123', terms: true })).status, 200);
+    const sd = await req('GET', '/api/data', undefined, superCookie);
+    const sch = sd.json.schools.find(x => x.name === 'Billing Test College');
+    // Trial schools are not billed
+    let gen = await req('POST', '/api/invoices/generate', {}, superCookie);
+    assert.equal(gen.status, 200);
+    assert.ok(!gen.json.made.some(m => m.school === 'Billing Test College'));
+    assert.equal((await req('POST', `/api/schools/${sch.id}/status`, { status: 'Active' }, superCookie)).status, 200);
+
+    const login = await req('POST', '/api/auth/login', { email: 'admin@billingtest.sch', password: 'Billing123' });
+    const admin = login.cookie.split(';')[0];
+    for (const [n, ph] of [['Ada', '08031110001'], ['Bayo', '08031110002']]) {
+      assert.equal((await req('POST', '/api/students', fullStudent(n, ph), admin)).status, 200);
+    }
+
+    // Term 1 invoice: 2 students x N900 (Basic), due in 14 days by default
+    gen = await req('POST', '/api/invoices/generate', {}, superCookie);
+    const inv1 = gen.json.made.find(m => m.school === 'Billing Test College');
+    assert.ok(inv1);
+    assert.equal(inv1.students, 2);
+    assert.equal(inv1.carried, 0);
+    assert.equal(inv1.amount, 1800);
+    assert.equal(inv1.due, billing.addDays(dbm.ymd(new Date()), 14));
+    // Generating again does not bill the same term twice
+    gen = await req('POST', '/api/invoices/generate', {}, superCookie);
+    assert.ok(!gen.json.made.some(m => m.school === 'Billing Test College'));
+
+    // A student added after the invoice is carried into next term's invoice
+    assert.equal((await req('POST', '/api/students', fullStudent('Chika', '08031110003'), admin)).status, 200);
+    assert.equal((await req('PUT', '/api/billing/settings', { dueDays: 30, graceDays: 7, reminders: [-3, 0, 3], graceAction: 'banner' }, superCookie)).status, 200);
+    assert.equal((await req('POST', '/api/terms/close', {}, admin)).status, 200);
+    gen = await req('POST', '/api/invoices/generate', {}, superCookie);
+    const inv2 = gen.json.made.find(m => m.school === 'Billing Test College');
+    assert.ok(inv2);
+    assert.equal(inv2.students, 3);
+    assert.equal(inv2.carried, 1);
+    assert.equal(inv2.amount, 4 * 900);
+    assert.equal(inv2.due, billing.addDays(dbm.ymd(new Date()), 30));
+    const detail = await req('GET', `/api/invoices/${inv2.id}`, undefined, admin);
+    assert.equal(detail.status, 200);
+    assert.equal(detail.json.carried.length, 1);
+    assert.ok(detail.json.lines.some(l => l.label.startsWith('Late additions from Term 1')));
+    // Other schools cannot see this invoice
+    const otherAdmin = await loginAs('admin@greenfield.sch');
+    assert.equal((await req('GET', `/api/invoices/${inv2.id}`, undefined, otherAdmin)).status, 404);
+
+    // Settle term 1 manually so only inv2 is open
+    assert.equal((await req('POST', `/api/invoices/${inv1.id}/paid`, {}, superCookie)).status, 200);
+
+    // Reminder 3 days before the due date (sent once)
+    const outboxFor = id => dbm.all("SELECT * FROM outbox WHERE subject LIKE ?", `%${id}%`).length;
+    await billing.runDaily({ date: billing.addDays(inv2.due, -3), force: true });
+    assert.equal(outboxFor(inv2.id), 1);
+    await billing.runDaily({ date: billing.addDays(inv2.due, -3), force: true });
+    assert.equal(outboxFor(inv2.id), 1);
+    let ad = await req('GET', '/api/data', undefined, admin);
+    assert.ok(ad.json.invoices.find(i => i.id === inv2.id));
+
+    // Overdue the day after the due date
+    await billing.runDaily({ date: billing.addDays(inv2.due, 1), force: true });
+    assert.equal(dbm.one('SELECT status FROM invoices WHERE id=?', inv2.id).status, 'Overdue');
+    assert.equal(billing.schoolAlert(sch.id, billing.addDays(inv2.due, 1)).level, 'bad');
+
+    // Banner mode: nothing is suspended after the grace period
+    await billing.runDaily({ date: billing.addDays(inv2.due, 9), force: true });
+    assert.equal(dbm.one('SELECT status FROM schools WHERE id=?', sch.id).status, 'Active');
+
+    // Suspend mode: the school is suspended after the grace period
+    await req('PUT', '/api/billing/settings', { dueDays: 30, graceDays: 7, reminders: [-3, 0, 3], graceAction: 'suspend' }, superCookie);
+    const sum = await billing.runDaily({ date: billing.addDays(inv2.due, 9), force: true });
+    assert.ok(sum.suspended >= 1); // seeded schools with old unpaid invoices are suspended too
+    const susp = dbm.one('SELECT status, suspended_reason FROM schools WHERE id=?', sch.id);
+    assert.deepEqual([susp.status, susp.suspended_reason], ['Suspended', 'billing']);
+
+    // The School Admin can still sign in, but only to pay
+    const relog = await req('POST', '/api/auth/login', { email: 'admin@billingtest.sch', password: 'Billing123' });
+    assert.equal(relog.status, 200);
+    const locked = relog.cookie.split(';')[0];
+    ad = await req('GET', '/api/data', undefined, locked);
+    assert.equal(ad.json.billingLocked, true);
+    const blocked = await req('POST', '/api/students', fullStudent('Dayo', '08031110004'), locked);
+    assert.equal(blocked.status, 403);
+    assert.equal(blocked.json.billingLock, true);
+
+    // Pay (dev mode without Paystack = simulated payment) -> access restored automatically
+    const pay = await req('POST', `/api/billing/invoices/${inv2.id}/pay`, {}, locked);
+    assert.equal(pay.json.simulate, true);
+    assert.equal((await req('POST', `/api/billing/invoices/${inv2.id}/simulate`, {}, locked)).status, 200);
+    assert.equal(dbm.one('SELECT status FROM invoices WHERE id=?', inv2.id).status, 'Paid');
+    assert.equal(dbm.one('SELECT status FROM schools WHERE id=?', sch.id).status, 'Active');
+    ad = await req('GET', '/api/data', undefined, locked);
+    assert.equal(ad.json.billingLocked, undefined);
+
+    // Paystack webhook: rejected without the key, rejected with a bad signature, settles with a valid one
+    const inv3 = dbm.one("SELECT * FROM invoices WHERE status<>'Paid' AND school_id=2");
+    dbm.run("INSERT INTO payments(reference,invoice_id,school_id,amount,provider,status,created) VALUES('TESTREF1',?,?,?,'Paystack','Pending',?)", inv3.id, inv3.school_id, inv3.amount, new Date().toISOString());
+    const body = JSON.stringify({ event: 'charge.success', data: { reference: 'TESTREF1', status: 'success', amount: inv3.amount * 100, currency: 'NGN', channel: 'card' } });
+    const hook = sig => fetch(baseUrl + '/api/paystack/webhook', { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-paystack-signature': sig }, body });
+    assert.equal((await hook('x')).status, 404);
+    process.env.PAYSTACK_SECRET_KEY = 'sk_test_dummy';
+    try {
+      assert.equal((await hook('0'.repeat(128))).status, 401);
+      const sig = crypto.createHmac('sha512', 'sk_test_dummy').update(body).digest('hex');
+      assert.equal((await hook(sig)).status, 200);
+      assert.equal(dbm.one('SELECT status FROM invoices WHERE id=?', inv3.id).status, 'Paid');
+      assert.equal(dbm.one("SELECT status FROM payments WHERE reference='TESTREF1'").status, 'Success');
+    } finally {
+      delete process.env.PAYSTACK_SECRET_KEY;
+    }
   });
 });

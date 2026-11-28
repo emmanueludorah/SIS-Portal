@@ -162,6 +162,29 @@ ensureCols('exams', [
   ['kind', "TEXT NOT NULL DEFAULT 'Exam'"]
 ]);
 
+/* ---------- billing ---------- */
+db.exec(`
+CREATE TABLE IF NOT EXISTS invoice_items(id INTEGER PRIMARY KEY, invoice_id TEXT NOT NULL REFERENCES invoices(id) ON DELETE CASCADE, term_id INTEGER, student_id TEXT,
+  student_name TEXT, kind TEXT NOT NULL, unit INTEGER NOT NULL, amount INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS invoice_reminders(invoice_id TEXT NOT NULL REFERENCES invoices(id) ON DELETE CASCADE, offset_days INTEGER NOT NULL, sent TEXT NOT NULL, skipped INTEGER NOT NULL DEFAULT 0,
+  PRIMARY KEY(invoice_id, offset_days));
+CREATE TABLE IF NOT EXISTS payments(reference TEXT PRIMARY KEY, invoice_id TEXT NOT NULL REFERENCES invoices(id) ON DELETE CASCADE, school_id INTEGER NOT NULL, amount INTEGER NOT NULL,
+  provider TEXT NOT NULL, status TEXT NOT NULL, created TEXT NOT NULL, paid_at TEXT, channel TEXT, error TEXT);
+CREATE TABLE IF NOT EXISTS platform_settings(key TEXT PRIMARY KEY, value TEXT NOT NULL);
+CREATE INDEX IF NOT EXISTS ix_items_invoice ON invoice_items(invoice_id);
+CREATE INDEX IF NOT EXISTS ix_items_term ON invoice_items(term_id, student_id);
+`);
+ensureCols('invoices', [
+  ['term_id', 'INTEGER'], ['created', 'TEXT'], ['students', 'INTEGER'], ['paid_at', 'TEXT'], ['paid_via', 'TEXT']
+]);
+// billing_term_id = the term in which the student first became Active (used to bill students added after an invoice)
+ensureCols('students', [['billing_term_id', 'INTEGER']]);
+// why a school is suspended: 'billing' (automatic, unpaid invoice) or 'manual' (Super Admin)
+ensureCols('schools', [['suspended_reason', 'TEXT']]);
+// link older invoices to their term so a term is never billed twice
+run(`UPDATE invoices SET term_id=(SELECT t.id FROM terms t WHERE t.school_id=invoices.school_id AND t.name || ', ' || t.session = invoices.term)
+  WHERE term_id IS NULL AND term IS NOT NULL`);
+
 // One-time curriculum sync for pre-existing local databases missing the revised subjects
 if (one('SELECT COUNT(*) n FROM schools').n && !one("SELECT 1 FROM assignments WHERE subject='Digital Technologies'")) {
   all("SELECT school_id, name, department FROM classes WHERE name LIKE 'JSS%' OR name LIKE 'SS%'").forEach(c => {
@@ -263,6 +286,7 @@ function seed() {
       const status = s[0] === 'SIS/24/008' ? 'Deactivated' : (i >= 8 + 6 && i < 8 + 10) ? 'Not issued' : 'Active';
       run('INSERT INTO cards(student_id,status,ver,issued) VALUES(?,?,1,?)', s[0], status, status === 'Not issued' ? null : '2024-09-20');
     });
+    run("UPDATE students SET billing_term_id=(SELECT id FROM terms WHERE school_id=1 AND name='Term 1') WHERE school_id=1 AND status='Active'");
     addUser(1, 'Tolu Adeyemi', 'student@greenfield.sch', 'student', 'Active', daysAgo(1), 'SIS/24/001');
     const S = stu.map(s => ({ id: s[0], name: s[1], cls: s[2] }));
 
@@ -376,9 +400,12 @@ function seed() {
       .forEach(a => run('INSERT INTO audit(at,who,school_id,school,msg) VALUES(?,?,?,?,?)', iso(at(daysAgo(a[0]), a[1], a[2])), a[3], a[4], a[5], a[6]));
 
     // invoices
-    [['INV-1048', 6, 980 * 1500, '2026-11-05', 'Paid'], ['INV-1049', 3, 860 * 1500, '2026-11-10', 'Overdue'], ['INV-1050', 1, 1240 * 1500, '2026-11-15', 'Paid'],
-      ['INV-1051', 2, 2150 * 1800, '2026-11-30', 'Due'], ['INV-1043', 5, 1530 * 1800, '2026-10-28', 'Overdue']]
-      .forEach(i => run("INSERT INTO invoices(id,school_id,amount,due,status,term) VALUES(?,?,?,?,?,'Term 1, 2026/2027')", ...i));
+    [['INV-1048', 6, 980 * 1500, '2026-11-05', 'Paid', 980], ['INV-1049', 3, 860 * 1500, '2026-11-10', 'Overdue', 860], ['INV-1050', 1, 1240 * 1500, '2026-11-15', 'Paid', 1240],
+      ['INV-1051', 2, 2150 * 1800, '2026-11-30', 'Due', 2150], ['INV-1043', 5, 1530 * 1800, '2026-10-28', 'Overdue', 1530]]
+      .forEach(i => run(`INSERT INTO invoices(id,school_id,amount,due,status,term,term_id,created,students,paid_at,paid_via)
+        VALUES(?,?,?,?,?,'Term 1, 2026/2027',(SELECT id FROM terms WHERE school_id=? AND name='Term 1'),?,?,?,?)`,
+        i[0], i[1], i[2], i[3], i[4], i[1], iso(daysAgo(20)), i[5], i[4] === 'Paid' ? iso(daysAgo(5)) : null, i[4] === 'Paid' ? 'Manual' : null));
+    run("UPDATE schools SET suspended_reason='manual' WHERE status='Suspended'");
   });
   return true;
 }

@@ -20,6 +20,7 @@ import {
   inputCls
 } from '../components/ui';
 import { LinkModal } from '../components/LinkModal';
+import { BillingSettingsCard, InvoiceModal } from './BillingViews';
 
 export const SUPER_NAV = [
   ['overview', 'Overview'],
@@ -46,6 +47,7 @@ export function SuperViews({ screen, data, onNav, onReload, onToast }) {
   const [confirm, setConfirm] = useState(null);
   const [busy, setBusy] = useState(false);
   const [linkModal, setLinkModal] = useState(null);
+  const [viewInv, setViewInv] = useState(null);
 
   const runConfirm = async fn => {
     setBusy(true);
@@ -393,12 +395,13 @@ export function SuperViews({ screen, data, onNav, onReload, onToast }) {
               onClick={() =>
                 setConfirm({
                   title: 'Generate invoices for this term?',
-                  msg: 'One invoice is created for each active or trial school that has no invoice for Term 1, 2026/2027 yet, based on its active students and plan price. Due in 14 days.',
+                  msg: `Each active school without an invoice for its current term gets one: plan price × active students, plus students added after last term's invoice (late additions). Trial and suspended schools are skipped. Due in ${data.billingSettings.dueDays} days.`,
                   label: 'Generate invoices',
                   run: () => runConfirm(async () => {
                     const r = await api('POST', '/api/invoices/generate');
                     await onReload();
-                    onToast(r.n ? `${plural(r.n, 'invoice')} generated.` : 'Every school already has an invoice for this term.');
+                    const late = r.made.reduce((a, m) => a + m.carried, 0);
+                    onToast(r.n ? `${plural(r.n, 'invoice')} generated${late ? `, including ${plural(late, 'late addition')}` : ''}.` : 'No new invoices: every active school is already billed for its current term.');
                   })
                 })
               }
@@ -423,8 +426,8 @@ export function SuperViews({ screen, data, onNav, onReload, onToast }) {
               onClick={() =>
                 downloadCsv(
                   'sis-invoices.csv',
-                  [['Invoice', 'School', 'Amount (NGN)', 'Due', 'Status', 'Term']].concat(
-                    invs.map(i => [i.id, i.school, i.amount, i.due, i.status, i.term])
+                  [['Invoice', 'School', 'Term', 'Students', 'Late additions', 'Amount (NGN)', 'Due', 'Status', 'Paid on', 'Paid via']].concat(
+                    invs.map(i => [i.id, i.school, i.term, i.students ?? '', i.carried || 0, i.amount, i.due, i.status, i.paid_at ? i.paid_at.slice(0, 10) : '', i.paid_via || ''])
                   )
                 )
               }
@@ -434,21 +437,26 @@ export function SuperViews({ screen, data, onNav, onReload, onToast }) {
           }
         >
           <DataTable
-            heads={['Invoice', 'School', { label: 'Amount', num: true }, 'Due', 'Status', 'Actions']}
+            heads={['Invoice', 'School', 'Term', { label: 'Amount', num: true }, 'Due', 'Status', 'Actions']}
             empty={<EmptyBox title="No invoices yet" />}
           >
             {invs.map(i => (
               <tr key={i.id}>
                 <td>{i.id}</td>
                 <td>{i.school}</td>
+                <td>{i.term}{i.carried ? <span className="block text-[11px] text-[#4B5A6D]">+{i.carried} late</span> : null}</td>
                 <td className="text-center">{naira(i.amount)}</td>
                 <td>{fmtDay(i.due)}</td>
                 <td><Chip label={i.status} /></td>
                 <td>
                   {i.status === 'Paid' ? (
-                    <span className="text-[12px] text-[#4B5A6D]">Settled</span>
+                    <div className="flex gap-2 items-center">
+                      <span className="text-[12px] text-[#4B5A6D]">Settled{i.paid_via ? ` · ${i.paid_via}` : ''}</span>
+                      <Button variant="ghost" size="sm" onClick={() => setViewInv(i.id)}>View</Button>
+                    </div>
                   ) : (
                     <div className="flex gap-2">
+                      <Button variant="ghost" size="sm" onClick={() => setViewInv(i.id)}>View</Button>
                       <Button
                         variant="secondary"
                         size="sm"
@@ -487,6 +495,9 @@ export function SuperViews({ screen, data, onNav, onReload, onToast }) {
             ))}
           </DataTable>
         </Card>
+
+        <BillingSettingsCard settings={data.billingSettings} paystackEnabled={data.paystackEnabled} onReload={onReload} onToast={onToast} />
+        <InvoiceModal invoiceId={viewInv} onClose={() => setViewInv(null)} onToast={onToast} />
 
         <Card title="Plans">
           <DataTable heads={['Plan', 'Price per student / term', 'Includes']}>
