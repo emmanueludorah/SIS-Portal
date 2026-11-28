@@ -928,4 +928,63 @@ describe('SIS full-stack integration', () => {
     assert.deepEqual([s3.status, s3.trial_ends], ['Trial', billing.addDays(slow.sch.trial_ends, 14)]);
     assert.equal((await req('POST', `/api/schools/${early.sch.id}/trial`, { days: 14 }, sup)).status, 400); // already active
   });
+  it('lets school admins message SIS support and shows app updates on the notification bell', async () => {
+    const sup = await loginAs('super@sis.app'), admin = await loginAs('admin@greenfield.sch');
+    const teacher = await loginAs('teacher@greenfield.sch'), student = await loginAs('student@greenfield.sch');
+    const shot = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
+
+    // only School Admins can open a support conversation
+    assert.equal((await req('POST', '/api/support', { subject: 'Hi', body: 'Hello there' }, teacher)).status, 403);
+    assert.equal((await req('GET', '/api/support', undefined, student)).status, 403);
+    assert.equal((await req('POST', '/api/support', { subject: '', body: '' }, admin)).status, 400);
+    const made = await req('POST', '/api/support', { category: 'Problem / bug', subject: 'Report cards not printing', body: 'When I click print nothing happens.', attachment: shot }, admin);
+    assert.equal(made.status, 200);
+    const id = made.json.id;
+    assert.equal(dbm.all("SELECT * FROM outbox WHERE to_addr='super@sis.app' AND subject LIKE '%Report cards not printing%'").length, 1);
+
+    // the Super Admin sees it on the bell; another school can't see it at all
+    let sd = await req('GET', '/api/data', undefined, sup);
+    assert.ok(sd.json.supportUnread >= 1);
+    assert.ok(sd.json.supportRecent.some(t => t.title === 'Greenfield Secondary School: Report cards not printing'));
+    const other = await loginAs('admin@kingscrest.sch');
+    assert.equal((await req('GET', `/api/support/${id}`, undefined, other)).status, 404);
+    assert.ok(!(await req('GET', '/api/support', undefined, other)).json.tickets.some(t => t.id === id));
+
+    // Super Admin opens (marks read) and replies
+    const th = await req('GET', `/api/support/${id}`, undefined, sup);
+    assert.match(th.json.messages[0].attachment, /^\/uploads\/support\/[a-f0-9]{64}\.png$/);
+    sd = await req('GET', '/api/data', undefined, sup);
+    assert.ok(!sd.json.supportRecent.some(t => t.id === id));
+    assert.equal((await req('POST', `/api/support/${id}/reply`, { body: 'Thanks, this is fixed now. Please try again.' }, sup)).status, 200);
+    assert.equal(dbm.one('SELECT status FROM support_tickets WHERE id=?', id).status, 'Answered');
+    assert.equal(dbm.all("SELECT * FROM outbox WHERE to_addr='admin@greenfield.sch' AND subject LIKE 'SIS Support replied%'").length, 1);
+
+    // the School Admin gets a badge until they open it; replies come from "SIS Support"
+    let ad = await req('GET', '/api/data', undefined, admin);
+    assert.equal(ad.json.supportUnread, 1);
+    assert.equal(ad.json.supportRecent[0].title, 'Support replied: Report cards not printing');
+    const at = await req('GET', `/api/support/${id}`, undefined, admin);
+    assert.equal(at.json.messages[1].author, 'SIS Support');
+    ad = await req('GET', '/api/data', undefined, admin);
+    assert.equal(ad.json.supportUnread, 0);
+    assert.equal((await req('POST', `/api/support/${id}/reply`, { body: 'Working now, thank you!' }, admin)).status, 200);
+    assert.equal(dbm.one('SELECT status FROM support_tickets WHERE id=?', id).status, 'Open');
+    assert.equal((await req('POST', `/api/support/${id}/status`, { status: 'Resolved' }, admin)).status, 200);
+
+    // app updates: only the Super Admin posts; each audience sees its own; badge clears when the bell is opened
+    assert.equal((await req('POST', '/api/updates', { title: 'Hello', body: 'Not allowed' }, teacher)).status, 403);
+    const u1 = await req('POST', '/api/updates', { title: 'New: print all report cards', body: 'You can now print a whole class at once.', audience: 'admin' }, sup);
+    assert.equal(u1.status, 200);
+    ad = await req('GET', '/api/data', undefined, admin);
+    assert.equal(ad.json.updatesUnread, 1);
+    assert.equal(ad.json.updates[0].title, 'New: print all report cards');
+    assert.equal((await req('GET', '/api/data', undefined, teacher)).json.updatesUnread, 0);
+    await req('POST', '/api/updates', { title: 'Faster pages', body: 'Photos now load much faster.', audience: 'all' }, sup);
+    assert.equal((await req('GET', '/api/data', undefined, teacher)).json.updatesUnread, 1);
+    assert.equal((await req('GET', '/api/data', undefined, student)).json.updatesUnread, 1);
+    assert.equal((await req('GET', '/api/data', undefined, admin)).json.updatesUnread, 2);
+    assert.equal((await req('POST', '/api/updates/seen', {}, admin)).status, 200);
+    assert.equal((await req('GET', '/api/data', undefined, admin)).json.updatesUnread, 0);
+    assert.equal((await req('DELETE', `/api/updates/${u1.json.id}`, undefined, sup)).status, 200);
+  });
 });

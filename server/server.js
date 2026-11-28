@@ -97,7 +97,7 @@ function parseCookies(h) { const o = {}; (h || '').split(';').forEach(p => { con
 const setCookie = (res, v, maxAge) => res.setHeader('Set-Cookie', `sis_sid=${v}; Path=/; HttpOnly; SameSite=Lax${COOKIE_SECURE ? '; Secure' : ''}; Max-Age=${maxAge}`);
 // A school suspended automatically for an unpaid invoice keeps one door open: its School Admins can sign in to pay.
 const billingAccessOnly = (u, sc) => !!sc && sc.status === 'Suspended' && ['billing', 'trial'].includes(sc.suspended_reason) && u.role === 'admin';
-const BILLING_LOCK_ROUTES = /^\/api\/(auth\/|data$|billing\/|invoices\/[^/]+$)/;
+const BILLING_LOCK_ROUTES = /^\/api\/(auth\/|data$|billing\/|invoices\/[^/]+$|support|updates\/seen$)/;
 function loadSession(req) {
   const t = parseCookies(req.headers.cookie).sis_sid; if (!t) return { none: true };
   const s = one('SELECT s.*, u.id uid FROM sessions s JOIN users u ON u.id=s.user_id WHERE s.token=?', t); if (!s) return { expired: true };
@@ -360,7 +360,8 @@ route('GET', '/api/data', ['super', 'admin', 'teacher', 'student', 'gate'], ({ u
     me: publicUser(u),
     now: nowIso(),
     today: today(),
-    constants: { EARLY_CHILDHOOD, PRIMARY, JUNIOR, SENIOR, SS_COMMON, SS_SCIENCE, SS_ARTS, SS_COMMERCIAL, PLANS }
+    constants: { EARLY_CHILDHOOD, PRIMARY, JUNIOR, SENIOR, SS_COMMON, SS_SCIENCE, SS_ARTS, SS_COMMERCIAL, PLANS },
+    ...support.updatesFor(u), ...support.supportFor(u) // notification bell: app updates and support replies
   };
   if (u.role === 'super') {
     const schools = all('SELECT * FROM schools ORDER BY id').map(s => Object.assign(schoolInfo(s), {
@@ -1096,6 +1097,9 @@ const academics = require('./academics')({ route, fail, one, all, run, tx, nowIs
 
 /* ---------- parent profile links (see server/parentlinks.js) ---------- */
 const parentLinks = require('./parentlinks')({ route, fail, one, all, run, tx, nowIso, today, str, school, audit, isPhone, isEmail, sendMessage, PUBLIC_URL, ADMIN, storage });
+
+/* ---------- support channel and app updates (see server/support.js) ---------- */
+const support = require('./support')({ route, fail, one, all, run, tx, nowIso, str, school, audit, sendMessage, PUBLIC_URL, storage });
 
 /* ======================= background jobs ======================= */
 function jobs() {

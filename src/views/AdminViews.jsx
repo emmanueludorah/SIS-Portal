@@ -27,7 +27,7 @@ export const ADMIN_NAV = [
   ['dashboard', 'Dashboard'], ['students', 'Students'], ['staff', 'Staff'],
   ['classes', 'Classes & subjects'], ['results', 'Results'], ['cbt', 'CBT'],
   ['idcards', 'ID cards'], ['attendance', 'Attendance'], ['gate', 'Gate scanner'],
-  ['events', 'Calendar & events'], ['notifications', 'Notifications'], ['reports', 'Reports'], ['promotion', 'Promotion'], ['billing', 'Billing'], ['settings', 'Settings']
+  ['events', 'Calendar & events'], ['notifications', 'Notifications'], ['reports', 'Reports'], ['promotion', 'Promotion'], ['billing', 'Billing'], ['support', 'Support'], ['settings', 'Settings']
 ];
 
 export function AdminViews({ screen, data, onNav, onReload, onToast }) {
