@@ -112,7 +112,7 @@ export function TeacherViews({ screen, data, onNav, onReload, onToast }) {
                 <div key={s.id} className="flex justify-between items-center gap-3">
                   <div>
                     <strong className="block">{s.status === 'Returned' ? 'Fix returned scores: ' : 'Enter scores: '}{s.cls} · {s.subject}</strong>
-                    <div className="text-[12px] text-[#4B5A6D]">{s.term} · {s.status}</div>
+                    <div className="text-[12px] text-[#4A5C73]">{s.term} · {s.status}</div>
                   </div>
                   <Button variant="secondary" size="sm" onClick={() => { setSelectedSheetId(String(s.id)); setDraftSheet(null); onNav('scores'); }}>
                     Open
@@ -123,7 +123,7 @@ export function TeacherViews({ screen, data, onNav, onReload, onToast }) {
                 <div key={x.id} className="flex justify-between items-center gap-3">
                   <div>
                     <strong className="block">{x.title}</strong>
-                    <div className="text-[12px] text-[#4B5A6D]">Live now · {x.cls}</div>
+                    <div className="text-[12px] text-[#4A5C73]">Live now · {x.cls}</div>
                   </div>
                   <Button variant="secondary" size="sm" onClick={() => { setCbtSub({ v: 'monitor', id: x.id }); onNav('cbt'); }}>
                     Monitor
@@ -142,7 +142,7 @@ export function TeacherViews({ screen, data, onNav, onReload, onToast }) {
                 <div key={`${a.cls}-${a.subject}`} className="flex justify-between items-center gap-3">
                   <div>
                     <strong className="block">{a.cls}</strong>
-                    <div className="text-[12px] text-[#4B5A6D]">{a.subject}</div>
+                    <div className="text-[12px] text-[#4A5C73]">{a.subject}</div>
                   </div>
                   <Button variant="secondary" size="sm" onClick={() => { setRosterCls(a.cls); onNav('classes'); }}>
                     Open roster
@@ -164,7 +164,7 @@ export function TeacherViews({ screen, data, onNav, onReload, onToast }) {
                 <div key={ev.id} className="flex justify-between items-center gap-3 flex-wrap">
                   <div>
                     <strong className="block">{ev.title}</strong>
-                    <div className="text-[12px] text-[#4B5A6D]">
+                    <div className="text-[12px] text-[#4A5C73]">
                       {fmtDate(ev.eventDate)}{ev.startTime ? ` · ${ev.startTime}` : ''}{ev.location ? ` · ${ev.location}` : ''}
                     </div>
                   </div>
@@ -173,7 +173,7 @@ export function TeacherViews({ screen, data, onNav, onReload, onToast }) {
               ))}
             </div>
           ) : (
-            <div className="text-[13px] text-[#4B5A6D]">No school events posted yet.</div>
+            <div className="text-[13px] text-[#4A5C73]">No school events posted yet.</div>
           )}
         </Card>
       </>
@@ -347,7 +347,7 @@ export function TeacherViews({ screen, data, onNav, onReload, onToast }) {
               <thead>
                 <tr>
                   {['S/N', 'Admission No', 'Student', 'CA1 /10', 'CA2 /10', 'Test /20', 'Assign /10', 'Exam /50', 'Total /100', 'Grade', 'Notes'].map((h, i) => (
-                    <th key={h} className={`bg-sis-th text-[#12408F] text-[12px] font-semibold px-3 py-2.5 whitespace-nowrap ${i >= 3 && i <= 9 ? 'text-center' : 'text-left'}`}>
+                    <th key={h} className={`bg-sis-th text-[#0B2545] text-[12px] font-semibold px-3 py-2.5 whitespace-nowrap ${i >= 3 && i <= 9 ? 'text-center' : 'text-left'}`}>
                       {h}
                     </th>
                   ))}
@@ -375,7 +375,7 @@ export function TeacherViews({ screen, data, onNav, onReload, onToast }) {
                               aria-invalid={bad ? 'true' : 'false'}
                               aria-label={`${r.name}, ${SLBL[f]} score out of ${SMAX[f]}`}
                               className={`w-16 text-center rounded-md bg-white p-1.5 text-[14px] disabled:bg-[#E1E7EF] ${
-                                bad ? 'border-2 border-[#D92D20]' : 'border border-[#C5CDD6] focus:border-2 focus:border-[#3B82F6] focus:outline-none'
+                                bad ? 'border-2 border-[#DC2626]' : 'border border-[#C5CDD6] focus:border-2 focus:border-[#2D9CDB] focus:outline-none'
                               }`}
                               value={r[f] == null ? '' : r[f]}
                               onChange={e => updateCell(i, f, e.target.value)}
@@ -395,7 +395,7 @@ export function TeacherViews({ screen, data, onNav, onReload, onToast }) {
                       </td>
                       <td className="text-[12px] min-w-37.5">
                         {errs.length ? (
-                          <span className="text-[#B42318] font-medium">
+                          <span className="text-[#B91C1C] font-medium">
                             {errs.map(f => `${SLBL[f]} must be 0–${SMAX[f]}`).join('; ')}
                           </span>
                         ) : null}
@@ -407,7 +407,7 @@ export function TeacherViews({ screen, data, onNav, onReload, onToast }) {
             </table>
           </div>
           <div className="flex justify-between items-center flex-wrap gap-3">
-            <span className="text-[12px] text-[#4B5A6D]">
+            <span className="text-[12px] text-[#4A5C73]">
               {nerr ? `${plural(nerr, 'validation error')} to fix · ` : 'All scores valid · '}
               {plural(rows.length, 'student')}
             </span>
@@ -543,7 +543,7 @@ export function TeacherViews({ screen, data, onNav, onReload, onToast }) {
               </Field>
               {exForm.xq === 'Pick from question bank' ? (
                 <div className="flex flex-col gap-2">
-                  <span className="text-[12px] font-semibold text-[#4B5A6D]">
+                  <span className="text-[12px] font-semibold text-[#4A5C73]">
                     School question bank · {exForm.xsj} ({plural(bankForSubj.length, 'question')} shared by teachers)
                   </span>
                   <div className="flex flex-col gap-2 max-h-60 overflow-auto border border-[#C5CDD6] rounded-lg p-3" role="group">
@@ -562,19 +562,19 @@ export function TeacherViews({ screen, data, onNav, onReload, onToast }) {
                           />
                           <span>
                             {b.text}{' '}
-                            <span className="text-[12px] text-[#4B5A6D]">· {b.topic} · {b.type}</span>
+                            <span className="text-[12px] text-[#4A5C73]">· {b.topic} · {b.type}</span>
                           </span>
                         </label>
                       );
-                    }) : <p className="text-[12px] text-[#4B5A6D]">No {exForm.xsj} questions in the bank yet. Add one first.</p>}
+                    }) : <p className="text-[12px] text-[#4A5C73]">No {exForm.xsj} questions in the bank yet. Add one first.</p>}
                   </div>
-                  <span className={`text-[12px] ${exErrs.xq ? 'text-[#B42318] font-medium' : 'text-[#4B5A6D]'}`}>
+                  <span className={`text-[12px] ${exErrs.xq ? 'text-[#B91C1C] font-medium' : 'text-[#4A5C73]'}`}>
                     {exErrs.xq || `${selectedForSubj.length} selected`}
                   </span>
                 </div>
               ) : (
                 <div className="flex flex-col gap-2">
-                  <p className="text-[12px] text-[#4B5A6D]">
+                  <p className="text-[12px] text-[#4A5C73]">
                     Write new questions. They are saved to the {exForm.xsj} question bank so you can select them below.
                   </p>
                   <div><Button variant="secondary" onClick={() => setQAddOpen(true)}>Add question</Button></div>
@@ -634,7 +634,7 @@ export function TeacherViews({ screen, data, onNav, onReload, onToast }) {
               <tr key={x.id}>
                 <td>
                   <strong>{x.title}</strong>
-                  <div className="text-[12px] text-[#4B5A6D]">{x.kind || 'Exam'} · {x.q} questions · {x.subject}</div>
+                  <div className="text-[12px] text-[#4A5C73]">{x.kind || 'Exam'} · {x.q} questions · {x.subject}</div>
                 </td>
                 <td>{x.cls}</td>
                 <td>{fmtWhen(x.starts)}</td>

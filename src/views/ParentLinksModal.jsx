@@ -69,7 +69,7 @@ export function ParentLinksModal({ open, onClose, classes, onReload, onToast }) 
     <Modal open={open} onClose={onClose} title="Parent profile links" maxWidth="max-w-240">
       {!d ? <Skeleton rows={6} /> : (
         <div className="flex flex-col gap-5">
-          <p className="text-[14px] text-[#4B5A6D]">
+          <p className="text-[14px] text-[#4A5C73]">
             Each parent gets a private link. They open it on their phone, see their child&rsquo;s name and class already filled in, and add the photo and missing details. Links work for {d.linkDays} days.
           </p>
           <div className="grid grid-cols-4 max-md:grid-cols-2 gap-3">
@@ -102,7 +102,7 @@ export function ParentLinksModal({ open, onClose, classes, onReload, onToast }) 
               <Button disabled={busy || !targets.length} onClick={() => send({ cls, onlyIncomplete, skipRecentDays: skipRecent ? 7 : 0, channel })}>
                 {busy ? 'Sending…' : targets.length ? `${channel === 'none' ? 'Create' : 'Send'} ${plural(targets.length, 'link')}` : 'Nobody to send to'}
               </Button>
-              {channel === 'none' ? <span className="text-[13px] text-[#4B5A6D]">You&rsquo;ll get a spreadsheet of links to paste into WhatsApp.</span> : null}
+              {channel === 'none' ? <span className="text-[13px] text-[#4A5C73]">You&rsquo;ll get a spreadsheet of links to paste into WhatsApp.</span> : null}
             </div>
             {result ? (
               <AlertBox kind={result.skipped.length ? 'warn' : 'ok'} title={`${plural(result.created, 'link')} created`}>
@@ -134,12 +134,12 @@ export function ParentLinksModal({ open, onClose, classes, onReload, onToast }) 
                   const [label, kind] = statusOf(s);
                   return (
                     <tr key={s.id}>
-                      <td><strong>{s.name}</strong><div className="text-[12px] text-[#4B5A6D]">{s.guardian || 'No parent name'} · {s.phone || 'no phone'}</div></td>
+                      <td><strong>{s.name}</strong><div className="text-[12px] text-[#4A5C73]">{s.guardian || 'No parent name'} · {s.phone || 'no phone'}</div></td>
                       <td>{s.cls}</td>
                       <td className="text-[12px] max-w-60">{s.missing.length ? s.missing.join(', ') : <span className="text-[#166534]">Complete</span>}</td>
                       <td>
                         <Chip label={label} kindOverride={kind} />
-                        {s.link ? <div className="text-[11px] text-[#4B5A6D] mt-1">{fmtStamp(s.link.submitted || s.link.opened || s.link.created)}{s.link.via ? ` · ${s.link.via}` : ''}</div> : null}
+                        {s.link ? <div className="text-[11px] text-[#4A5C73] mt-1">{fmtStamp(s.link.submitted || s.link.opened || s.link.created)}{s.link.via ? ` · ${s.link.via}` : ''}</div> : null}
                       </td>
                       <td><Button size="sm" variant="ghost" disabled={busy} onClick={() => copyLink(s)}>Copy link</Button></td>
                     </tr>
@@ -147,7 +147,7 @@ export function ParentLinksModal({ open, onClose, classes, onReload, onToast }) 
                 })}
               </DataTable>
             </div>
-            {shown.length > 200 ? <p className="text-[12px] text-[#4B5A6D]">Showing 200 of {shown.length}. Use search or choose a class to narrow down.</p> : null}
+            {shown.length > 200 ? <p className="text-[12px] text-[#4A5C73]">Showing 200 of {shown.length}. Use search or choose a class to narrow down.</p> : null}
           </div>
 
           {d.updates.length ? (
@@ -157,7 +157,7 @@ export function ParentLinksModal({ open, onClose, classes, onReload, onToast }) 
                 <div key={u.id} className="border border-sis-border rounded-xl p-3 text-[13px]">
                   <div className="flex justify-between gap-3 flex-wrap">
                     <span><strong>{u.name}</strong> · {u.cls} · {plural(u.changes.length, 'change')}</span>
-                    <span className="flex items-center gap-2 text-[#4B5A6D]">
+                    <span className="flex items-center gap-2 text-[#4A5C73]">
                       {fmtStamp(u.at)}
                       <Button size="sm" variant="ghost" onClick={() => setOpenUpd(openUpd === u.id ? null : u.id)}>{openUpd === u.id ? 'Hide' : 'Details'}</Button>
                     </span>
@@ -166,7 +166,7 @@ export function ParentLinksModal({ open, onClose, classes, onReload, onToast }) 
                   {openUpd === u.id ? (
                     <ul className="mt-2 flex flex-col gap-1">
                       {u.changes.map(c => (
-                        <li key={c.field}><span className="text-[#4B5A6D]">{c.field}:</span> {c.from ? <><s className="text-[#94A3B8]">{c.from}</s> → </> : null}<strong>{c.to || '(empty)'}</strong></li>
+                        <li key={c.field}><span className="text-[#4A5C73]">{c.field}:</span> {c.from ? <><s className="text-[#94A3B8]">{c.from}</s> → </> : null}<strong>{c.to || '(empty)'}</strong></li>
                       ))}
                     </ul>
                   ) : null}

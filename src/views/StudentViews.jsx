@@ -215,9 +215,9 @@ export function LiveExamRunner({ session, student, onFinished, onToast }) {
       ) : null}
 
       <div className="grid grid-cols-[1fr_360px] max-xl:grid-cols-1 gap-6 p-8 max-md:p-4 items-start max-w-7xl mx-auto">
-        <section className="bg-white border border-sis-border rounded-xl p-7 flex flex-col gap-5 shadow-[0_1px_3px_rgba(15,42,92,0.07)]">
+        <section className="bg-white border border-sis-border rounded-xl p-7 flex flex-col gap-5 shadow-[0_1px_3px_rgba(11,37,69,0.07)]">
           <div className="flex justify-between items-center gap-3">
-            <strong className="text-[#4B5A6D]">Question {cur + 1} of {qs.length}</strong>
+            <strong className="text-[#4A5C73]">Question {cur + 1} of {qs.length}</strong>
             {isFlagged ? (
               <Chip label="Flagged for review" kindOverride="Pending" />
             ) : (
@@ -240,7 +240,7 @@ export function LiveExamRunner({ session, student, onFinished, onToast }) {
                     onClick={() => setAnswer(q.id, i)}
                     className={`flex items-center gap-3 w-full text-left text-[16px] rounded-[10px] transition-colors ${
                       checked
-                        ? 'bg-sis-tint border-2 border-sis-blue px-3.75 py-3.25 font-semibold text-[#12408F]'
+                        ? 'bg-sis-tint border-2 border-sis-blue px-3.75 py-3.25 font-semibold text-[#0B2545]'
                         : 'bg-white border border-[#C5CDD6] px-4 py-3.5 hover:bg-[#F0F3F8]'
                     }`}
                   >
@@ -248,7 +248,7 @@ export function LiveExamRunner({ session, student, onFinished, onToast }) {
                       className={`w-5 h-5 rounded-full border-2 flex-none ${
                         checked ? 'border-sis-blue' : 'border-[#6F7C8D]'
                       }`}
-                      style={checked ? { background: 'radial-gradient(#1F5FD6 45%, transparent 50%)' } : undefined}
+                      style={checked ? { background: 'radial-gradient(#0F9DA8 45%, transparent 50%)' } : undefined}
                     />
                     {'ABCD'[i]}. {o}
                   </button>
@@ -279,7 +279,7 @@ export function LiveExamRunner({ session, student, onFinished, onToast }) {
               Next
             </Button>
           </div>
-          {noBack ? <p className="text-[12px] text-[#4B5A6D]">Going back to earlier questions is disabled for this exam.</p> : null}
+          {noBack ? <p className="text-[12px] text-[#4A5C73]">Going back to earlier questions is disabled for this exam.</p> : null}
         </section>
 
         <Card title="Question navigator">
@@ -300,19 +300,19 @@ export function LiveExamRunner({ session, student, onFinished, onToast }) {
                       ? 'bg-[#FFF0D1] border-[#8A5300] text-[#8A5300]'
                       : isAns
                         ? 'bg-sis-blue border-sis-blue text-white'
-                        : 'bg-white border-[#C5CDD6] text-[#0F1B2D] hover:bg-[#F0F3F8]'
-                  } ${i === cur ? 'outline-[3px] outline-[#12408F] outline-offset-1' : ''}`}
+                        : 'bg-white border-[#C5CDD6] text-[#0B2545] hover:bg-[#F0F3F8]'
+                  } ${i === cur ? 'outline-[3px] outline-[#0B2545] outline-offset-1' : ''}`}
                 >
                   {i + 1}{isFl ? '*' : ''}
                 </button>
               );
             })}
           </div>
-          <div className="text-[12px] text-[#4B5A6D]">
+          <div className="text-[12px] text-[#4A5C73]">
             Blue = answered ({answeredCount}) · Amber with * = flagged ({flaggedSet.size}) · White = unanswered ({qs.length - answeredCount}) · Heavy outline = current
           </div>
           <Button onClick={() => setConfirmSubmit(true)}>Submit exam</Button>
-          <p className="text-[12px] text-[#4B5A6D]">You can review answers before final submission.</p>
+          <p className="text-[12px] text-[#4A5C73]">You can review answers before final submission.</p>
         </Card>
       </div>
 
@@ -412,14 +412,14 @@ export function StudentViews({ screen, data, onNav, onReload, onStartExam, examD
         <div className="grid grid-cols-[2fr_1fr] max-lg:grid-cols-1 gap-6">
           <Card title="Open & upcoming exams / CA tests" action={isSecondary ? <Button variant="ghost" size="sm" onClick={() => onNav('cbt')}>View all</Button> : null}>
             {!isSecondary ? (
-              <div className="text-center p-4 text-[#4B5A6D]">CBT exams and CA tests are only available for Junior and Senior Secondary classes.</div>
+              <div className="text-center p-4 text-[#4A5C73]">CBT exams and CA tests are only available for Junior and Senior Secondary classes.</div>
             ) : openExams.length || upcomingExams.length ? (
               <div className="flex flex-col gap-3">
                 {openExams.map(x => (
                   <div key={x.id} className="flex justify-between items-center flex-wrap gap-3 pb-3 border-b border-sis-border last:border-b-0 last:pb-0">
                     <div>
                       <strong className="block">{x.title}</strong>
-                      <div className="text-[12px] text-[#4B5A6D]">{x.kind || 'Exam'} · {x.subject} · {x.q} questions · {x.mins} min</div>
+                      <div className="text-[12px] text-[#4A5C73]">{x.kind || 'Exam'} · {x.subject} · {x.q} questions · {x.mins} min</div>
                     </div>
                     <div className="flex items-center gap-2">
                       <Chip label={x.kind === 'CA Test' ? 'Open CA test' : 'Open exam'} />
@@ -431,7 +431,7 @@ export function StudentViews({ screen, data, onNav, onReload, onStartExam, examD
                   <div key={x.id} className="flex justify-between items-center flex-wrap gap-3 pb-3 border-b border-sis-border last:border-b-0 last:pb-0">
                     <div>
                       <strong className="block">{x.title}</strong>
-                      <div className="text-[12px] text-[#4B5A6D]">
+                      <div className="text-[12px] text-[#4A5C73]">
                         {x.kind || 'Exam'} · {x.subject} · Starts {fmtWhen(x.starts)}
                       </div>
                     </div>
@@ -440,7 +440,7 @@ export function StudentViews({ screen, data, onNav, onReload, onStartExam, examD
                 ))}
               </div>
             ) : (
-              <div className="text-center p-4 text-[#4B5A6D]">No open or upcoming exams or CA tests scheduled.</div>
+              <div className="text-center p-4 text-[#4A5C73]">No open or upcoming exams or CA tests scheduled.</div>
             )}
           </Card>
 
@@ -452,7 +452,7 @@ export function StudentViews({ screen, data, onNav, onReload, onStartExam, examD
               {(data.events || []).slice(0, 2).map(ev => (
                 <div key={ev.id}>
                   <strong className="block">{ev.title}</strong>
-                  <div className="text-[12px] text-[#4B5A6D]">
+                  <div className="text-[12px] text-[#4A5C73]">
                     {fmtDay(ev.eventDate)}{ev.startTime ? ` · ${ev.startTime}` : ''}{ev.location ? ` · ${ev.location}` : ''}
                   </div>
                 </div>
@@ -460,17 +460,17 @@ export function StudentViews({ screen, data, onNav, onReload, onStartExam, examD
               {latest ? (
                 <div>
                   <strong className="block">Results published</strong>
-                  <div className="text-[12px] text-[#4B5A6D]">{latest.term} report card is available in My results.</div>
+                  <div className="text-[12px] text-[#4A5C73]">{latest.term} report card is available in My results.</div>
                 </div>
               ) : (
                 <div>
                   <strong className="block">Term in progress</strong>
-                  <div className="text-[12px] text-[#4B5A6D]">Published report cards will appear in My results.</div>
+                  <div className="text-[12px] text-[#4A5C73]">Published report cards will appear in My results.</div>
                 </div>
               )}
               <div>
                 <strong className="block">Gate attendance</strong>
-                <div className="text-[12px] text-[#4B5A6D]">Bring your student ID card every school day.</div>
+                <div className="text-[12px] text-[#4A5C73]">Bring your student ID card every school day.</div>
               </div>
             </div>
           </Card>
@@ -529,7 +529,7 @@ export function StudentViews({ screen, data, onNav, onReload, onStartExam, examD
                 <div key={x.term} className="flex justify-between items-center gap-3">
                   <div>
                     <strong className="block">{x.term}</strong>
-                    <div className="text-[12px] text-[#4B5A6D]">Average {x.avg}% · {ordinal(x.pos)} of {x.of}</div>
+                    <div className="text-[12px] text-[#4A5C73]">Average {x.avg}% · {ordinal(x.pos)} of {x.of}</div>
                   </div>
                   {x.term === r.term ? (
                     <Chip label="Published" />
@@ -605,7 +605,7 @@ export function StudentViews({ screen, data, onNav, onReload, onStartExam, examD
                 ['Guardian', `${s.guardian.name} · ${maskPhone(s.guardian.phone)}`]
               ]}
             />
-            <p className="text-[12px] text-[#4B5A6D]">To change these details, ask the School Admin.</p>
+            <p className="text-[12px] text-[#4A5C73]">To change these details, ask the School Admin.</p>
           </Card>
         ) : profTab === 'security' ? (
           <Card title="Change password">
@@ -624,7 +624,7 @@ export function StudentViews({ screen, data, onNav, onReload, onStartExam, examD
               <IdCard student={s} schoolName={data.school.name} schoolLogo={data.school.logo} termLabel={data.term?.label} />
               <div className="flex flex-col gap-3 flex-1 min-w-55">
                 <div><Chip label={s.card} big /></div>
-                <p className="text-[12px] text-[#4B5A6D]">
+                <p className="text-[12px] text-[#4A5C73]">
                   Show this card at the gate every morning and afternoon. If you lose it, tell the School Admin so it can be deactivated.
                 </p>
               </div>
@@ -714,7 +714,7 @@ export function StudentViews({ screen, data, onNav, onReload, onStartExam, examD
         <div className="flex justify-between items-center flex-wrap gap-3">
           <div>
             <h3 className="text-[16px] font-semibold">{x.title}</h3>
-            <div className="text-[12px] text-[#4B5A6D]">
+            <div className="text-[12px] text-[#4A5C73]">
               {x.kind || 'Exam'} · {x.subject} · {x.q} questions · {x.mins} minutes
             </div>
           </div>
@@ -728,7 +728,7 @@ export function StudentViews({ screen, data, onNav, onReload, onStartExam, examD
               ) : (
                 <>
                   <Chip label="Submitted" />
-                  <span className="text-[12px] text-[#4B5A6D]">Ref {a.ref || ''} · Awaiting release</span>
+                  <span className="text-[12px] text-[#4A5C73]">Ref {a.ref || ''} · Awaiting release</span>
                 </>
               )
             ) : x.liveStatus === 'Live' ? (
@@ -741,12 +741,12 @@ export function StudentViews({ screen, data, onNav, onReload, onStartExam, examD
             ) : x.liveStatus === 'Scheduled' ? (
               <>
                 <Chip label={isCA ? 'Upcoming CA test' : 'Upcoming exam'} />
-                <span className="text-[12px] text-[#4B5A6D]">Starts {fmtWhen(x.starts)}</span>
+                <span className="text-[12px] text-[#4A5C73]">Starts {fmtWhen(x.starts)}</span>
               </>
             ) : (
               <>
                 <Chip label="Closed" />
-                <span className="text-[12px] text-[#4B5A6D]">Not attempted</span>
+                <span className="text-[12px] text-[#4A5C73]">Not attempted</span>
               </>
             )}
           </div>

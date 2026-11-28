@@ -258,7 +258,7 @@ export function AdminViews({ screen, data, onNav, onReload, onToast }) {
           <StatCard label="Departed" value={departed} sub="Scanned out" />
           <StatCard label="Staff" value={data.staff.filter(s => s.status !== 'Suspended').length} sub="Tracked separately" />
         </div>
-        <p className="text-[12px] text-[#4B5A6D]">
+        <p className="text-[12px] text-[#4A5C73]">
           {arrived.length} present + {absent} not arrived/absent = {total} active students. Staff are counted separately.
         </p>
 
@@ -277,12 +277,12 @@ export function AdminViews({ screen, data, onNav, onReload, onToast }) {
                     className="flex-1 bg-sis-bar border border-sis-blue rounded-t-md relative"
                     style={{ height: `${Math.max(4, Math.round((v / hmax) * 85))}%` }}
                   >
-                    <b className="absolute -top-5 inset-x-0 text-center text-[12px] font-bold text-[#0F1B2D]">{v}</b>
-                    <span className="absolute -bottom-5.5 inset-x-0 text-center text-[12px] text-[#0F1B2D]">{h}:00</span>
+                    <b className="absolute -top-5 inset-x-0 text-center text-[12px] font-bold text-[#0B2545]">{v}</b>
+                    <span className="absolute -bottom-5.5 inset-x-0 text-center text-[12px] text-[#0B2545]">{h}:00</span>
                   </div>
                 ))}
               </div>
-              <p className="text-[12px] text-[#4B5A6D]">Total arrivals recorded today: {arrived.length}.</p>
+              <p className="text-[12px] text-[#4A5C73]">Total arrivals recorded today: {arrived.length}.</p>
             </Card>
 
             <Card
@@ -313,12 +313,12 @@ export function AdminViews({ screen, data, onNav, onReload, onToast }) {
                   <div key={x.id} className="flex justify-between items-center gap-3">
                     <div>
                       <strong className="block">{x.title}</strong>
-                      <div className="text-[12px] text-[#4B5A6D]">{fmtWhen(x.starts)} · {x.mins} min</div>
+                      <div className="text-[12px] text-[#4A5C73]">{fmtWhen(x.starts)} · {x.mins} min</div>
                     </div>
                     <Chip label={x.status} />
                   </div>
                 ))}
-                {!upcoming.length ? <div className="text-center p-4 text-[#4B5A6D]">No live or scheduled exams.</div> : null}
+                {!upcoming.length ? <div className="text-center p-4 text-[#4A5C73]">No live or scheduled exams.</div> : null}
               </div>
             </Card>
 
@@ -336,12 +336,12 @@ export function AdminViews({ screen, data, onNav, onReload, onToast }) {
                   ))}
                 </div>
               ) : (
-                <div className="text-center p-4 text-[#4B5A6D]">No failed notifications.</div>
+                <div className="text-center p-4 text-[#4A5C73]">No failed notifications.</div>
               )}
             </Card>
 
             <Card title="Today at the gate">
-              <p className="text-[12px] text-[#4B5A6D]">
+              <p className="text-[12px] text-[#4A5C73]">
                 Last scan: {data.recent[0] ? `${data.recent[0].name} · ${fmtStamp(data.recent[0].at)}` : 'No scans recorded today'}
               </p>
               <div>
@@ -518,7 +518,7 @@ export function AdminViews({ screen, data, onNav, onReload, onToast }) {
                         </Button>
                       ) : null}
                       <Button
-                        variant={profileStu.portal.status !== 'Suspended' ? 'ghost' : 'secondary'}
+                        variant={profileStu.portal.status !== 'Suspended' ? 'dangerSoft' : 'secondary'}
                         size="sm"
                         onClick={() => {
                           const off = profileStu.portal.status !== 'Suspended';
@@ -550,7 +550,7 @@ export function AdminViews({ screen, data, onNav, onReload, onToast }) {
                     ]}
                   />
                 ) : (
-                  <p className="text-[13px] text-[#4B5A6D] m-0">
+                  <p className="text-[13px] text-[#4A5C73] m-0">
                     {profileStu.status === 'Draft'
                       ? 'Complete student registration before inviting the student to the portal.'
                       : 'No portal account yet. Send an activation link using the student’s or guardian’s email so they can set their own password.'}
@@ -559,18 +559,13 @@ export function AdminViews({ screen, data, onNav, onReload, onToast }) {
               </Card>
               <Card title="Remove student">
                 <div className="flex items-center justify-between gap-4 flex-wrap">
-                  <p className="text-[13px] text-[#4B5A6D] m-0">
+                  <p className="text-[13px] text-[#4A5C73] m-0">
                     If this student has left the school, you can permanently delete their record.
                   </p>
-                  <button
-                    type="button"
-                    title={`Delete ${profileStu.name}`}
-                    aria-label={`Delete ${profileStu.name}`}
-                    onClick={() => confirmDeleteStudent(profileStu)}
-                    className="inline-flex items-center justify-center text-[#D92D20] hover:text-[#B42318] hover:bg-[#FDE3E1] rounded-md p-1.5 bg-transparent border-0 cursor-pointer"
-                  >
+                  <Button variant="danger" size="sm" onClick={() => confirmDeleteStudent(profileStu)}>
                     <Trash2 className="w-4 h-4" aria-hidden="true" />
-                  </button>
+                    Delete student
+                  </Button>
                 </div>
               </Card>
             </>
@@ -601,7 +596,7 @@ export function AdminViews({ screen, data, onNav, onReload, onToast }) {
                   ['Relationship', g.rel || 'Parent'],
                   ['Phone (SMS)', g.phone || '—'],
                   ['Alternative phone', g.altPhone || '—'],
-                  ['Email', g.email || <span key="em" className="text-[#4B5A6D]">Not provided</span>],
+                  ['Email', g.email || <span key="em" className="text-[#4A5C73]">Not provided</span>],
                   ['Occupation', g.occupation || '—'],
                   ['Residential address', g.address || '—'],
                   ['Emergency contact', g.emergName ? `${g.emergName} (${g.emergPhone || '—'})` : '—']
@@ -617,7 +612,7 @@ export function AdminViews({ screen, data, onNav, onReload, onToast }) {
                 <IdCard student={profileStu} schoolName={data.school.name} schoolLogo={data.school.logo} termLabel={data.term?.label} />
                 <div className="flex flex-col gap-3 flex-1 min-w-55">
                   <div><Chip label={c} big /></div>
-                  <p className="text-[12px] text-[#4B5A6D]">
+                  <p className="text-[12px] text-[#4A5C73]">
                     Version {profileStu.cardVer}. Deactivated cards are rejected at the gate immediately.
                   </p>
                   <div className="flex gap-3 flex-wrap">
@@ -626,7 +621,7 @@ export function AdminViews({ screen, data, onNav, onReload, onToast }) {
                     ) : c === 'Active' ? (
                       <>
                         <Button
-                          variant="secondary"
+                          variant="dangerSoft"
                           onClick={() =>
                             setConfirm({
                               title: `Deactivate card for ${profileStu.name}?`,
@@ -818,7 +813,7 @@ export function AdminViews({ screen, data, onNav, onReload, onToast }) {
 
           <Modal open={!!portalModal} onClose={() => setPortalModal(null)} title={portalModal ? `Create portal login · ${portalModal.name}` : ''}>
             <form onSubmit={submitPortalInvite} noValidate className="flex flex-col gap-4">
-              <p className="text-[12px] text-[#4B5A6D] m-0">
+              <p className="text-[12px] text-[#4A5C73] m-0">
                 An activation link will be sent to this email so the student can choose their own password and sign in to their portal (and change it anytime later).
               </p>
               <Field label="Student or guardian email" id="pe" error={portalErr}>
@@ -887,9 +882,9 @@ export function AdminViews({ screen, data, onNav, onReload, onToast }) {
           >
             {rows.map(s => (
               <tr key={s.id}>
-                <td><strong>{s.name}</strong><div className="text-[12px] text-[#4B5A6D]">{s.id} {s.status === 'Draft' ? '· Draft' : ''}</div></td>
+                <td><strong>{s.name}</strong><div className="text-[12px] text-[#4A5C73]">{s.id} {s.status === 'Draft' ? '· Draft' : ''}</div></td>
                 <td>{s.cls}</td>
-                <td>{s.guardian.name || '—'}<div className="text-[12px] text-[#4B5A6D]">{s.guardian.phone || ''}</div></td>
+                <td>{s.guardian.name || '—'}<div className="text-[12px] text-[#4A5C73]">{s.guardian.phone || ''}</div></td>
                 <td>{s.status === 'Draft' ? <Chip label="Draft" /> : <Chip label={s.card} />}</td>
                 <td>
                   <div className="flex gap-2">
@@ -902,7 +897,7 @@ export function AdminViews({ screen, data, onNav, onReload, onToast }) {
                       title={`Delete ${s.name}`}
                       aria-label={`Delete ${s.name}`}
                       onClick={() => confirmDeleteStudent(s)}
-                      className="inline-flex items-center justify-center text-[#D92D20] hover:text-[#B42318] hover:bg-[#FDE3E1] rounded-md p-1.5 bg-transparent border-0 cursor-pointer"
+                      className="inline-flex items-center justify-center w-8 h-8 rounded-lg bg-sis-danger-tint text-sis-danger border border-[#FECACA] hover:bg-sis-danger hover:text-white hover:border-transparent transition-colors cursor-pointer flex-none"
                     >
                       <Trash2 className="w-4 h-4" aria-hidden="true" />
                     </button>
@@ -954,7 +949,7 @@ export function AdminViews({ screen, data, onNav, onReload, onToast }) {
         <div className="grid grid-cols-4 max-md:grid-cols-2 gap-4">
           <StatCard label="Active" value={cnt('Active')} sub="Accepted at gate" />
           <StatCard label="Not issued" value={cnt('Not issued')} sub="No card yet" />
-          <StatCard label="Deactivated" value={cnt('Deactivated')} sub="Rejected at gate" />
+          <StatCard label="Deactivated" tone={cnt('Deactivated') ? 'danger' : undefined} value={cnt('Deactivated')} sub="Rejected at gate" />
           <StatCard label="Total students" value={data.students.length} sub="In school" />
         </div>
 
@@ -972,7 +967,7 @@ export function AdminViews({ screen, data, onNav, onReload, onToast }) {
           >
             {rows.map(s => (
               <tr key={s.id}>
-                <td><strong>{s.name}</strong><div className="text-[12px] text-[#4B5A6D]">{s.id} · {s.code}</div></td>
+                <td><strong>{s.name}</strong><div className="text-[12px] text-[#4A5C73]">{s.id} · {s.code}</div></td>
                 <td>{s.cls}</td>
                 <td><Chip label={s.card} /></td>
                 <td>
@@ -984,7 +979,7 @@ export function AdminViews({ screen, data, onNav, onReload, onToast }) {
                         <Button variant="secondary" size="sm" onClick={() => setCardPreview(s)}>Preview</Button>
                         {s.card === 'Active' ? (
                           <Button
-                            variant="ghost"
+                            variant="dangerSoft"
                             size="sm"
                             onClick={() => setConfirm({
                               title: `Deactivate card for ${s.name}?`,
@@ -1093,13 +1088,13 @@ export function AdminViews({ screen, data, onNav, onReload, onToast }) {
               const off = s.status !== 'Suspended';
               return (
                 <tr key={s.id}>
-                  <td><strong>{s.name}</strong><div className="text-[12px] text-[#4B5A6D]">{s.email}</div></td>
+                  <td><strong>{s.name}</strong><div className="text-[12px] text-[#4A5C73]">{s.email}</div></td>
                   <td>{ROLE_LABEL[s.role]}</td>
                   <td>{s.subjects && s.subjects.length ? s.subjects.join(', ') : '—'}</td>
                   <td><Chip label={s.status} /></td>
                   <td>
                     {s.id === data.me.id ? (
-                      <span className="text-[12px] text-[#4B5A6D]">You</span>
+                      <span className="text-[12px] text-[#4A5C73]">You</span>
                     ) : (
                       <div className="flex gap-2">
                         {s.status === 'Invited' ? (
@@ -1118,7 +1113,7 @@ export function AdminViews({ screen, data, onNav, onReload, onToast }) {
                           </Button>
                         ) : null}
                         <Button
-                          variant={off ? 'ghost' : 'secondary'}
+                          variant={off ? 'dangerSoft' : 'secondary'}
                           size="sm"
                           onClick={() => setConfirm({
                             title: `${off ? 'Deactivate' : 'Reactivate'} ${s.name}?`,
@@ -1139,7 +1134,7 @@ export function AdminViews({ screen, data, onNav, onReload, onToast }) {
                           title={`Delete ${s.name}`}
                           aria-label={`Delete ${s.name}`}
                           onClick={() => confirmDeleteStaff(s)}
-                          className="inline-flex items-center justify-center text-[#D92D20] hover:text-[#B42318] hover:bg-[#FDE3E1] rounded-md p-1.5 bg-transparent border-0 cursor-pointer"
+                          className="inline-flex items-center justify-center w-8 h-8 rounded-lg bg-sis-danger-tint text-sis-danger border border-[#FECACA] hover:bg-sis-danger hover:text-white hover:border-transparent transition-colors cursor-pointer flex-none"
                         >
                           <Trash2 className="w-4 h-4" aria-hidden="true" />
                         </button>
@@ -1153,7 +1148,7 @@ export function AdminViews({ screen, data, onNav, onReload, onToast }) {
         </Card>
 
         <Modal open={staffAddOpen} onClose={() => setStaffAddOpen(false)} title="Invite staff member">
-          <p className="text-[12px] text-[#4B5A6D]">They receive an email to activate their account and choose a password.</p>
+          <p className="text-[12px] text-[#4A5C73]">They receive an email to activate their account and choose a password.</p>
           <form onSubmit={submitStaff} noValidate className="flex flex-col gap-4">
             <Field label="Full name" id="stf-n" error={staffErrs.n}><input id="stf-n" className={inputCls(staffErrs.n)} value={staffForm.n} onChange={e => setStaffForm(f => ({ ...f, n: e.target.value }))} /></Field>
             <Field label="Email" id="stf-e" error={staffErrs.e}><input id="stf-e" type="email" className={inputCls(staffErrs.e)} value={staffForm.e} onChange={e => setStaffForm(f => ({ ...f, e: e.target.value }))} /></Field>
@@ -1295,9 +1290,9 @@ export function AdminViews({ screen, data, onNav, onReload, onToast }) {
                 <tr key={c.id}>
                   <td>
                     <strong>{c.name}</strong>
-                    {c.department ? <div className="text-[12px] text-[#4B5A6D]">{c.department} Department</div> : null}
+                    {c.department ? <div className="text-[12px] text-[#4A5C73]">{c.department} Department</div> : null}
                   </td>
-                  <td>{c.teacher}<div className="text-[12px] text-[#4B5A6D]">Form teacher</div></td>
+                  <td>{c.teacher}<div className="text-[12px] text-[#4A5C73]">Form teacher</div></td>
                   <td className="text-center">{c.n}</td>
                   <td className="text-center">{data.assignments.filter(a => a.cls === c.name).length}</td>
                   <td><Chip label={c.n ? 'Active' : 'No students yet'} kindOverride={c.n ? 'Active' : 'Draft'} /></td>
@@ -1332,7 +1327,7 @@ export function AdminViews({ screen, data, onNav, onReload, onToast }) {
                 Add subject
               </Button>
             </div>
-            <p className="text-[12px] text-[#4B5A6D]">
+            <p className="text-[12px] text-[#4A5C73]">
               {cx}{activeClsObj?.department ? ` (${activeClsObj.department} Department)` : ''} takes {subjRows.length} subjects. Each subject has its own teacher, separate from the form teacher.
             </p>
             <DataTable heads={['Subject', 'Teacher', 'Action']} empty={<EmptyBox title="No subjects in this class" action={<Button onClick={() => setAddSubjOpen(true)}>Add subject</Button>} />}>
@@ -1357,7 +1352,7 @@ export function AdminViews({ screen, data, onNav, onReload, onToast }) {
                         title={`Delete ${a.subject}`}
                         aria-label={`Delete ${a.subject}`}
                         onClick={() => confirmDeleteSubject(a)}
-                        className="inline-flex items-center justify-center text-[#D92D20] hover:text-[#B42318] hover:bg-[#FDE3E1] rounded-md p-1.5 bg-transparent border-0 cursor-pointer"
+                        className="inline-flex items-center justify-center w-8 h-8 rounded-lg bg-sis-danger-tint text-sis-danger border border-[#FECACA] hover:bg-sis-danger hover:text-white hover:border-transparent transition-colors cursor-pointer flex-none"
                       >
                         <Trash2 className="w-4 h-4" aria-hidden="true" />
                       </button>
@@ -1530,9 +1525,9 @@ export function AdminViews({ screen, data, onNav, onReload, onToast }) {
                           <Button variant="ghost" size="sm" onClick={() => { setReturnSheet(q); setReturnComment(''); }}>Return</Button>
                         </>
                       ) : q.status === 'Returned' ? (
-                        <span className="text-[12px] text-[#4B5A6D]">{q.comment || ''}</span>
+                        <span className="text-[12px] text-[#4A5C73]">{q.comment || ''}</span>
                       ) : (
-                        <span className="text-[12px] text-[#4B5A6D]">Visible to students</span>
+                        <span className="text-[12px] text-[#4A5C73]">Visible to students</span>
                       )}
                     </div>
                   </td>
@@ -1543,7 +1538,7 @@ export function AdminViews({ screen, data, onNav, onReload, onToast }) {
         ) : resTab === 'grading' ? (
           <>
             <Card title="Score structure">
-              <p className="text-[12px] text-[#4B5A6D]">
+              <p className="text-[12px] text-[#4A5C73]">
                 Each subject totals 100 marks: CA 1 (10) + CA 2 (10) + Test (20) + Assignment (10) + Exam (50).
               </p>
             </Card>
@@ -1563,7 +1558,7 @@ export function AdminViews({ screen, data, onNav, onReload, onToast }) {
                         value={gradeInputs[r[0]] ?? r[1]}
                         onChange={e => setGradeInputs(g => ({ ...g, [r[0]]: e.target.value }))}
                       />
-                      {gradeErrs['g_' + r[0]] ? <span className="text-[12px] text-[#B42318] font-medium">{gradeErrs['g_' + r[0]]}</span> : null}
+                      {gradeErrs['g_' + r[0]] ? <span className="text-[12px] text-[#B91C1C] font-medium">{gradeErrs['g_' + r[0]]}</span> : null}
                     </td>
                     <td>{r[2]}</td>
                   </tr>
@@ -1581,7 +1576,7 @@ export function AdminViews({ screen, data, onNav, onReload, onToast }) {
         <Modal open={!!sheetPreview} onClose={() => setSheetPreview(null)} maxWidth="max-w-195" title={sheetPreview ? `${sheetPreview.cls} · ${sheetPreview.subject}` : ''}>
           {sheetPreview ? (
             <>
-              <div className="flex items-center gap-2 text-[12px] text-[#4B5A6D]">
+              <div className="flex items-center gap-2 text-[12px] text-[#4A5C73]">
                 <span>{sheetPreview.teacher} · {sheetPreview.term}</span>
                 <Chip label={sheetPreview.status} />
               </div>
@@ -1590,7 +1585,7 @@ export function AdminViews({ screen, data, onNav, onReload, onToast }) {
                   const tot = (r.ca1 || 0) + (r.ca2 || 0) + (r.test || 0) + (r.assign || 0) + (r.exam || 0);
                   return (
                     <tr key={r.adm}>
-                      <td>{r.name}<div className="text-[12px] text-[#4B5A6D]">{r.adm}</div></td>
+                      <td>{r.name}<div className="text-[12px] text-[#4A5C73]">{r.adm}</div></td>
                       <td className="text-center">{r.ca1 ?? '—'}</td>
                       <td className="text-center">{r.ca2 ?? '—'}</td>
                       <td className="text-center">{r.test ?? '—'}</td>
@@ -1643,7 +1638,7 @@ export function AdminViews({ screen, data, onNav, onReload, onToast }) {
             <DataTable heads={['Exam', 'Class', 'When', 'Duration', 'Status', 'Actions']} empty={<EmptyBox title="No exams created yet" />}>
               {data.exams.map(x => (
                 <tr key={x.id}>
-                  <td><strong>{x.title}</strong><div className="text-[12px] text-[#4B5A6D]">{x.q} questions · {x.teacher}</div></td>
+                  <td><strong>{x.title}</strong><div className="text-[12px] text-[#4A5C73]">{x.q} questions · {x.teacher}</div></td>
                   <td>{x.cls}</td>
                   <td>{fmtWhen(x.starts)}</td>
                   <td>{x.mins} min</td>
@@ -1887,12 +1882,12 @@ export function AdminViews({ screen, data, onNav, onReload, onToast }) {
                 const curStatus = statusOf(s.id, data.att, data.school);
                 return (
                   <tr key={s.id}>
-                    <td><strong>{s.name}</strong><div className="text-[12px] text-[#4B5A6D]">{s.id}</div></td>
+                    <td><strong>{s.name}</strong><div className="text-[12px] text-[#4A5C73]">{s.id}</div></td>
                     <td>{s.cls}</td>
                     <td>{fmtHM(a.arr)}</td>
                     <td>{fmtHM(a.dep)}</td>
                     <td><div className="flex gap-1.5 flex-wrap"><Chip label={curStatus} />{a.edited ? <Chip label="Manual" /> : null}</div></td>
-                    <td>{a.notice ? <Chip label={a.notice} /> : <span className="text-[#4B5A6D] text-[12px]">—</span>}</td>
+                    <td>{a.notice ? <Chip label={a.notice} /> : <span className="text-[#4A5C73] text-[12px]">—</span>}</td>
                     <td>
                       <Button
                         variant="secondary"
@@ -1951,7 +1946,7 @@ export function AdminViews({ screen, data, onNav, onReload, onToast }) {
                   <tr key={n.id}>
                     <td>{fmtStamp(n.created)}</td>
                     <td>{n.student || '—'}</td>
-                    <td>{n.kind}{n.error ? <span className="text-[12px] text-[#4B5A6D] ml-1">({n.error})</span> : null}</td>
+                    <td>{n.kind}{n.error ? <span className="text-[12px] text-[#4A5C73] ml-1">({n.error})</span> : null}</td>
                     <td><Button variant="secondary" size="sm" onClick={() => retryNotif(n.id)}>Retry</Button></td>
                   </tr>
                 ))}
@@ -1963,7 +1958,7 @@ export function AdminViews({ screen, data, onNav, onReload, onToast }) {
         <Modal open={!!correctStu} onClose={() => setCorrectStu(null)} title="Correct attendance">
           {correctStu ? (
             <form onSubmit={submitCorrect} noValidate className="flex flex-col gap-4">
-              <p className="text-[12px] text-[#4B5A6D]">
+              <p className="text-[12px] text-[#4A5C73]">
                 {correctStu.name} · currently <strong>{statusOf(correctStu.id, data.att, data.school)}</strong>
               </p>
               <Field label="New status" id="cstatus">
@@ -2006,7 +2001,7 @@ export function AdminViews({ screen, data, onNav, onReload, onToast }) {
                 <td>{n.student || '—'}</td>
                 <td>{n.kind}</td>
                 <td>{n.channels || '—'}</td>
-                <td><Chip label={n.status} />{n.error ? <div className="text-[12px] text-[#4B5A6D]">{n.error}</div> : null}</td>
+                <td><Chip label={n.status} />{n.error ? <div className="text-[12px] text-[#4A5C73]">{n.error}</div> : null}</td>
                 <td>{n.status === 'Failed' ? <Button variant="secondary" size="sm" onClick={() => retryNotif(n.id)}>Retry</Button> : null}</td>
               </tr>
             ))}
@@ -2242,7 +2237,7 @@ export function AdminViews({ screen, data, onNav, onReload, onToast }) {
             </div>
             <div className="flex-1 min-w-50">
               <strong className="block text-[13px]">School logo (shown on report cards)</strong>
-              <span className="text-[12px] text-[#4B5A6D]">Upload a PNG/JPG crest or keep the default school emblem.</span>
+              <span className="text-[12px] text-[#4A5C73]">Upload a PNG/JPG crest or keep the default school emblem.</span>
             </div>
             <div className="flex items-center gap-2 flex-wrap">
               <label className="inline-flex items-center px-3 py-1.5 rounded-lg border border-[#C5CDD6] bg-white hover:bg-[#F0F3F8] text-[13px] font-semibold cursor-pointer">
@@ -2334,16 +2329,16 @@ export function AdminViews({ screen, data, onNav, onReload, onToast }) {
                 Close {curTerm.name}
               </Button>
             ) : (
-              <span className="text-[12px] text-[#4B5A6D]">All terms closed.</span>
+              <span className="text-[12px] text-[#4A5C73]">All terms closed.</span>
             )}
           </div>
-          <p className="text-[12px] text-[#4B5A6D]">
+          <p className="text-[12px] text-[#4A5C73]">
             Closing a term locks score entry for that term and advances to the next scheduled term.
           </p>
         </Card>
       ) : setTab === 'attendance' ? (
         <Card title="Gate attendance windows">
-          <p className="text-[12px] text-[#4B5A6D]">
+          <p className="text-[12px] text-[#4A5C73]">
             Scans outside these times need a manual entry. Changes apply to every gate scanner straight away.
           </p>
           <div className="grid grid-cols-2 max-md:grid-cols-1 gap-4">
@@ -2377,7 +2372,7 @@ export function AdminViews({ screen, data, onNav, onReload, onToast }) {
           </Card>
 
           <Card title="Message templates">
-            <p className="text-[12px] text-[#4B5A6D]">
+            <p className="text-[12px] text-[#4A5C73]">
               Use {'{student}'}, {'{school}'} and {'{time}'}. Every template must include {'{student}'}.
             </p>
             {Object.keys(nVal.templates).map(k => {
@@ -2397,7 +2392,7 @@ export function AdminViews({ screen, data, onNav, onReload, onToast }) {
                       onChange={e => setNotifCfg({ ...nVal, templates: { ...nVal.templates, [k]: e.target.value } })}
                     />
                   </Field>
-                  <div className="text-[12px] text-[#4B5A6D]">
+                  <div className="text-[12px] text-[#4A5C73]">
                     {v.length}/320 characters · Preview: <em>{fillTpl(v)}</em>
                   </div>
                 </div>

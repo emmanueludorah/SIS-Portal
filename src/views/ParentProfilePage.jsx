@@ -41,7 +41,7 @@ function Section({ n, title, sub, children }) {
           <span className="w-6 h-6 rounded-full bg-sis-blue text-white text-[12px] flex items-center justify-center flex-none">{n}</span>
           {title}
         </h2>
-        {sub ? <p className="text-[13px] text-[#4B5A6D] mt-1">{sub}</p> : null}
+        {sub ? <p className="text-[13px] text-[#4A5C73] mt-1">{sub}</p> : null}
       </div>
       {children}
     </section>
@@ -121,7 +121,7 @@ export function ParentProfilePage({ token }) {
   if (loadErr && !d) {
     return wrap(<AlertBox kind="bad" title="This link can't be opened">{loadErr}</AlertBox>);
   }
-  if (!d || !f) return wrap(<p className="text-[14px] text-[#4B5A6D]">Loading…</p>);
+  if (!d || !f) return wrap(<p className="text-[14px] text-[#4A5C73]">Loading…</p>);
 
   const s = d.student;
   if (done) {
@@ -130,7 +130,7 @@ export function ParentProfilePage({ token }) {
         <div className="w-14 h-14 rounded-full bg-[#DCFCE7] text-[#166534] text-[28px] flex items-center justify-center">✓</div>
         <h1 className="text-[20px] font-bold text-sis-navy">Thank you!</h1>
         <p className="text-[14px]">{s.firstName}&rsquo;s profile has been sent to {d.school.name}.</p>
-        <p className="text-[13px] text-[#4B5A6D]">Made a mistake? Open this same link again before {fmtDay(d.expires.slice(0, 10))} to correct it.</p>
+        <p className="text-[13px] text-[#4A5C73]">Made a mistake? Open this same link again before {fmtDay(d.expires.slice(0, 10))} to correct it.</p>
       </section>
     );
   }
@@ -140,16 +140,16 @@ export function ParentProfilePage({ token }) {
     <form onSubmit={submit} className="flex flex-col gap-4" noValidate>
       <section className="bg-white border border-sis-border rounded-2xl p-5 max-sm:p-4">
         <h1 className="text-[20px] font-bold text-sis-navy">Complete {s.firstName}&rsquo;s school profile</h1>
-        <p className="text-[14px] text-[#4B5A6D] mt-1">It takes about 3 minutes. This private link is only for {s.firstName}.</p>
+        <p className="text-[14px] text-[#4A5C73] mt-1">It takes about 3 minutes. This private link is only for {s.firstName}.</p>
         <div className="mt-4 bg-sis-zebra border border-sis-border rounded-xl p-3.5 flex items-center gap-3">
-          <div className="w-11 h-11 rounded-lg bg-sis-tint text-[#12408F] font-bold flex items-center justify-center flex-none">{initials(s.name)}</div>
+          <div className="w-11 h-11 rounded-lg bg-sis-tint text-[#0B2545] font-bold flex items-center justify-center flex-none">{initials(s.name)}</div>
           <div className="min-w-0 text-[14px]">
-            <div className="font-bold text-[#0F1B2D]">{s.name}</div>
-            <div className="text-[12px] text-[#4B5A6D]">Class {s.cls} · Admission No {s.id}</div>
+            <div className="font-bold text-[#0B2545]">{s.name}</div>
+            <div className="text-[12px] text-[#4A5C73]">Class {s.cls} · Admission No {s.id}</div>
           </div>
         </div>
         {d.submitted ? <p className="text-[13px] text-[#166534] mt-3">You already sent this profile. You can update it and send again.</p> : null}
-        <p className="text-[12px] text-[#4B5A6D] mt-3">Name or class wrong? Tell the school in the note at the bottom.</p>
+        <p className="text-[12px] text-[#4A5C73] mt-3">Name or class wrong? Tell the school in the note at the bottom.</p>
       </section>
 
       <Section n="1" title="Photo" sub="A clear photo of your child's face, like a passport photo. Plain background is best.">
@@ -157,7 +157,7 @@ export function ParentProfilePage({ token }) {
           {f.photo ? (
             <img src={f.photo} alt={`${s.firstName}'s photo`} className="w-24 h-28 rounded-xl object-cover border border-sis-border" />
           ) : (
-            <div className="w-24 h-28 rounded-xl border-2 border-dashed border-[#C5CDD6] flex items-center justify-center text-[12px] text-[#4B5A6D] text-center px-2">No photo yet</div>
+            <div className="w-24 h-28 rounded-xl border-2 border-dashed border-[#C5CDD6] flex items-center justify-center text-[12px] text-[#4A5C73] text-center px-2">No photo yet</div>
           )}
           <div className="flex flex-col gap-2">
             <input ref={camRef} type="file" accept="image/*" capture="environment" className="hidden" onChange={e => pickPhoto(e.target.files[0])} />
@@ -166,7 +166,7 @@ export function ParentProfilePage({ token }) {
             <Button variant="secondary" onClick={() => galRef.current.click()}>Choose from gallery</Button>
           </div>
         </div>
-        {err('photo') || photoErr ? <p className="text-[13px] text-[#B42318]" role="alert">{err('photo') || photoErr}</p> : null}
+        {err('photo') || photoErr ? <p className="text-[13px] text-[#B91C1C]" role="alert">{err('photo') || photoErr}</p> : null}
       </Section>
 
       <Section n="2" title={`About ${s.firstName}`}>
@@ -174,7 +174,7 @@ export function ParentProfilePage({ token }) {
           <div className="flex gap-2" role="radiogroup" aria-label="Gender">
             {['Male', 'Female'].map(g => (
               <button key={g} type="button" role="radio" aria-checked={f.gender === g} onClick={() => set('gender', g)}
-                className={`flex-1 h-11 rounded-lg border text-[14px] font-semibold ${f.gender === g ? 'bg-sis-blue text-white border-sis-blue' : 'bg-white border-sis-border text-[#0F1B2D]'}`}>
+                className={`flex-1 h-11 rounded-lg border text-[14px] font-semibold ${f.gender === g ? 'bg-sis-blue text-white border-sis-blue' : 'bg-white border-sis-border text-[#0B2545]'}`}>
                 {g}
               </button>
             ))}
@@ -261,12 +261,12 @@ export function ParentProfilePage({ token }) {
           <input type="checkbox" className="mt-1 w-5 h-5 accent-sis-blue flex-none" checked={f.consent} onChange={e => set('consent', e.target.checked)} />
           <span>I confirm these details are correct, and I agree to {d.school.name} keeping them in its school records.</span>
         </label>
-        {err('consent') ? <p className="text-[13px] text-[#B42318]" role="alert">{err('consent')}</p> : null}
+        {err('consent') ? <p className="text-[13px] text-[#B91C1C]" role="alert">{err('consent')}</p> : null}
         {Object.keys(errs).length ? <AlertBox kind="bad" title="Please check the highlighted fields">Some answers are missing or need fixing.</AlertBox> : null}
         {loadErr ? <AlertBox kind="bad" title="Could not send">{loadErr}</AlertBox> : null}
         <Button type="submit" disabled={busy} className="h-12 text-[15px]">{busy ? 'Sending…' : `Send ${s.firstName}'s profile`}</Button>
       </section>
-      <p className="text-[12px] text-center text-[#4B5A6D] pb-4">Powered by SIS · Your details are only shared with {d.school.name}.</p>
+      <p className="text-[12px] text-center text-[#4A5C73] pb-4">Powered by SIS · Your details are only shared with {d.school.name}.</p>
     </form>
   );
 }

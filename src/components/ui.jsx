@@ -10,7 +10,7 @@ export const CH = {
   Ready: ['ok', 'circle'], Generated: ['ok', 'circle'], Released: ['ok', 'circle'],
   'Open exam': ['ok', 'circle'], 'Open CA test': ['ok', 'circle'],
   Late: ['warn', 'tri'], Pending: ['warn', 'tri'], Queued: ['warn', 'tri'],
-  Degraded: ['warn', 'tri'], 'Needs marking': ['warn', 'tri'], Due: ['warn', 'tri'], Open: ['ok', 'circle'],
+  Degraded: ['warn', 'tri'], 'Needs marking': ['warn', 'tri'], Due: ['bad', 'sq'], Unpaid: ['bad', 'sq'], Outstanding: ['bad', 'sq'], Open: ['ok', 'circle'],
   'Upcoming CA test': ['warn', 'tri'], 'CA Test': ['warn', 'tri'],
   Absent: ['bad', 'sq'], Rejected: ['bad', 'sq'], Failed: ['bad', 'sq'],
   Returned: ['bad', 'sq'], Overdue: ['bad', 'sq'], Suspended: ['bad', 'sq'],
@@ -29,11 +29,11 @@ export const CH = {
 };
 
 const CHIP_TONE = {
-  ok: 'bg-[#D3F2EC] text-[#0A6B5F]',
-  warn: 'bg-[#FFF0D1] text-[#8A5300]',
-  bad: 'bg-[#FDE3E1] text-[#B42318]',
-  info: 'bg-sis-tint text-[#12408F]',
-  neutral: 'bg-[#F0F3F8] text-[#4B5A6D] border border-[#D5DCE8]'
+  ok: 'bg-[#D3F2EC] text-[#0A6B5F] ring-1 ring-inset ring-[#0F9DA8]/20',
+  warn: 'bg-[#FFF0D1] text-[#8A5300] ring-1 ring-inset ring-[#D97706]/20',
+  bad: 'bg-[#FEE2E2] text-[#B91C1C] ring-1 ring-inset ring-[#DC2626]/25',
+  info: 'bg-[#E6F3FB] text-[#1B6FA3] ring-1 ring-inset ring-[#2D9CDB]/25',
+  neutral: 'bg-[#F1F5F8] text-[#4A5C73] ring-1 ring-inset ring-[#CBD7E1]'
 };
 
 export function Marker({ shape = 'sq', className = '' }) {
@@ -69,10 +69,10 @@ export function Chip({ label, big = false, kindOverride }) {
 }
 
 const ALERT_TONE = {
-  ok: { wrap: 'bg-[#D3F2EC]', title: 'text-[#0A6B5F]', shape: 'circle' },
-  warn: { wrap: 'bg-[#FFF0D1]', title: 'text-[#8A5300]', shape: 'tri' },
-  bad: { wrap: 'bg-[#FDE3E1]', title: 'text-[#B42318]', shape: 'sq' },
-  info: { wrap: 'bg-sis-tint', title: 'text-[#12408F]', shape: 'circle' }
+  ok: { wrap: 'bg-[#E9F8F5] border-[#0F9DA8]', title: 'text-[#0A6B5F]', shape: 'circle' },
+  warn: { wrap: 'bg-[#FFF6E5] border-[#D97706]', title: 'text-[#8A5300]', shape: 'tri' },
+  bad: { wrap: 'bg-[#FEF2F2] border-[#DC2626]', title: 'text-[#B91C1C]', shape: 'sq' },
+  info: { wrap: 'bg-[#EEF7FC] border-[#2D9CDB]', title: 'text-[#1B6FA3]', shape: 'circle' }
 };
 
 export function AlertBox({ kind = 'info', title, children }) {
@@ -80,22 +80,24 @@ export function AlertBox({ kind = 'info', title, children }) {
   return (
     <div
       role={kind === 'bad' ? 'alert' : 'status'}
-      className={`flex items-start gap-3 p-4 rounded-xl text-left w-full ${cfg.wrap}`}
+      className={`flex items-start gap-3 p-4 rounded-xl border-l-4 text-left w-full ${cfg.wrap}`}
     >
       <Marker shape={cfg.shape} className={`mt-1.5 flex-none w-3 h-3 ${cfg.title}`} />
       <div className="min-w-0">
         <strong className={`block mb-0.5 ${cfg.title}`}>{title}</strong>
-        {children ? <div className="text-[#0F1B2D]">{children}</div> : null}
+        {children ? <div className="text-[#0B2545]">{children}</div> : null}
       </div>
     </div>
   );
 }
 
 const BTN_VARIANTS = {
-  primary: 'bg-sis-blue hover:bg-sis-blue-hover text-white border-transparent shadow-xs',
-  secondary: 'bg-white hover:bg-[#F0F3F8] text-[#0F1B2D] border-[#C5CDD6]',
-  ghost: 'bg-transparent hover:bg-sis-tint text-sis-blue border-transparent',
-  danger: 'bg-[#D92D20] hover:bg-[#B42318] text-white border-transparent'
+  primary: 'bg-sis-blue hover:bg-sis-blue-hover text-white border-transparent shadow-[0_6px_16px_-6px_rgba(15,157,168,0.65)] hover:shadow-[0_8px_20px_-6px_rgba(15,157,168,0.75)]',
+  secondary: 'bg-white hover:bg-sis-tint hover:border-sis-blue/50 text-sis-navy border-[#CBD7E1]',
+  ghost: 'bg-transparent hover:bg-[#EEF7FC] text-sis-azure hover:text-sis-azure-hover border-transparent',
+  navy: 'bg-sis-navy hover:bg-sis-navy-2 text-white border-transparent shadow-[0_6px_16px_-6px_rgba(11,37,69,0.6)]',
+  danger: 'bg-sis-danger hover:bg-sis-danger-hover text-white border-transparent shadow-[0_6px_16px_-6px_rgba(220,38,38,0.6)]',
+  dangerSoft: 'bg-sis-danger-tint hover:bg-sis-danger text-sis-danger hover:text-white border-[#FECACA] hover:border-transparent'
 };
 
 const BTN_SIZES = {
@@ -117,7 +119,7 @@ export function Button({
     <button
       type={type}
       disabled={disabled}
-      className={`inline-flex items-center justify-center gap-2 rounded-lg border font-semibold leading-5 transition-colors active:translate-y-px disabled:bg-[#E1E7EF] disabled:text-[#6F7C8D] disabled:border-transparent disabled:shadow-none disabled:cursor-not-allowed ${BTN_VARIANTS[variant] || BTN_VARIANTS.primary} ${BTN_SIZES[size] || BTN_SIZES.md} ${className}`}
+      className={`inline-flex items-center justify-center gap-2 rounded-lg border font-semibold leading-5 transition-all duration-150 active:translate-y-px disabled:bg-[#E1E7EF] disabled:text-[#6F7C8D] disabled:border-transparent disabled:shadow-none disabled:cursor-not-allowed ${BTN_VARIANTS[variant] || BTN_VARIANTS.primary} ${BTN_SIZES[size] || BTN_SIZES.md} ${className}`}
       {...props}
     >
       {children}
@@ -127,11 +129,11 @@ export function Button({
 
 export function Card({ title, action, children, className = '' }) {
   return (
-    <section className={`bg-white border border-sis-border rounded-xl p-5 flex flex-col gap-4 min-w-0 shadow-[0_1px_3px_rgba(15,42,92,0.07)] ${className}`}>
+    <section className={`bg-white border border-sis-border rounded-2xl p-5 flex flex-col gap-4 min-w-0 shadow-[0_1px_2px_rgba(11,37,69,0.04),0_8px_24px_-12px_rgba(11,37,69,0.12)] ${className}`}>
       {title ? (
         <div className="flex items-center justify-between gap-3 flex-wrap">
-          <h3 className="text-[16px] leading-6 font-semibold flex items-center gap-2">
-            <span aria-hidden="true" className="w-1 h-4.5 rounded-xs bg-sis-blue flex-none" />
+          <h3 className="text-[16px] leading-6 font-bold text-sis-navy flex items-center gap-2.5 tracking-[-0.01em]">
+            <span aria-hidden="true" className="w-1.5 h-5 rounded-full bg-linear-to-b from-sis-blue to-sis-azure flex-none" />
             {title}
           </h3>
           {action}
@@ -142,14 +144,18 @@ export function Card({ title, action, children, className = '' }) {
   );
 }
 
-export function StatCard({ label, value, sub }) {
+// tone="danger" turns the card red (money owed, overdue items)
+export function StatCard({ label, value, sub, tone }) {
+  const danger = tone === 'danger';
   return (
-    <div className="bg-white border border-sis-border border-t-4 border-t-sis-blue rounded-xl px-5 py-4 flex flex-col gap-0.5 min-w-0 shadow-[0_1px_3px_rgba(15,42,92,0.07)]">
-      <div className="text-[12px] font-semibold text-[#4B5A6D] tracking-[0.01em]">{label}</div>
-      <div className="text-[28px] max-sm:text-[22px] leading-9 max-sm:leading-7.5 font-bold text-[#12408F]">
+    <div className={`relative overflow-hidden bg-white border rounded-2xl px-5 py-4 flex flex-col gap-0.5 min-w-0 transition-all duration-200 hover:-translate-y-0.5 shadow-[0_1px_2px_rgba(11,37,69,0.04),0_8px_24px_-12px_rgba(11,37,69,0.14)] hover:shadow-[0_14px_30px_-14px_rgba(11,37,69,0.25)] ${danger ? 'border-[#FECACA]' : 'border-sis-border'}`}>
+      <span aria-hidden="true" className={`absolute inset-x-0 top-0 h-1 ${danger ? 'bg-sis-danger' : 'bg-linear-to-r from-sis-blue to-sis-azure'}`} />
+      <span aria-hidden="true" className={`absolute -right-6 -top-6 w-20 h-20 rounded-full ${danger ? 'bg-sis-danger-tint' : 'bg-sis-tint/70'}`} />
+      <div className={`relative text-[11px] font-semibold uppercase tracking-[0.08em] ${danger ? 'text-sis-danger' : 'text-[#4A5C73]'}`}>{label}</div>
+      <div className={`relative text-[28px] max-sm:text-[22px] leading-9 max-sm:leading-7.5 font-bold tracking-[-0.02em] ${danger ? 'text-sis-danger' : 'text-sis-navy'}`}>
         {value}
       </div>
-      {sub ? <div className="text-[12px] leading-4.5 text-[#4B5A6D]">{sub}</div> : null}
+      {sub ? <div className="relative text-[12px] leading-4.5 text-[#4A5C73]">{sub}</div> : null}
     </div>
   );
 }
@@ -158,11 +164,11 @@ export function PageHead({ title, sub, actions, crumbs }) {
   return (
     <div className="flex justify-between items-start gap-4 flex-wrap max-md:flex-col">
       <div>
-        {crumbs ? <div className="text-[13px] text-[#4B5A6D] mb-1">{crumbs}</div> : null}
-        <h1 className="text-[26px] max-sm:text-[22px] leading-8 max-sm:leading-7 font-bold tracking-[-0.01em] text-[#12408F]">
+        {crumbs ? <div className="text-[13px] text-[#4A5C73] mb-1">{crumbs}</div> : null}
+        <h1 className="text-[28px] max-sm:text-[22px] leading-9 max-sm:leading-7 font-extrabold tracking-[-0.025em] text-sis-navy">
           {title}
         </h1>
-        {sub ? <p className="text-[12px] leading-4.5 text-[#4B5A6D] mt-0.5">{sub}</p> : null}
+        {sub ? <p className="text-[12px] leading-4.5 text-[#4A5C73] mt-0.5">{sub}</p> : null}
       </div>
       {actions ? <div className="flex items-center gap-3 flex-wrap no-print">{actions}</div> : null}
     </div>
@@ -172,7 +178,7 @@ export function PageHead({ title, sub, actions, crumbs }) {
 export function DataTable({ heads, children, empty }) {
   const rows = React.Children.toArray(children).filter(Boolean);
   return (
-    <div className="overflow-x-auto border border-sis-border rounded-lg">
+    <div className="overflow-x-auto border border-sis-border rounded-xl">
       <table className="w-full min-w-130 border-collapse">
         <thead>
           <tr>
@@ -182,7 +188,7 @@ export function DataTable({ heads, children, empty }) {
               return (
                 <th
                   key={i}
-                  className={`bg-sis-th text-[#12408F] text-[12px] font-semibold px-3 py-2.5 whitespace-nowrap tracking-[0.02em] ${isNum ? 'text-center' : 'text-left'}`}
+                  className={`bg-sis-th text-sis-navy text-[11px] uppercase font-bold px-3 py-3 whitespace-nowrap tracking-[0.06em] border-b border-sis-bar/60 ${isNum ? 'text-center' : 'text-left'}`}
                 >
                   {label}
                 </th>
@@ -220,8 +226,8 @@ export function Tabs({ items, active, onChange }) {
             onClick={() => onChange(v)}
             className={`px-4 py-3 border-b-[3px] -mb-px whitespace-nowrap transition-colors ${
               sel
-                ? 'border-b-sis-blue text-[#12408F] font-bold'
-                : 'border-b-transparent text-[#4B5A6D] font-medium hover:text-[#0F1B2D]'
+                ? 'border-b-sis-blue text-sis-navy font-bold'
+                : 'border-b-transparent text-[#4A5C73] font-medium hover:text-sis-navy hover:border-b-sis-bar'
             }`}
           >
             {label}
@@ -234,16 +240,16 @@ export function Tabs({ items, active, onChange }) {
 
 export function EmptyBox({ title, msg, action, denied = false }) {
   return (
-    <div className={`text-center p-8 text-[#4B5A6D] ${denied ? 'border border-dashed border-[#C5CDD6] rounded-xl' : ''}`}>
+    <div className={`text-center p-8 text-[#4A5C73] ${denied ? 'border border-dashed border-[#C5CDD6] rounded-xl' : ''}`}>
       <div
         aria-hidden="true"
         className={`w-12 h-12 rounded-full mx-auto mb-3 flex items-center justify-center font-extrabold text-[22px] ${
-          denied ? 'bg-[#FFF0D1] text-[#8A5300]' : 'bg-sis-tint'
+          denied ? 'bg-[#FFF0D1] text-[#8A5300]' : 'bg-linear-to-br from-sis-tint to-[#E6F3FB] ring-8 ring-sis-tint/40'
         }`}
       >
         {denied ? '!' : ''}
       </div>
-      <strong className="block text-[16px] text-[#0F1B2D] mb-1">{title}</strong>
+      <strong className="block text-[16px] text-[#0B2545] mb-1">{title}</strong>
       {msg ? <div className="text-[12px] leading-4.5">{msg}</div> : null}
       {action ? <div className="mt-3">{action}</div> : null}
     </div>
@@ -277,7 +283,7 @@ export function DefinitionList({ items }) {
     <dl className="grid grid-cols-[repeat(auto-fit,minmax(220px,1fr))] gap-4 m-0">
       {items.map(([k, v]) => (
         <div key={k}>
-          <dt className="text-[12px] font-semibold text-[#4B5A6D]">{k}</dt>
+          <dt className="text-[12px] font-semibold text-[#4A5C73]">{k}</dt>
           <dd className="mt-0.5">{v}</dd>
         </div>
       ))}
@@ -289,27 +295,27 @@ export function Field({ label, id, error, help, children }) {
   return (
     <div className="flex flex-col gap-2 min-w-0">
       {label ? (
-        <label htmlFor={id} className="text-[12px] font-semibold text-[#4B5A6D]">
+        <label htmlFor={id} className="text-[12px] font-semibold text-[#4A5C73]">
           {label}
         </label>
       ) : null}
       {children}
       {error ? (
-        <span className="text-[12px] text-[#B42318] font-medium" id={`${id}-e`}>
+        <span className="text-[12px] text-[#B91C1C] font-medium" id={`${id}-e`}>
           {error}
         </span>
       ) : help ? (
-        <span className="text-[12px] text-[#4B5A6D]">{help}</span>
+        <span className="text-[12px] text-[#4A5C73]">{help}</span>
       ) : null}
     </div>
   );
 }
 
 export const inputCls = hasErr =>
-  `w-full rounded-lg bg-white text-[#0F1B2D] text-[14px] disabled:bg-[#E1E7EF] disabled:text-[#6F7C8D] ${
+  `w-full rounded-lg bg-white text-[#0B2545] text-[14px] disabled:bg-[#E1E7EF] disabled:text-[#6F7C8D] ${
     hasErr
-      ? 'border-2 border-[#D92D20] p-2.75'
-      : 'border border-[#C5CDD6] p-3 focus:border-2 focus:border-[#3B82F6] focus:p-2.75 focus:outline-none'
+      ? 'border-2 border-[#DC2626] p-2.75'
+      : 'border border-[#CBD7E1] p-3 hover:border-sis-bar focus:border-2 focus:border-sis-blue focus:p-2.75 focus:outline-none focus:shadow-[0_0_0_4px_rgba(15,157,168,0.12)]'
   }`;
 
 export function Switch({ label, checked, onChange }) {
@@ -323,7 +329,7 @@ export function Switch({ label, checked, onChange }) {
         className="sr-only peer"
       />
       <span
-        className={`w-11 h-6 rounded-full relative flex-none transition-colors peer-focus-visible:outline-[3px] peer-focus-visible:outline-[#3B82F6] peer-focus-visible:outline-offset-2 ${
+        className={`w-11 h-6 rounded-full relative flex-none transition-colors peer-focus-visible:outline-[3px] peer-focus-visible:outline-[#2D9CDB] peer-focus-visible:outline-offset-2 ${
           checked ? 'bg-sis-blue' : 'bg-[#C5CDD6]'
         }`}
       >
@@ -341,7 +347,7 @@ export function Switch({ label, checked, onChange }) {
 export function PasswordRules({ pw, pw2 }) {
   const rules = pwChecklist(pw, pw2);
   return (
-    <ul className="list-none m-0 p-0 flex flex-col gap-1.5 text-[13px] text-[#4B5A6D]" aria-live="polite">
+    <ul className="list-none m-0 p-0 flex flex-col gap-1.5 text-[13px] text-[#4A5C73]" aria-live="polite">
       {rules.map(([text, ok]) => (
         <li key={text} className={`flex items-center gap-2 ${ok ? 'text-[#0A6B5F] font-semibold' : ''}`}>
           <span
@@ -379,7 +385,7 @@ export function Modal({ open, onClose, title, maxWidth = 'max-w-125', children }
   if (!open) return null;
   return (
     <div
-      className="sis-modal-backdrop fixed inset-0 bg-[#0F1B2D]/50 backdrop-blur-[2px] flex items-center justify-center p-4 z-50"
+      className="sis-modal-backdrop fixed inset-0 bg-[#0B2545]/55 backdrop-blur-[3px] flex items-center justify-center p-4 z-50"
       onClick={e => {
         if (e.target === e.currentTarget) onClose();
       }}
@@ -389,10 +395,10 @@ export function Modal({ open, onClose, title, maxWidth = 'max-w-125', children }
         role="dialog"
         aria-modal="true"
         aria-labelledby={title ? 'mtitle' : undefined}
-        className={`sis-modal-panel bg-white rounded-2xl shadow-[0_12px_32px_rgba(15,27,45,0.18)] p-6 w-full ${maxWidth} flex flex-col gap-4 max-h-[90vh] overflow-auto`}
+        className={`sis-modal-panel bg-white rounded-2xl shadow-[0_24px_60px_-12px_rgba(11,37,69,0.35)] border-t-4 border-sis-blue p-6 w-full ${maxWidth} flex flex-col gap-4 max-h-[90vh] overflow-auto`}
       >
         {title ? (
-          <h2 id="mtitle" className="no-print text-[20px] leading-7 font-semibold -mb-1">
+          <h2 id="mtitle" className="no-print text-[20px] leading-7 font-bold text-sis-navy tracking-[-0.01em] -mb-1">
             {title}
           </h2>
         ) : null}
@@ -405,7 +411,7 @@ export function Modal({ open, onClose, title, maxWidth = 'max-w-125', children }
 export function ConfirmModal({ open, title, msg, label = 'Confirm', tone = 'primary', busy = false, onCancel, onConfirm }) {
   return (
     <Modal open={open} onClose={onCancel} title={title}>
-      <div className="text-[#4B5A6D]">{msg}</div>
+      <div className="text-[#4A5C73]">{msg}</div>
       <div className="flex justify-end gap-3 flex-wrap">
         <Button variant="secondary" onClick={onCancel} disabled={busy}>
           Cancel
@@ -423,7 +429,7 @@ export function Toast({ message }) {
     <div
       role="status"
       aria-live="polite"
-      className={`fixed bottom-6 left-1/2 -translate-x-1/2 bg-[#0F1B2D] text-white px-5 py-3 rounded-lg z-60 max-w-[90vw] pointer-events-none transition-all duration-200 ${
+      className={`fixed bottom-6 left-1/2 -translate-x-1/2 bg-sis-navy text-white px-5 py-3 rounded-xl border-l-4 border-sis-blue shadow-[0_16px_40px_-12px_rgba(11,37,69,0.5)] z-60 max-w-[90vw] pointer-events-none transition-all duration-200 ${
         message ? 'opacity-100 translate-y-0' : 'opacity-0 translate-y-10'
       }`}
     >
@@ -481,7 +487,7 @@ export function IdCard({ student, schoolName, schoolLogo, termLabel }) {
             className="w-19 h-23 rounded-lg object-cover border border-sis-border flex-none"
           />
         ) : (
-          <div className="w-19 h-23 rounded-lg bg-sis-tint text-[#12408F] font-bold text-[12px] flex items-center justify-center flex-none">
+          <div className="w-19 h-23 rounded-lg bg-sis-tint text-[#0B2545] font-bold text-[12px] flex items-center justify-center flex-none">
             {initials(student.name)}
           </div>
         )}
@@ -489,18 +495,18 @@ export function IdCard({ student, schoolName, schoolLogo, termLabel }) {
           <strong className="block truncate">{student.name}</strong>
           <div className="text-[12px]">{student.id}</div>
           <div className="text-[12px]">{student.cls}</div>
-          <div className="text-[12px] text-[#4B5A6D]">
+          <div className="text-[12px] text-[#4A5C73]">
             Valid {validSession}
             {student.cardVer > 1 ? ` · v${student.cardVer}` : ''}
           </div>
         </div>
       </div>
-      <div className={`flex flex-col items-stretch gap-1 p-3 text-[#0F1B2D] ${dim ? 'opacity-45' : ''}`}>
+      <div className={`flex flex-col items-stretch gap-1 p-3 text-[#0B2545] ${dim ? 'opacity-45' : ''}`}>
         {c === 'Not issued' ? null : <QrCode text={student.code} />}
         <span className="text-[12px] text-center tracking-[1px]">{student.code}</span>
       </div>
       {dead || c === 'Not issued' ? (
-        <div className="absolute inset-x-0 bottom-[40%] text-center font-extrabold text-[22px] tracking-widest text-[#B42318] border-[3px] border-[#B42318] bg-white/90 mx-5 py-1 -rotate-12">
+        <div className="absolute inset-x-0 bottom-[40%] text-center font-extrabold text-[22px] tracking-widest text-[#B91C1C] border-[3px] border-[#B91C1C] bg-white/90 mx-5 py-1 -rotate-12">
           {dead ? 'DEACTIVATED' : 'NOT ISSUED'}
         </div>
       ) : null}

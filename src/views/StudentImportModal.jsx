@@ -152,9 +152,9 @@ export function StudentImportModal({ open, onClose, classes, onReload, onToast }
         <ol className="list-decimal pl-5 text-[14px] flex flex-col gap-1">
           <li>
             Download the template, fill one student per row, and save it.{' '}
-            <a className="text-sis-blue font-semibold underline" href="/student-import-template.xlsx" download>Excel template</a>
+            <a className="text-sis-azure hover:text-sis-azure-hover font-semibold underline" href="/student-import-template.xlsx" download>Excel template</a>
             {' · '}
-            <button type="button" className="text-sis-blue font-semibold underline" onClick={() => downloadCsv('student-import-template.csv', [TITLES])}>CSV template</button>
+            <button type="button" className="text-sis-azure hover:text-sis-azure-hover font-semibold underline" onClick={() => downloadCsv('student-import-template.csv', [TITLES])}>CSV template</button>
           </li>
           <li>Upload the file. SIS checks every row before anything is saved.</li>
           <li>Fix any rows with errors (or skip them), then import.</li>
@@ -165,11 +165,11 @@ export function StudentImportModal({ open, onClose, classes, onReload, onToast }
           <Button variant="secondary" onClick={() => input.current && input.current.click()} disabled={busy}>
             {file ? 'Choose another file' : 'Choose file'}
           </Button>
-          <span className="text-[13px] text-[#4B5A6D]">{file ? file.name : 'Excel (.xlsx) or CSV, up to 2,000 students'}</span>
+          <span className="text-[13px] text-[#4A5C73]">{file ? file.name : 'Excel (.xlsx) or CSV, up to 2,000 students'}</span>
         </div>
 
         {error ? <AlertBox kind="bad" title="Can't import this file">{error}</AlertBox> : null}
-        {busy && !check ? <p className="text-[13px] text-[#4B5A6D]">Checking the file…</p> : null}
+        {busy && !check ? <p className="text-[13px] text-[#4A5C73]">Checking the file…</p> : null}
 
         {check ? (
           <>
@@ -177,7 +177,7 @@ export function StudentImportModal({ open, onClose, classes, onReload, onToast }
               <Chip label={`${check.valid} ready`} kindOverride="Ready" />
               {check.invalid ? <Chip label={`${check.invalid} with errors`} kindOverride="Error" /> : null}
               {check.newClasses.length ? (
-                <span className="text-[13px] text-[#4B5A6D]">New classes: <strong className="text-[#0F1B2D]">{check.newClasses.join(', ')}</strong></span>
+                <span className="text-[13px] text-[#4A5C73]">New classes: <strong className="text-[#0B2545]">{check.newClasses.join(', ')}</strong></span>
               ) : null}
             </div>
             <Switch
@@ -191,10 +191,10 @@ export function StudentImportModal({ open, onClose, classes, onReload, onToast }
                   <tr key={r.row}>
                     <td>{r.row}</td>
                     <td>{r.name || <span className="text-[#94A3B8]">—</span>}</td>
-                    <td>{r.cls || '—'}{r.cls && !classes.includes(r.cls) ? <span className="block text-[11px] text-[#4B5A6D]">new class</span> : null}</td>
+                    <td>{r.cls || '—'}{r.cls && !classes.includes(r.cls) ? <span className="block text-[11px] text-[#4A5C73]">new class</span> : null}</td>
                     <td>
                       {r.errors.length ? (
-                        <ul className="text-[12px] text-[#B42318] list-disc pl-4">{r.errors.map(e => <li key={e}>{e}</li>)}</ul>
+                        <ul className="text-[12px] text-[#B91C1C] list-disc pl-4">{r.errors.map(e => <li key={e}>{e}</li>)}</ul>
                       ) : (
                         <Chip label="Ready" />
                       )}
@@ -203,7 +203,7 @@ export function StudentImportModal({ open, onClose, classes, onReload, onToast }
                 ))}
               </DataTable>
             </div>
-            {check.results.length > 300 ? <p className="text-[12px] text-[#4B5A6D]">Showing the first 300 rows{bad.length ? ' (rows with errors first)' : ''}.</p> : null}
+            {check.results.length > 300 ? <p className="text-[12px] text-[#4A5C73]">Showing the first 300 rows{bad.length ? ' (rows with errors first)' : ''}.</p> : null}
           </>
         ) : null}
 

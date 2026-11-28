@@ -22,7 +22,7 @@ export function BillingBanner({ alert, onOpenBilling }) {
         <div className="flex flex-wrap items-center gap-3 justify-between">
           <span>{alert.message}</span>
           {onOpenBilling ? (
-            <Button size="sm" onClick={onOpenBilling}>
+            <Button size="sm" variant={alert.level === 'info' ? 'primary' : 'danger'} onClick={onOpenBilling}>
               {alert.action || `Pay ${naira(alert.amount)}`}
             </Button>
           ) : null}
@@ -55,7 +55,7 @@ export function InvoiceModal({ invoiceId, onClose, onToast }) {
         <div className="flex flex-col gap-4">
           <div className="flex flex-wrap gap-x-6 gap-y-1 text-[14px]">
             <span><strong>Term:</strong> {inv.term}</span>
-            <span><strong>Due:</strong> {fmtDay(inv.due)}</span>
+            <span className={inv.status !== 'Paid' ? 'text-sis-danger font-semibold' : ''}><strong>Due:</strong> {fmtDay(inv.due)}</span>
             <span className="flex items-center gap-2"><strong>Status:</strong> <Chip label={inv.status} /></span>
             {inv.paid_at ? <span><strong>Paid:</strong> {fmtStamp(inv.paid_at)} ({inv.paid_via})</span> : null}
           </div>
@@ -78,7 +78,7 @@ export function InvoiceModal({ invoiceId, onClose, onToast }) {
           {d.carried.length ? (
             <div>
               <strong className="block mb-1">Late additions carried forward ({d.carried.length})</strong>
-              <p className="text-[13px] text-[#4B5A6D] mb-2">These students joined after last term's invoice was made, so they are billed here for that term.</p>
+              <p className="text-[13px] text-[#4A5C73] mb-2">These students joined after last term's invoice was made, so they are billed here for that term.</p>
               <p className="text-[13px]">{d.carried.map(s => `${s.name} (${s.id})`).join(', ')}</p>
             </div>
           ) : null}
@@ -137,8 +137,8 @@ export function SchoolBilling({ data, onReload, onToast }) {
       )}
 
       <div className="grid grid-cols-3 max-md:grid-cols-1 gap-4">
-        <StatCard label="Outstanding" value={naira(outstanding)} sub={plural(unpaid.length, 'unpaid invoice')} />
-        <StatCard label="Next due" value={next ? fmtDay(next.due) : '—'} sub={next ? `${next.id} · ${naira(next.amount)}` : 'Nothing to pay'} />
+        <StatCard label="Outstanding" tone={outstanding > 0 ? 'danger' : undefined} value={naira(outstanding)} sub={plural(unpaid.length, 'unpaid invoice')} />
+        <StatCard label="Next due" tone={next ? 'danger' : undefined} value={next ? fmtDay(next.due) : '—'} sub={next ? `${next.id} · ${naira(next.amount)}` : 'Nothing to pay'} />
         <StatCard label="Paid" value={naira(invs.filter(i => i.status === 'Paid').reduce((a, i) => a + i.amount, 0))} sub="All time" />
       </div>
 
@@ -153,14 +153,14 @@ export function SchoolBilling({ data, onReload, onToast }) {
             <tr key={i.id}>
               <td>{i.id}</td>
               <td>{i.term}</td>
-              <td className="text-center">{i.students ?? '—'}{i.carried ? <span className="block text-[11px] text-[#4B5A6D]">incl. {i.carried} late</span> : null}</td>
+              <td className="text-center">{i.students ?? '—'}{i.carried ? <span className="block text-[11px] text-[#4A5C73]">incl. {i.carried} late</span> : null}</td>
               <td className="text-center">{naira(i.amount)}</td>
-              <td>{fmtDay(i.due)}</td>
+              <td className={i.status !== 'Paid' ? 'text-sis-danger font-semibold' : ''}>{fmtDay(i.due)}</td>
               <td><Chip label={i.status} /></td>
               <td>
                 <div className="flex gap-2">
                   {i.status !== 'Paid' ? (
-                    <Button size="sm" disabled={!canPay} onClick={() => pay(i)}>Pay now</Button>
+                    <Button size="sm" variant="danger" disabled={!canPay} onClick={() => pay(i)}>Pay now</Button>
                   ) : null}
                   <Button variant="ghost" size="sm" onClick={() => setViewId(i.id)}>View</Button>
                 </div>
@@ -169,7 +169,7 @@ export function SchoolBilling({ data, onReload, onToast }) {
           ))}
         </DataTable>
         {!canPay && unpaid.length ? (
-          <p className="text-[13px] text-[#4B5A6D]">Online payment is not available yet. Please pay by bank transfer and send proof of payment to SIS support.</p>
+          <p className="text-[13px] text-[#4A5C73]">Online payment is not available yet. Please pay by bank transfer and send proof of payment to SIS support.</p>
         ) : null}
       </Card>
 
@@ -268,7 +268,7 @@ export function BillingSettingsCard({ settings, paystackEnabled, onReload, onToa
         </Button>
       }
     >
-      <p className="text-[13px] text-[#4B5A6D]">
+      <p className="text-[13px] text-[#4A5C73]">
         These checks run automatically once a day. Invoices become Overdue the day after the due date.
       </p>
       <div className="grid grid-cols-2 max-md:grid-cols-1 gap-4">
@@ -295,7 +295,7 @@ export function BillingSettingsCard({ settings, paystackEnabled, onReload, onToa
       </div>
       <div className="border-t border-sis-border pt-4 flex flex-col gap-3">
         <strong className="text-sis-navy text-[14px]">Discounts</strong>
-        <p className="text-[13px] text-[#4B5A6D]">Volume discount: the whole invoice gets the % of the highest tier the school reaches.</p>
+        <p className="text-[13px] text-[#4A5C73]">Volume discount: the whole invoice gets the % of the highest tier the school reaches.</p>
         {f.volumeTiers.map((t, i) => (
           <div key={i} className="flex items-center gap-2 text-[14px]">
             <span>From</span>
@@ -303,10 +303,10 @@ export function BillingSettingsCard({ settings, paystackEnabled, onReload, onToa
             <span>students:</span>
             <div className="w-20"><input aria-label="Discount percent" type="number" min="0" max="50" className={inputCls(errs.volumeTiers)} value={t[1]} onChange={e => set('volumeTiers', f.volumeTiers.map((x, j) => (j === i ? [x[0], e.target.value] : x)))} /></div>
             <span>% off</span>
-            <Button variant="ghost" size="sm" onClick={() => set('volumeTiers', f.volumeTiers.filter((_, j) => j !== i))}>Remove</Button>
+            <Button variant="dangerSoft" size="sm" onClick={() => set('volumeTiers', f.volumeTiers.filter((_, j) => j !== i))}>Remove</Button>
           </div>
         ))}
-        {errs.volumeTiers ? <p className="text-[13px] text-[#B42318]">{errs.volumeTiers}</p> : null}
+        {errs.volumeTiers ? <p className="text-[13px] text-[#B91C1C]">{errs.volumeTiers}</p> : null}
         {f.volumeTiers.length < 6 ? <div><Button variant="secondary" size="sm" onClick={() => set('volumeTiers', [...f.volumeTiers, ['', '']])}>Add tier</Button></div> : null}
         <div className="grid grid-cols-2 max-md:grid-cols-1 gap-4">
           <Field label="Free trial for new schools (days)" id="b-trial" error={errs.trialDays} help="Access pauses automatically when it ends, until the first payment">
@@ -318,13 +318,13 @@ export function BillingSettingsCard({ settings, paystackEnabled, onReload, onToa
         </div>
       </div>
       {f.graceAction === 'suspend' ? (
-        <p className="text-[13px] text-[#4B5A6D]">
+        <p className="text-[13px] text-[#4A5C73]">
           Suspended schools' teachers and students cannot sign in. School Admins can still sign in to pay, and access comes back automatically once the payment is confirmed.
         </p>
       ) : null}
       <p className="text-[13px]">
         Online payments: <Chip label={paystackEnabled ? 'Active' : 'Not set up'} kindOverride={paystackEnabled ? 'Active' : 'No'} />
-        {!paystackEnabled ? <span className="text-[#4B5A6D]"> Set PAYSTACK_SECRET_KEY on the server to accept payments.</span> : null}
+        {!paystackEnabled ? <span className="text-[#4A5C73]"> Set PAYSTACK_SECRET_KEY on the server to accept payments.</span> : null}
       </p>
       <div>
         <Button onClick={save} disabled={saving}>{saving ? 'Saving…' : 'Save billing settings'}</Button>
@@ -355,14 +355,14 @@ function PricingCard({ pricing: p, onReload, onToast }) {
       disabled={busy}
       onClick={() => choose(cycle)}
       aria-pressed={p.cycle === cycle}
-      className={`text-left rounded-xl border-2 p-4 flex flex-col gap-1 transition ${p.cycle === cycle ? 'border-sis-blue bg-sis-tint/50' : 'border-sis-border bg-white hover:border-[#9DB6E8]'}`}
+      className={`text-left rounded-xl border-2 p-4 flex flex-col gap-1 transition ${p.cycle === cycle ? 'border-sis-blue bg-sis-tint/50' : 'border-sis-border bg-white hover:border-[#8FD3D9]'}`}
     >
       <span className="flex items-center justify-between gap-2">
         <strong className="text-[14px] text-sis-navy">{title}</strong>
         {p.cycle === cycle ? <Chip label="Current" kindOverride="Active" /> : badge ? <Chip label={badge} kindOverride="Ready" /> : null}
       </span>
-      <span className="text-[22px] font-extrabold text-[#0F1B2D]">{naira(price)}</span>
-      <span className="text-[12px] text-[#4B5A6D]">{sub}</span>
+      <span className="text-[22px] font-extrabold text-[#0B2545]">{naira(price)}</span>
+      <span className="text-[12px] text-[#4A5C73]">{sub}</span>
     </button>
   );
   return (
@@ -381,7 +381,7 @@ function PricingCard({ pricing: p, onReload, onToast }) {
           badge={p.yearlyDiscount && p.terms > 1 ? `Save ${p.yearlyDiscount}%` : null}
         />
       </div>
-      <p className="text-[12px] text-[#4B5A6D]">
+      <p className="text-[12px] text-[#4A5C73]">
         A change applies from your next invoice.
         {p.nextTier ? ` Reach ${p.nextTier.students.toLocaleString('en-NG')} active students for a ${p.nextTier.pct}% volume discount.` : ''}
       </p>
@@ -411,10 +411,10 @@ function TrialCard({ trial, pricing, hasInvoice, onReload, onToast }) {
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
           <div className="text-[28px] font-extrabold text-sis-navy leading-8">{left === 0 ? 'Ends today' : `${left} day${left === 1 ? '' : 's'} left`}</div>
-          <div className="text-[13px] text-[#4B5A6D] mt-1">Your {trial.days}-day free trial ends on {fmtDay(trial.endsOn)}.</div>
+          <div className="text-[13px] text-[#4A5C73] mt-1">Your {trial.days}-day free trial ends on {fmtDay(trial.endsOn)}.</div>
         </div>
         {hasInvoice ? (
-          <span className="text-[13px] text-[#4B5A6D]">Pay the invoice below to activate your school.</span>
+          <span className="text-[13px] text-[#4A5C73]">Pay the invoice below to activate your school.</span>
         ) : (
           <Button onClick={activate} disabled={busy}>{busy ? 'Preparing…' : 'Activate now'}</Button>
         )}
@@ -422,7 +422,7 @@ function TrialCard({ trial, pricing, hasInvoice, onReload, onToast }) {
       <div className="h-2 rounded-full bg-sis-tint overflow-hidden" role="progressbar" aria-valuenow={pct} aria-valuemin={0} aria-valuemax={100} aria-label="Trial used">
         <div className={`h-full ${left <= 7 ? 'bg-[#D97706]' : 'bg-sis-blue'}`} style={{ width: `${pct}%` }} />
       </div>
-      <p className="text-[13px] text-[#4B5A6D]">
+      <p className="text-[13px] text-[#4A5C73]">
         When the trial ends, teachers and students can't sign in until your first payment{pricing?.students ? ` (${naira(pricing.cycle === 'session' ? pricing.perSession : pricing.perTerm)} for ${pricing.students} students)` : ''}. Your data is kept safe. Pay any time before then to continue without interruption.
       </p>
     </Card>
