@@ -1,0 +1,681 @@
+import React, { useState } from 'react';
+import { Trash2 } from 'lucide-react';
+import { api, downloadCsv, enc } from '../lib/api';
+import { ROLE_LABEL, fmtDate, fmtDay, fmtStamp, isEmail, naira, plural } from '../lib/format';
+import {
+  AlertBox,
+  Button,
+  Card,
+  Chip,
+  ConfirmModal,
+  DataTable,
+  DefinitionList,
+  EmptyBox,
+  Field,
+  Modal,
+  PageHead,
+  Skeleton,
+  StatCard,
+  Tabs,
+  inputCls
+} from '../components/ui';
+import { LinkModal } from '../components/LinkModal';
+
+export const SUPER_NAV = [
+  ['overview', 'Overview'],
+  ['schools', 'Schools'],
+  ['users', 'Users & roles'],
+  ['billing', 'Billing'],
+  ['audit', 'Audit logs'],
+  ['health', 'Service health']
+];
+
+export function SuperViews({ screen, data, onNav, onReload, onToast }) {
+  const [sq, setSq] = useState('');
+  const [sst, setSst] = useState('All');
+  const [viewSchool, setViewSchool] = useState(null);
+  const [onboardOpen, setOnboardOpen] = useState(false);
+  const [obForm, setObForm] = useState({ sn: '', sc: '', se: '', sp: 'Standard' });
+  const [obErrs, setObErrs] = useState({});
+  const [userTab, setUserTab] = useState('users');
+  const [roleFilter, setRoleFilter] = useState('All');
+  const [aq, setAq] = useState('');
+  const [asc, setAsc] = useState('All');
+  const [health, setHealth] = useState(null);
+  const [loadingHealth, setLoadingHealth] = useState(false);
+  const [confirm, setConfirm] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const [linkModal, setLinkModal] = useState(null);
+
+  const runConfirm = async fn => {
+    setBusy(true);
+    try {
+      await fn();
+      setConfirm(null);
+    } catch (e) {
+      onToast(e.message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  if (screen === 'schools') {
+    const q = sq.toLowerCase();
+    const rows = data.schools.filter(
+      s => (!q || `${s.name} ${s.city}`.toLowerCase().includes(q)) && (sst === 'All' || s.status === sst)
+    );
+    const submitOnboard = async e => {
+      e.preventDefault();
+      const err = {};
+      if (!obForm.sn.trim()) err.sn = 'Enter the school name.';
+      if (!isEmail(obForm.se.trim())) err.se = 'Enter a valid email address.';
+      if (Object.keys(err).length) { setObErrs(err); return; }
+      setBusy(true);
+      try {
+        const r = await api('POST', '/api/schools', {
+          name: obForm.sn,
+          city: obForm.sc,
+          email: obForm.se,
+          plan: obForm.sp || 'Standard'
+        });
+        const sentTo = obForm.se;
+        setOnboardOpen(false);
+        setObForm({ sn: '', sc: '', se: '', sp: 'Standard' });
+        setObErrs({});
+        await onReload();
+        if (r.devLink) setLinkModal({ title: `Invitation sent to ${sentTo}`, link: r.devLink });
+        else onToast(`Invitation sent to ${sentTo}`);
+      } catch (err2) {
+        if (err2.field) setObErrs({ [err2.field]: err2.message });
+        else onToast(err2.message);
+      } finally {
+        setBusy(false);
+      }
+    };
+
+    const confirmDeleteSchool = s => setConfirm({
+      title: `Delete ${s.name}?`,
+      msg: `Permanently delete ${s.name}, along with its ${plural(s.students, 'student')}, ${plural(s.staff, 'staff account')}, attendance logs, results, CBT exams, and invoices. This cannot be undone.`,
+      label: 'Delete school permanently',
+      tone: 'danger',
+      run: () => runConfirm(async () => {
+        await api('DELETE', `/api/schools/${s.id}`);
+        if (viewSchool?.id === s.id) setViewSchool(null);
+        await onReload();
+        onToast(`${s.name} deleted.`);
+      })
+    });
+
+    return (
+      <>
+        <PageHead
+          title="Schools"
+          sub="Onboard, review, suspend, and delete schools"
+          actions={
+            <Button onClick={() => { setObErrs({}); setOnboardOpen(true); }}>
+              Onboard school
+            </Button>
+          }
+        />
+        <Card>
+          <div className="flex gap-4 flex-wrap items-end">
+            <div className="min-w-65 max-md:w-full">
+              <Field label="Search schools" id="sq">
+                <input
+                  id="sq"
+                  type="search"
+                  className={inputCls(false)}
+                  placeholder="Name or city"
+                  value={sq}
+                  onChange={e => setSq(e.target.value)}
+                />
+              </Field>
+            </div>
+            <div className="min-w-50 max-md:w-full">
+              <Field label="Status" id="sst">
+                <select id="sst" className={inputCls(false)} value={sst} onChange={e => setSst(e.target.value)}>
+                  {['All', 'Active', 'Trial', 'Suspended'].map(o => (
+                    <option key={o} value={o}>{o}</option>
+                  ))}
+                </select>
+              </Field>
+            </div>
+          </div>
+
+          <DataTable
+            heads={['School', 'City', 'Plan', { label: 'Students', num: true }, { label: 'Staff', num: true }, 'Status', 'Actions']}
+            empty={
+              <EmptyBox
+                title="No schools match"
+                msg="Try a different name or clear the filters."
+                action={<Button variant="secondary" onClick={() => { setSq(''); setSst('All'); }}>Clear filters</Button>}
+              />
+            }
+          >
+            {rows.map(s => {
+              const sus = s.status !== 'Suspended';
+              return (
+                <tr key={s.id}>
+                  <td>
+                    <strong>{s.name}</strong>
+                    <div className="text-[12px] text-[#4B5A6D]">{s.admin}</div>
+                  </td>
+                  <td>{s.city}</td>
+                  <td>{s.plan}</td>
+                  <td className="text-center">{s.students.toLocaleString()}</td>
+                  <td className="text-center">{s.staff}</td>
+                  <td><Chip label={s.status} /></td>
+                  <td>
+                    <div className="flex gap-2">
+                      <Button variant="secondary" size="sm" onClick={() => setViewSchool(s)}>View</Button>
+                      <Button
+                        variant={sus ? 'ghost' : 'secondary'}
+                        size="sm"
+                        onClick={() =>
+                          setConfirm({
+                            title: `${sus ? 'Suspend' : 'Reactivate'} ${s.name}?`,
+                            msg: sus
+                              ? 'Staff and students are signed out and cannot sign in. Gate scanners stop accepting scans. Data is kept. You can reactivate at any time.'
+                              : 'Access is restored immediately for all users of this school.',
+                            label: sus ? 'Suspend school' : 'Reactivate',
+                            tone: sus ? 'danger' : 'primary',
+                            run: () => runConfirm(async () => {
+                              await api('POST', `/api/schools/${s.id}/status`, { status: sus ? 'Suspended' : 'Active' });
+                              await onReload();
+                              onToast(`${s.name} ${sus ? 'suspended.' : 'reactivated.'}`);
+                            })
+                          })
+                        }
+                      >
+                        {sus ? 'Suspend' : 'Reactivate'}
+                      </Button>
+                      <button
+                        type="button"
+                        title={`Delete ${s.name}`}
+                        aria-label={`Delete ${s.name}`}
+                        onClick={() => confirmDeleteSchool(s)}
+                        className="inline-flex items-center justify-center text-[#D92D20] hover:text-[#B42318] hover:bg-[#FDE3E1] rounded-md p-1.5 bg-transparent border-0 cursor-pointer"
+                      >
+                        <Trash2 className="w-4 h-4" aria-hidden="true" />
+                      </button>
+                    </div>
+                  </td>
+                </tr>
+              );
+            })}
+          </DataTable>
+        </Card>
+
+        <Modal open={!!viewSchool} onClose={() => setViewSchool(null)} title={viewSchool?.name}>
+          {viewSchool ? (
+            <>
+              <DefinitionList
+                items={[
+                  ['City', viewSchool.city],
+                  ['Plan', viewSchool.plan],
+                  ['Students', viewSchool.students.toLocaleString()],
+                  ['Staff', viewSchool.staff],
+                  ['School Admin', viewSchool.admin],
+                  ['Status', <Chip key="st" label={viewSchool.status} />]
+                ]}
+              />
+              <div className="flex justify-end">
+                <Button variant="secondary" onClick={() => setViewSchool(null)}>Close</Button>
+              </div>
+            </>
+          ) : null}
+        </Modal>
+
+        <Modal open={onboardOpen} onClose={() => setOnboardOpen(false)} title="Onboard a school">
+          <p className="text-[12px] text-[#4B5A6D]">
+            The school starts on a trial. Its School Admin receives an invitation email to activate the account.
+          </p>
+          <form onSubmit={submitOnboard} noValidate className="flex flex-col gap-4">
+            <Field label="School name" id="sn" error={obErrs.sn}>
+              <input id="sn" className={inputCls(obErrs.sn)} value={obForm.sn} onChange={e => setObForm(f => ({ ...f, sn: e.target.value }))} />
+            </Field>
+            <Field label="City" id="sc">
+              <input id="sc" className={inputCls(false)} value={obForm.sc} onChange={e => setObForm(f => ({ ...f, sc: e.target.value }))} />
+            </Field>
+            <Field label="School Admin email" id="se" error={obErrs.se}>
+              <input id="se" type="email" className={inputCls(obErrs.se)} value={obForm.se} onChange={e => setObForm(f => ({ ...f, se: e.target.value }))} />
+            </Field>
+            <Field label="Plan" id="sp">
+              <select id="sp" className={inputCls(false)} value={obForm.sp} onChange={e => setObForm(f => ({ ...f, sp: e.target.value }))}>
+                {data.constants.PLANS.map(p => (
+                  <option key={p[0]} value={p[0]}>{p[0]}</option>
+                ))}
+              </select>
+            </Field>
+            <div className="flex justify-end gap-3">
+              <Button variant="secondary" onClick={() => setOnboardOpen(false)} disabled={busy}>Cancel</Button>
+              <Button type="submit" disabled={busy}>{busy ? 'Sending…' : 'Send invitation'}</Button>
+            </div>
+          </form>
+        </Modal>
+
+        <ConfirmModal open={!!confirm} {...(confirm || {})} busy={busy} onCancel={() => setConfirm(null)} onConfirm={confirm?.run} />
+        <LinkModal info={linkModal} onClose={() => setLinkModal(null)} onToast={onToast} />
+      </>
+    );
+  }
+
+  if (screen === 'users') {
+    const RL = { 'Super Admin': 'super', 'School Admin': 'admin', Teacher: 'teacher' };
+    const rows = data.users.filter(u => roleFilter === 'All' || u.role === RL[roleFilter]);
+    const caps = [
+      ['Manage schools and billing', 'Yes', 'No', 'No', 'No'],
+      ['Manage staff and students', 'No', 'Yes', 'No', 'No'],
+      ['Approve and publish results', 'No', 'Yes', 'No', 'No'],
+      ['Enter scores', 'No', 'No', 'Own classes', 'No'],
+      ['Create and mark CBT exams', 'No', 'Yes', 'Own classes', 'No'],
+      ['Take CBT exams', 'No', 'No', 'No', 'Yes'],
+      ['View own results', 'No', 'No', 'No', 'Yes'],
+      ['Correct attendance', 'No', 'Yes', 'No', 'No'],
+      ['View audit logs', 'Yes', 'No', 'No', 'No']
+    ];
+
+    return (
+      <>
+        <PageHead title="Users & roles" sub="Staff accounts across all schools" />
+        <Tabs items={[['users', 'Users'], ['roles', 'Roles & permissions']]} active={userTab} onChange={setUserTab} />
+        {userTab === 'users' ? (
+          <Card>
+            <div className="min-w-50 max-w-65">
+              <Field label="Role" id="ur">
+                <select id="ur" className={inputCls(false)} value={roleFilter} onChange={e => setRoleFilter(e.target.value)}>
+                  {['All', 'Super Admin', 'School Admin', 'Teacher'].map(o => (
+                    <option key={o} value={o}>{o}</option>
+                  ))}
+                </select>
+              </Field>
+            </div>
+            <DataTable
+              heads={['Name', 'Role', 'School', 'Status', 'Last sign-in', 'Actions']}
+              empty={<EmptyBox title="No users with this role" action={<Button variant="secondary" onClick={() => setRoleFilter('All')}>Clear filter</Button>} />}
+            >
+              {rows.map(u => {
+                const sus = u.status !== 'Suspended';
+                return (
+                  <tr key={u.id}>
+                    <td>
+                      <strong>{u.name}</strong>
+                      <div className="text-[12px] text-[#4B5A6D]">{u.email}</div>
+                    </td>
+                    <td>{ROLE_LABEL[u.role]}</td>
+                    <td>{u.school || 'Platform'}</td>
+                    <td><Chip label={u.status} /></td>
+                    <td>{u.last_login ? fmtStamp(u.last_login) : 'Never'}</td>
+                    <td>
+                      <div className="flex gap-2">
+                        <Button
+                          variant="secondary"
+                          size="sm"
+                          onClick={() =>
+                            setConfirm({
+                              title: `Reset access for ${u.name}?`,
+                              msg: 'They are signed out everywhere and receive a link to choose a new password.',
+                              label: 'Send link',
+                              run: () => runConfirm(async () => {
+                                const r = await api('POST', `/api/users/${u.id}/reset`);
+                                await onReload();
+                                if (r.devLink) setLinkModal({ title: `Link sent to ${u.email}`, link: r.devLink });
+                                else onToast(`Link sent to ${u.email}`);
+                              })
+                            })
+                          }
+                        >
+                          {u.status === 'Invited' ? 'Resend invite' : 'Reset access'}
+                        </Button>
+                        {u.role === 'super' ? null : (
+                          <Button
+                            variant={sus ? 'ghost' : 'secondary'}
+                            size="sm"
+                            onClick={() =>
+                              setConfirm({
+                                title: `${sus ? 'Suspend' : 'Restore'} ${u.name}?`,
+                                msg: sus ? 'They are signed out and cannot sign in until restored.' : 'They can sign in again immediately.',
+                                label: sus ? 'Suspend user' : 'Restore',
+                                tone: sus ? 'danger' : 'primary',
+                                run: () => runConfirm(async () => {
+                                  await api('POST', `/api/users/${u.id}/status`, { status: sus ? 'Suspended' : 'Active' });
+                                  await onReload();
+                                  onToast(`User ${sus ? 'suspended.' : 'restored.'}`);
+                                })
+                              })
+                            }
+                          >
+                            {sus ? 'Suspend' : 'Restore'}
+                          </Button>
+                        )}
+                      </div>
+                    </td>
+                  </tr>
+                );
+              })}
+            </DataTable>
+          </Card>
+        ) : (
+          <Card>
+            <p className="text-[12px] text-[#4B5A6D]">
+              Roles are fixed in this version and enforced by the server. Parents have no account and are only contacted by SMS and email.
+            </p>
+            <DataTable heads={['Capability', 'Super Admin', 'School Admin', 'Teacher', 'Student']}>
+              {caps.map(r => (
+                <tr key={r[0]}>
+                  <td>{r[0]}</td>
+                  {r.slice(1).map((v, idx) => (
+                    <td key={idx}><Chip label={v} /></td>
+                  ))}
+                </tr>
+              ))}
+            </DataTable>
+          </Card>
+        )}
+        <ConfirmModal open={!!confirm} {...(confirm || {})} busy={busy} onCancel={() => setConfirm(null)} onConfirm={confirm?.run} />
+        <LinkModal info={linkModal} onClose={() => setLinkModal(null)} onToast={onToast} />
+      </>
+    );
+  }
+
+  if (screen === 'billing') {
+    const invs = data.invoices;
+    const unpaid = invs.filter(i => i.status !== 'Paid');
+    const sum = list => list.reduce((a, i) => a + i.amount, 0);
+    return (
+      <>
+        <PageHead
+          title="Billing"
+          sub="Plans and invoices"
+          actions={
+            <Button
+              variant="secondary"
+              onClick={() =>
+                setConfirm({
+                  title: 'Generate invoices for this term?',
+                  msg: 'One invoice is created for each active or trial school that has no invoice for Term 1, 2026/2027 yet, based on its active students and plan price. Due in 14 days.',
+                  label: 'Generate invoices',
+                  run: () => runConfirm(async () => {
+                    const r = await api('POST', '/api/invoices/generate');
+                    await onReload();
+                    onToast(r.n ? `${plural(r.n, 'invoice')} generated.` : 'Every school already has an invoice for this term.');
+                  })
+                })
+              }
+            >
+              Generate term invoices
+            </Button>
+          }
+        />
+        <div className="grid grid-cols-4 max-md:grid-cols-2 gap-4">
+          <StatCard label="Billed" value={naira(sum(invs))} sub={plural(invs.length, 'invoice')} />
+          <StatCard label="Outstanding" value={naira(sum(unpaid))} sub={`${unpaid.length} unpaid`} />
+          <StatCard label="Overdue" value={invs.filter(i => i.status === 'Overdue').length} sub="Reminders available" />
+          <StatCard label="Collected" value={naira(sum(invs.filter(i => i.status === 'Paid')))} sub="All time" />
+        </div>
+
+        <Card
+          title="Invoices"
+          action={
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={() =>
+                downloadCsv(
+                  'sis-invoices.csv',
+                  [['Invoice', 'School', 'Amount (NGN)', 'Due', 'Status', 'Term']].concat(
+                    invs.map(i => [i.id, i.school, i.amount, i.due, i.status, i.term])
+                  )
+                )
+              }
+            >
+              Export CSV
+            </Button>
+          }
+        >
+          <DataTable
+            heads={['Invoice', 'School', { label: 'Amount', num: true }, 'Due', 'Status', 'Actions']}
+            empty={<EmptyBox title="No invoices yet" />}
+          >
+            {invs.map(i => (
+              <tr key={i.id}>
+                <td>{i.id}</td>
+                <td>{i.school}</td>
+                <td className="text-center">{naira(i.amount)}</td>
+                <td>{fmtDay(i.due)}</td>
+                <td><Chip label={i.status} /></td>
+                <td>
+                  {i.status === 'Paid' ? (
+                    <span className="text-[12px] text-[#4B5A6D]">Settled</span>
+                  ) : (
+                    <div className="flex gap-2">
+                      <Button
+                        variant="secondary"
+                        size="sm"
+                        onClick={async () => {
+                          try {
+                            const r = await api('POST', `/api/invoices/${enc(i.id)}/remind`);
+                            await onReload();
+                            onToast(r.to ? `Reminder emailed to ${r.to}.` : 'Reminder logged (no School Admin email on file).');
+                          } catch (e) { onToast(e.message); }
+                        }}
+                      >
+                        Send reminder
+                      </Button>
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        onClick={() =>
+                          setConfirm({
+                            title: `Mark ${i.id} as paid?`,
+                            msg: `${naira(i.amount)} from ${i.school}. This is recorded in the audit log.`,
+                            label: 'Mark as paid',
+                            run: () => runConfirm(async () => {
+                              await api('POST', `/api/invoices/${enc(i.id)}/paid`);
+                              await onReload();
+                              onToast(`${i.id} marked as paid.`);
+                            })
+                          })
+                        }
+                      >
+                        Mark as paid
+                      </Button>
+                    </div>
+                  )}
+                </td>
+              </tr>
+            ))}
+          </DataTable>
+        </Card>
+
+        <Card title="Plans">
+          <DataTable heads={['Plan', 'Price per student / term', 'Includes']}>
+            {data.constants.PLANS.map(r => (
+              <tr key={r[0]}>
+                <td><strong>{r[0]}</strong></td>
+                <td>{naira(r[1])}</td>
+                <td>{r[2]}</td>
+              </tr>
+            ))}
+          </DataTable>
+        </Card>
+
+        <ConfirmModal open={!!confirm} {...(confirm || {})} busy={busy} onCancel={() => setConfirm(null)} onConfirm={confirm?.run} />
+      </>
+    );
+  }
+
+  if (screen === 'audit') {
+    const q = aq.toLowerCase();
+    const schools = ['All'].concat([...new Set(data.audit.map(a => a.school))]);
+    const rows = data.audit.filter(a => (!q || `${a.msg} ${a.who}`.toLowerCase().includes(q)) && (asc === 'All' || a.school === asc));
+    return (
+      <>
+        <PageHead
+          title="Audit logs"
+          sub="Every change to attendance, results, cards and access is recorded"
+          actions={
+            <Button
+              variant="secondary"
+              onClick={() =>
+                downloadCsv(
+                  'sis-audit-log.csv',
+                  [['Time', 'Who', 'School', 'Action']].concat(rows.map(a => [a.at, a.who, a.school, a.msg]))
+                )
+              }
+            >
+              Export CSV
+            </Button>
+          }
+        />
+        <Card>
+          <div className="flex gap-4 flex-wrap items-end">
+            <div className="min-w-65 max-md:w-full">
+              <Field label="Search" id="aq">
+                <input id="aq" type="search" className={inputCls(false)} placeholder="Action or person" value={aq} onChange={e => setAq(e.target.value)} />
+              </Field>
+            </div>
+            <div className="min-w-50 max-md:w-full">
+              <Field label="School" id="asc">
+                <select id="asc" className={inputCls(false)} value={asc} onChange={e => setAsc(e.target.value)}>
+                  {schools.map(o => <option key={o} value={o}>{o}</option>)}
+                </select>
+              </Field>
+            </div>
+          </div>
+          <DataTable
+            heads={['Time', 'Who', 'School', 'Action']}
+            empty={<EmptyBox title="No log entries match" msg="Try a wider search." action={<Button variant="secondary" onClick={() => { setAq(''); setAsc('All'); }}>Clear filters</Button>} />}
+          >
+            {rows.slice(0, 300).map(a => (
+              <tr key={a.id}>
+                <td className="whitespace-nowrap">{fmtStamp(a.at)}</td>
+                <td>{a.who}</td>
+                <td>{a.school}</td>
+                <td>{a.msg}</td>
+              </tr>
+            ))}
+          </DataTable>
+          {rows.length > 300 ? (
+            <p className="text-[12px] text-[#4B5A6D]">Showing 300 of {rows.length}. Export CSV for the full list.</p>
+          ) : null}
+        </Card>
+      </>
+    );
+  }
+
+  if (screen === 'health') {
+    const h = health || data.health;
+    const runCheck = async () => {
+      setLoadingHealth(true);
+      try {
+        setHealth(await api('GET', '/api/health'));
+        onToast('Health check complete.');
+      } catch (e) {
+        onToast(e.message);
+      } finally {
+        setLoadingHealth(false);
+      }
+    };
+    return (
+      <>
+        <PageHead
+          title="Service health"
+          sub={`Last checked ${fmtStamp(h.checked)}`}
+          actions={<Button onClick={runCheck} disabled={loadingHealth}>Run health check</Button>}
+        />
+        {loadingHealth ? (
+          <Card><Skeleton rows={5} /></Card>
+        ) : (
+          <>
+            <Card>
+              <DataTable heads={['Service', 'Status', 'Details']}>
+                {h.services.map(s => (
+                  <tr key={s[0]}>
+                    <td><strong>{s[0]}</strong></td>
+                    <td><Chip label={s[1]} /></td>
+                    <td>{s[2]}</td>
+                  </tr>
+                ))}
+              </DataTable>
+            </Card>
+            <Card title="Notification delivery">
+              <DefinitionList
+                items={[
+                  ['Delivery method', h.driver],
+                  ['Unsent guardian notices (24 h)', h.pendingNotices],
+                  ['Server uptime', `${Math.floor(h.uptime / 3600)} h ${Math.floor((h.uptime % 3600) / 60)} min`]
+                ]}
+              />
+              {/Console/.test(h.driver) ? (
+                <AlertBox kind="info" title="SMS and email are not connected to a provider yet">
+                  Messages are printed in the server console. Set <code>NOTIFY_WEBHOOK_URL</code> to forward them to your SMS/email gateway (see README).
+                </AlertBox>
+              ) : null}
+            </Card>
+          </>
+        )}
+      </>
+    );
+  }
+
+  // Overview
+  const S = data.schools;
+  const total = S.reduce((a, s) => a + s.students, 0);
+  const actCount = S.filter(s => s.status === 'Active').length;
+  const h = health || data.health;
+  const bad = h.services.filter(s => s[1] !== 'Operational');
+
+  return (
+    <>
+      <PageHead title="Platform overview" sub={`All schools on SIS · ${fmtDate(new Date())}`} />
+      {bad.length ? (
+        <AlertBox kind="warn" title={`${bad.map(s => s[0]).join(', ')} ${bad.length > 1 ? 'are' : 'is'} ${bad[0][1].toLowerCase()}`}>
+          Attendance records are unaffected.{' '}
+          <button type="button" onClick={() => onNav('health')} className="text-sis-blue underline">
+            View service health
+          </button>
+        </AlertBox>
+      ) : null}
+      <div className="grid grid-cols-4 max-md:grid-cols-2 gap-4">
+        <StatCard label="Schools" value={S.length} sub={`${actCount} active`} />
+        <StatCard label="Students" value={total.toLocaleString()} sub="Across all schools" />
+        <StatCard
+          label="SMS this month"
+          value={data.sms.n.toLocaleString()}
+          sub={data.sms.n ? `${Math.round((data.sms.ok / data.sms.n) * 1000) / 10}% sent` : 'None yet'}
+        />
+        <StatCard
+          label="Service issues"
+          value={bad.length}
+          sub={bad.length ? bad.map(s => s[0]).join(', ') : 'All operational'}
+        />
+      </div>
+      <div className="grid grid-cols-[2fr_1fr] max-lg:grid-cols-1 gap-6">
+        <Card title="Schools by status" action={<Button variant="ghost" size="sm" onClick={() => onNav('schools')}>Manage schools</Button>}>
+          <DataTable heads={['School', 'Plan', { label: 'Students', num: true }, 'Status']}>
+            {S.map(s => (
+              <tr key={s.id}>
+                <td>{s.name}</td>
+                <td>{s.plan}</td>
+                <td className="text-center">{s.students.toLocaleString()}</td>
+                <td><Chip label={s.status} /></td>
+              </tr>
+            ))}
+          </DataTable>
+        </Card>
+        <Card title="Recent activity" action={<Button variant="ghost" size="sm" onClick={() => onNav('audit')}>Audit logs</Button>}>
+          <div className="flex flex-col gap-3">
+            {data.audit.slice(0, 6).map(a => (
+              <div key={a.id}>
+                <strong className="block">{a.msg}</strong>
+                <div className="text-[12px] text-[#4B5A6D]">{fmtStamp(a.at)} · {a.who}</div>
+              </div>
+            ))}
+            {!data.audit.length ? <EmptyBox title="No activity yet" /> : null}
+          </div>
+        </Card>
+      </div>
+    </>
+  );
+}

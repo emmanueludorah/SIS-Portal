@@ -1,0 +1,1160 @@
+'use strict';
+/* SIS web server: static files + JSON API. Zero npm dependencies (Node 22.13+ / 24). */
+const http = require('node:http');
+const fs = require('node:fs');
+const path = require('node:path');
+const crypto = require('node:crypto');
+const { one, all, run, tx, hashPw, checkPw, seed, ymd, hhmm, pad, EARLY_CHILDHOOD, PRIMARY, JUNIOR, SENIOR, SS_COMMON, SS_SCIENCE, SS_ARTS, SS_COMMERCIAL, subjectsOf, PLANS, DEFAULT_SETTINGS } = require('./db');
+
+const PORT = process.env.PORT !== undefined ? +process.env.PORT : 5173;
+const HOST = process.env.HOST || '127.0.0.1';
+const PUBLIC_URL = (process.env.PUBLIC_URL || `http://localhost:${PORT}`).replace(/\/$/, '');
+const WEBHOOK = process.env.NOTIFY_WEBHOOK_URL || '';           // optional: POST {channel,to,subject,body} to an SMS/email relay
+const GOOGLE_CLIENT_ID = process.env.GOOGLE_CLIENT_ID || '';
+const GOOGLE_CLIENT_SECRET = process.env.GOOGLE_CLIENT_SECRET || '';
+const DEV_LINKS = process.env.NODE_ENV !== 'production' && !WEBHOOK; // show reset/invite links in the UI while no real delivery is set up
+const COOKIE_SECURE = /^https:/.test(PUBLIC_URL);
+const IDLE_MS = 30 * 60000, MAX_SESSION_MS = 12 * 3600000;
+const STATIC = path.join(__dirname, '..', 'dist');
+const STARTED = Date.now();
+
+if (seed()) console.log('Database created and seeded with sample data.');
+
+/* ======================= helpers ======================= */
+class HttpError extends Error { constructor(status, msg, extra) { super(msg); this.status = status; this.extra = extra; } }
+const fail = (status, msg, extra) => { throw new HttpError(status, msg, extra); };
+const nowIso = () => new Date().toISOString();
+const today = () => ymd(new Date());
+const minsOf = s => { const m = /^(\d{1,2}):(\d{2})$/.exec(s || ''); return m ? +m[1] * 60 + +m[2] : NaN; };
+const nowMins = () => { const d = new Date(); return d.getHours() * 60 + d.getMinutes(); };
+const fmt12 = s => { const m = minsOf(s); if (isNaN(m)) return s || ''; let h = Math.floor(m / 60); const ap = h >= 12 ? 'PM' : 'AM'; h = h % 12 || 12; return pad(h) + ':' + pad(m % 60) + ' ' + ap; };
+const isEmail = s => /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(String(s || ''));
+const isPhone = s => /^(\+?234|0)[789][01]\d{8}$/.test(String(s || '').replace(/\s/g, ''));
+const str = (v, max = 200) => String(v == null ? '' : v).trim().slice(0, max);
+const J = (s, d) => { try { return s ? JSON.parse(s) : d; } catch { return d; } };
+const token = () => crypto.randomBytes(32).toString('base64url');
+const school = id => one('SELECT * FROM schools WHERE id=?', id);
+const settingsOf = s => { const x = J(s && s.settings, {}); return Object.assign({}, DEFAULT_SETTINGS, x, { notify: Object.assign({}, DEFAULT_SETTINGS.notify, x.notify), templates: Object.assign({}, DEFAULT_SETTINGS.templates, x.templates) }); };
+const saveSettings = (sid, patch) => { const s = school(sid), cur = settingsOf(s); run('UPDATE schools SET settings=? WHERE id=?', JSON.stringify(Object.assign(cur, patch)), sid); };
+const activeTerm = sid => one("SELECT * FROM terms WHERE school_id=? AND status='Active' ORDER BY id LIMIT 1", sid);
+const termLabel = t => t ? t.name + ', ' + t.session : '';
+const cardCode = (id, ver) => ver > 1 ? id + '-V' + ver : id;
+const isSchoolDay = d => d.getDay() > 0 && d.getDay() < 6;
+const gradeOf = (n, grades) => { for (const g of grades) if (n >= g[1]) return g[0]; return 'F'; };
+
+function audit(user, msg, schoolId) {
+  const sid = schoolId !== undefined ? schoolId : (user ? user.school_id : null);
+  const s = sid ? school(sid) : null;
+  run('INSERT INTO audit(at,who,school_id,school,msg) VALUES(?,?,?,?,?)', nowIso(), user ? user.email : 'System', sid || null, s ? (s.short || s.name) : 'Platform', msg);
+}
+
+/* ======================= notifications ======================= */
+async function sendMessage(channel, to, subject, body, notificationId) {
+  const id = Number(run("INSERT INTO outbox(created,channel,to_addr,subject,body,status,notification_id) VALUES(?,?,?,?,?,'Queued',?)", nowIso(), channel, to, subject || null, body, notificationId || null).lastInsertRowid);
+  try {
+    if (WEBHOOK) {
+      const r = await fetch(WEBHOOK, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ channel, to, subject, body }), signal: AbortSignal.timeout(10000) });
+      if (!r.ok) throw new Error('Relay answered HTTP ' + r.status);
+    } else console.log(`\n[${channel.toUpperCase()} to ${to}]${subject ? ' ' + subject + ':' : ''}\n  ${body.replace(/\n/g, '\n  ')}`);
+    run("UPDATE outbox SET status='Sent' WHERE id=?", id); return true;
+  } catch (e) { run("UPDATE outbox SET status='Failed', error=? WHERE id=?", String(e.message || e), id); return false; }
+}
+const KIND_KEY = { Arrival: 'arrival', 'Late arrival': 'late', Departure: 'departure', Absent: 'absent' };
+function queueNotification(schoolId, student, kind, time) {
+  const s = school(schoolId), cfg = settingsOf(s); if (!cfg.notify[KIND_KEY[kind]]) return null;
+  const body = cfg.templates[KIND_KEY[kind]].replace(/\{student\}/g, student.name).replace(/\{school\}/g, s.name).replace(/\{time\}/g, fmt12(time));
+  const id = Number(run("INSERT INTO notifications(school_id,student_id,kind,created,status,body) VALUES(?,?,?,?,'Pending',?)", schoolId, student.id, kind, nowIso(), body).lastInsertRowid);
+  setImmediate(() => deliverNotification(id).catch(e => console.error('notify', e)));
+  return id;
+}
+async function deliverNotification(id) {
+  const n = one('SELECT * FROM notifications WHERE id=?', id); if (!n) return;
+  const g = one('SELECT * FROM guardians WHERE student_id=?', n.student_id) || {}, cfg = settingsOf(school(n.school_id));
+  const ch = []; if (cfg.notify.sms && g.phone) ch.push(['sms', g.phone]); if (cfg.notify.email && g.email) ch.push(['email', g.email]);
+  let status = 'Failed', err = null;
+  if (!ch.length) err = 'No guardian phone or email on file';
+  else { const ok = await Promise.all(ch.map(([c, to]) => sendMessage(c, to, c === 'email' ? 'Attendance notice' : null, n.body, id))); status = ok.some(Boolean) ? 'Delivered' : 'Failed'; if (status === 'Failed') err = 'Delivery failed on every channel'; }
+  run('UPDATE notifications SET status=?, error=?, channels=?, attempts=attempts+1 WHERE id=?', status, err, ch.map(c => c[0] === 'sms' ? 'SMS' : 'email').join(' + ') || '—', id);
+  if (n.kind !== 'Absent') run('UPDATE attendance SET notice=? WHERE student_id=? AND date=?', status, n.student_id, ymd(new Date(n.created)));
+}
+async function emailLink(user, kind, byUser) {
+  const t = token(), hours = kind === 'reset' ? 0.5 : 24 * 7;
+  run('INSERT INTO tokens(token,user_id,kind,expires,by_user) VALUES(?,?,?,?,?)', t, user.id, kind, new Date(Date.now() + hours * 3600000).toISOString(), byUser || null);
+  const link = PUBLIC_URL + '/?t=' + t;
+  const body = kind === 'reset' ? `Hello ${user.name},\n\nUse this link to choose a new SIS password. It expires in 30 minutes:\n${link}\n\nIf you did not ask for this, ignore this email.`
+    : `Hello ${user.name},\n\nYou have been invited to the School Information System. Activate your account here (link valid for 7 days):\n${link}`;
+  await sendMessage('email', user.email, kind === 'reset' ? 'Reset your SIS password' : 'Activate your SIS account', body);
+  return DEV_LINKS ? link : undefined;
+}
+
+/* ======================= sessions ======================= */
+function parseCookies(h) { const o = {}; (h || '').split(';').forEach(p => { const i = p.indexOf('='); if (i > 0) o[p.slice(0, i).trim()] = decodeURIComponent(p.slice(i + 1).trim()); }); return o; }
+const setCookie = (res, v, maxAge) => res.setHeader('Set-Cookie', `sis_sid=${v}; Path=/; HttpOnly; SameSite=Lax${COOKIE_SECURE ? '; Secure' : ''}; Max-Age=${maxAge}`);
+function loadSession(req) {
+  const t = parseCookies(req.headers.cookie).sis_sid; if (!t) return { none: true };
+  const s = one('SELECT s.*, u.id uid FROM sessions s JOIN users u ON u.id=s.user_id WHERE s.token=?', t); if (!s) return { expired: true };
+  const now = Date.now();
+  if (now - Date.parse(s.last_seen) > IDLE_MS || now - Date.parse(s.created) > MAX_SESSION_MS) { run('DELETE FROM sessions WHERE token=?', t); return { expired: true }; }
+  const u = one('SELECT * FROM users WHERE id=?', s.user_id);
+  if (!u || u.status !== 'Active' || u.role === 'gate') { if (u) run('DELETE FROM sessions WHERE user_id=?', u.id); return { expired: true }; }
+  if (u.school_id) { const sc = school(u.school_id); if (sc.status === 'Suspended') { run('DELETE FROM sessions WHERE user_id=?', u.id); return { expired: true }; } }
+  if (now - Date.parse(s.last_seen) > 30000) run('UPDATE sessions SET last_seen=? WHERE token=?', nowIso(), t);
+  return { user: u, token: t };
+}
+const publicUser = u => { const s = u.school_id ? school(u.school_id) : null; return { id: u.id, name: u.name, email: u.email, role: u.role, studentId: u.student_id, school: s ? { id: s.id, name: s.name, short: s.short, status: s.status, logo: s.logo || '' } : null }; };
+const loginFails = new Map(); // unknown-email attempt counter, so responses do not reveal which emails exist
+
+/* ======================= router ======================= */
+const ROUTES = [];
+const route = (method, pattern, roles, fn) => ROUTES.push({ method, re: new RegExp('^' + pattern.replace(/:(\w+)/g, '(?<$1>[^/]+)') + '$'), roles, fn });
+const own = (row, u) => { if (!row || row.school_id !== u.school_id) fail(404, 'Not found.'); return row; };
+
+/* ---------- auth ---------- */
+route('GET', '/api/auth/config', null, () => ({
+  devLinks: DEV_LINKS,
+  devGoogle: process.env.NODE_ENV !== 'production' && !GOOGLE_CLIENT_ID,
+  googleOAuthEnabled: Boolean(GOOGLE_CLIENT_ID && GOOGLE_CLIENT_SECRET),
+  googleClientId: GOOGLE_CLIENT_ID,
+  plans: PLANS
+}));
+route('GET', '/api/auth/me', null, ({ session }) => { if (!session.user) fail(401, 'Not signed in.', { expired: !!session.expired }); return { user: publicUser(session.user), devLinks: DEV_LINKS }; });
+function issueSession(res, u) {
+  const t = token();
+  run('UPDATE users SET fails=0, locked_until=NULL, last_login=? WHERE id=?', nowIso(), u.id);
+  run('INSERT INTO sessions(token,user_id,created,last_seen) VALUES(?,?,?,?)', t, u.id, nowIso(), nowIso());
+  setCookie(res, t, MAX_SESSION_MS / 1000);
+  return { user: publicUser(u) };
+}
+function createSchoolAndAdmin({ schoolName, city, plan, logo, name, email, pwHash, authProvider, res }) {
+  const sname = str(schoolName, 120);
+  const uname = str(name, 100);
+  const cleanEmail = str(email, 160).toLowerCase();
+  const cleanCity = str(city, 80) || '—';
+  const cleanPlan = PLANS.some(p => p[0] === plan) ? plan : 'Standard';
+  const cleanLogo = typeof logo === 'string' && logo.startsWith('data:image/') ? logo.slice(0, 500000) : '';
+  if (sname.length < 2) fail(400, 'Enter your school name.', { field: 'schoolName' });
+  if (uname.length < 2) fail(400, 'Enter your full name.', { field: 'name' });
+  if (!isEmail(cleanEmail)) fail(400, 'Enter a valid email address.', { field: 'em' });
+  if (one('SELECT id FROM users WHERE email=?', cleanEmail)) fail(409, 'This email already has an account. Please sign in instead.', { field: 'em' });
+  const uid = tx(() => {
+    const sid = Number(run(
+      "INSERT INTO schools(name,short,city,plan,status,email,logo,settings,created) VALUES(?,?,?,?,'Trial',?,?,?,?)",
+      sname, sname.split(/\s+/).slice(0, 2).join(' '), cleanCity, cleanPlan, cleanEmail, cleanLogo, JSON.stringify(DEFAULT_SETTINGS), nowIso()
+    ).lastInsertRowid);
+    [['Term 1', 'Active'], ['Term 2', 'Scheduled'], ['Term 3', 'Scheduled']].forEach(t =>
+      run("INSERT INTO terms(school_id,session,name,status) VALUES(?,'2026/2027',?,?)", sid, t[0], t[1])
+    );
+    return Number(run(
+      "INSERT INTO users(school_id,name,email,role,status,pw_hash,auth_provider,created) VALUES(?,?,?,'admin','Active',?,?,?)",
+      sid, uname, cleanEmail, pwHash || null, authProvider || 'email', nowIso()
+    ).lastInsertRowid);
+  });
+  const created = one('SELECT * FROM users WHERE id=?', uid);
+  audit(created, `Signed up ${sname} (${authProvider === 'google' ? 'Google' : 'Email'})`, created.school_id);
+  return issueSession(res, created);
+}
+route('POST', '/api/auth/login', null, ({ body, res }) => {
+  const email = str(body.email).toLowerCase(), pw = String(body.password || '');
+  if (!isEmail(email) || !pw) fail(400, 'Enter your email and password.');
+  const u = one('SELECT * FROM users WHERE email=?', email), now = Date.now();
+  if (!u) { const n = (loginFails.get(email) || 0) + 1; loginFails.set(email, n % 5); if (n >= 5) fail(423, 'Account locked.'); fail(401, 'Email or password is incorrect.', { left: 5 - n }); }
+  if (u.locked_until && Date.parse(u.locked_until) > now) fail(423, 'Account locked.', { until: u.locked_until });
+  if (!u.pw_hash) fail(401, 'This account uses Google Sign-In. Click Continue with Google or reset your password.');
+  if (!checkPw(pw, u.pw_hash)) {
+    const n = u.fails + 1;
+    if (n >= 5) { run('UPDATE users SET fails=0, locked_until=? WHERE id=?', new Date(now + 15 * 60000).toISOString(), u.id); audit(null, 'Locked ' + u.email + ' after 5 failed sign-in attempts', u.school_id); fail(423, 'Account locked.'); }
+    run('UPDATE users SET fails=? WHERE id=?', n, u.id); fail(401, 'Email or password is incorrect.', { left: 5 - n });
+  }
+  if (u.role === 'gate') fail(403, 'Separate gate login is deactivated.', { hint: 'Sign in as School Admin and open Gate scanner from the dashboard.' });
+  if (u.status === 'Suspended') fail(403, 'This account is deactivated.', { hint: 'Ask your School Admin to restore access.' });
+  if (u.status === 'Invited') fail(403, 'This account is not activated yet.', { hint: 'Use the link in your invitation email to set a password.' });
+  if (u.school_id && school(u.school_id).status === 'Suspended') fail(403, "Your school's access is suspended.", { hint: 'Contact SIS support or your school office.' });
+  return issueSession(res, u);
+});
+route('POST', '/api/auth/signup', null, ({ body, res }) => {
+  if (!pwOk(body.password)) fail(400, 'Use at least 8 characters with a letter and a number.', { field: 'pw' });
+  if (!body.terms) fail(400, 'You must accept the terms to continue.', { field: 'terms' });
+  return createSchoolAndAdmin({
+    schoolName: body.schoolName, city: body.city, plan: body.plan, logo: body.logo,
+    name: body.name, email: body.email, pwHash: hashPw(body.password), authProvider: 'email', res
+  });
+});
+route('POST', '/api/auth/google', null, async ({ body, res }) => {
+  const intent = body.intent === 'signup' ? 'signup' : 'signin';
+  let email = '';
+  let name = '';
+  if (GOOGLE_CLIENT_ID && body.credential) {
+    const resp = await fetch('https://oauth2.googleapis.com/tokeninfo?id_token=' + encodeURIComponent(String(body.credential)));
+    if (!resp.ok) fail(401, 'Google verification failed.');
+    const info = await resp.json();
+    if (info.aud !== GOOGLE_CLIENT_ID || info.email_verified !== 'true' || !isEmail(info.email)) {
+      fail(401, 'Unverified Google account.');
+    }
+    email = String(info.email).toLowerCase();
+    name = str(info.name || body.name || email.split('@')[0], 100);
+  } else if (process.env.NODE_ENV !== 'production' && !GOOGLE_CLIENT_ID) {
+    email = str(body.email, 160).toLowerCase();
+    name = str(body.name || email.split('@')[0], 100);
+    if (!isEmail(email)) fail(400, 'Enter a valid Gmail or Google email address.', { field: 'em' });
+  } else {
+    fail(503, 'Google sign-in is not configured on this server.');
+  }
+  const existing = one('SELECT * FROM users WHERE email=?', email);
+  if (intent === 'signup') {
+    if (existing) fail(409, 'This Google email already has an account. Sign in with Google instead.', { field: 'em' });
+    if (!body.terms) fail(400, 'You must accept the terms to continue.', { field: 'terms' });
+    return createSchoolAndAdmin({
+      schoolName: body.schoolName, city: body.city, plan: body.plan, logo: body.logo,
+      name, email, pwHash: null, authProvider: 'google', res
+    });
+  }
+  if (!existing) fail(404, 'No SIS account found for that Google email. Sign up to register your school.', { field: 'em' });
+  if (!GOOGLE_CLIENT_ID && existing.auth_provider !== 'google') {
+    fail(403, 'This account uses password sign-in. Enter your email and password or set up live Google OAuth.');
+  }
+  if (existing.role === 'gate') fail(403, 'Separate gate login is deactivated. Sign in as School Admin to use Gate scanner.');
+  if (existing.status === 'Suspended') fail(403, 'This account is deactivated.', { hint: 'Ask your School Admin to restore access.' });
+  if (existing.status === 'Invited') fail(403, 'This account is not activated yet.', { hint: 'Use the link in your invitation email to set a password.' });
+  if (existing.school_id && school(existing.school_id).status === 'Suspended') fail(403, "Your school's access is suspended.", { hint: 'Contact SIS support or your school office.' });
+  return issueSession(res, existing);
+});
+route('POST', '/api/auth/logout', null, ({ session, res }) => { if (session.token) run('DELETE FROM sessions WHERE token=?', session.token); setCookie(res, '', 0); return { ok: true }; });
+route('POST', '/api/auth/forgot', null, async ({ body }) => {
+  const email = str(body.email).toLowerCase(); if (!isEmail(email)) fail(400, 'Enter a valid email address.');
+  const u = one("SELECT * FROM users WHERE email=? AND status='Active'", email);
+  let devLink; if (u) devLink = await emailLink(u, 'reset');
+  return { ok: true, devLink };
+});
+function useToken(t, kind) {
+  const r = one('SELECT t.*, u.name, u.email, u.role, u.school_id, u.status FROM tokens t JOIN users u ON u.id=t.user_id WHERE t.token=?', str(t, 100));
+  if (!r || r.used || Date.parse(r.expires) < Date.now() || (kind && r.kind !== kind)) fail(410, 'This link has expired or was already used.');
+  return r;
+}
+route('GET', '/api/auth/token/:t', null, ({ params }) => {
+  const r = useToken(params.t), s = r.school_id ? school(r.school_id) : null, by = r.by_user ? one('SELECT name, role FROM users WHERE id=?', r.by_user) : null;
+  const ROLE = { super: 'Super Admin', admin: 'School Admin', teacher: 'Teacher', student: 'Student', gate: 'Gate operator' };
+  return { kind: r.kind, name: r.name, email: r.email, role: ROLE[r.role], school: s ? s.name : 'SIS Platform', by: by ? by.name + ', ' + ROLE[by.role] : null };
+});
+const pwOk = p => typeof p === 'string' && p.length >= 8 && /\d/.test(p) && /[a-zA-Z]/.test(p) && p.length <= 200;
+route('POST', '/api/auth/reset', null, ({ body }) => {
+  const r = useToken(body.token, 'reset'); if (!pwOk(body.password)) fail(400, 'Use at least 8 characters with a letter and a number.');
+  tx(() => { run('UPDATE users SET pw_hash=?, fails=0, locked_until=NULL WHERE id=?', hashPw(body.password), r.user_id); run('UPDATE tokens SET used=1 WHERE user_id=?', r.user_id); run('DELETE FROM sessions WHERE user_id=?', r.user_id); });
+  audit({ email: r.email, school_id: r.school_id }, 'Reset password'); return { ok: true };
+});
+route('POST', '/api/auth/invite', null, ({ body }) => {
+  const r = useToken(body.token, 'invite'); if (!pwOk(body.password)) fail(400, 'Use at least 8 characters with a letter and a number.'); if (!body.terms) fail(400, 'You must accept the terms to continue.');
+  tx(() => { run("UPDATE users SET pw_hash=?, status='Active', fails=0 WHERE id=?", hashPw(body.password), r.user_id); run('UPDATE tokens SET used=1 WHERE user_id=?', r.user_id); });
+  audit({ email: r.email, school_id: r.school_id }, 'Activated account'); return { ok: true };
+});
+route('POST', '/api/auth/password', ['super', 'admin', 'teacher', 'student', 'gate'], ({ user, body, session }) => {
+  if (!checkPw(body.current || '', user.pw_hash)) fail(400, 'Current password is incorrect.', { field: 'cp' });
+  if (!pwOk(body.password)) fail(400, 'Use at least 8 characters with a letter and a number.', { field: 'pw' });
+  run('UPDATE users SET pw_hash=? WHERE id=?', hashPw(body.password), user.id); run('DELETE FROM sessions WHERE user_id=? AND token<>?', user.id, session.token);
+  audit(user, 'Changed own password'); return { ok: true };
+});
+
+/* ======================= data bundles ======================= */
+function todayAttendance(sid) { const m = {}; all('SELECT * FROM attendance WHERE school_id=? AND date=?', sid, today()).forEach(a => m[a.student_id] = a); return m; }
+function studentsOf(sid, where = '', ...args) {
+  return all(`SELECT s.*, g.name gname, g.phone gphone, g.email gemail, g.rel grel, g.alt_phone galt, g.occupation gocc, g.address gaddr, g.emerg_name gemn, g.emerg_phone gemp, c.status card, c.ver cardver,
+    u.id portal_id, u.email portal_email, u.status portal_status, u.last_login portal_last_login
+    FROM students s LEFT JOIN guardians g ON g.student_id=s.id LEFT JOIN cards c ON c.student_id=s.id
+    LEFT JOIN users u ON u.student_id=s.id AND u.school_id=s.school_id AND u.role='student'
+    WHERE s.school_id=? ${where} ORDER BY s.class_name, s.id`, sid, ...args).map(s => {
+    const parts = String(s.name || '').trim().split(/\s+/);
+    return {
+      id: s.id, name: s.name,
+      firstName: s.first_name || parts[0] || '',
+      middleName: s.middle_name || (parts.length > 2 ? parts.slice(1, -1).join(' ') : ''),
+      surname: s.surname || (parts.length > 1 ? parts[parts.length - 1] : ''),
+      cls: s.class_name, gender: s.gender || '', dob: s.dob || '', enrolled: s.enrolled || '', status: s.status,
+      photo: s.photo || '', nationality: s.nationality || 'Nigerian', stateOrigin: s.state_origin || '', lga: s.lga || '', address: s.address || '',
+      admissionType: s.admission_type || 'New', session: s.session || '2026/2027', term: s.term || 'Term 1',
+      section: s.section || (/^(Creche|KG|Nursery)/i.test(s.class_name) ? 'Early Childhood' : /^SS/i.test(s.class_name) ? 'Senior Secondary' : /^Primary/i.test(s.class_name) ? 'Primary' : 'Junior Secondary'),
+      arm: s.arm || (s.class_name.match(/([A-Z])$/) || ['', 'A'])[1],
+      boarding: s.boarding || 'Day', prevSchool: s.prev_school || '',
+      medical: J(s.medical, {}), documents: J(s.documents, {}), confirmation: J(s.confirmation, null),
+      guardian: {
+        name: s.gname || '', phone: s.gphone || '', email: s.gemail || '', rel: s.grel || 'Parent',
+        altPhone: s.galt || '', occupation: s.gocc || '', address: s.gaddr || '', emergName: s.gemn || '', emergPhone: s.gemp || ''
+      },
+      card: s.card || 'Not issued', cardVer: s.cardver || 1, code: cardCode(s.id, s.cardver || 1),
+      portal: s.portal_id ? { id: s.portal_id, email: s.portal_email, status: s.portal_status, lastLogin: s.portal_last_login } : null
+    };
+  });
+}
+const recentScans = sid => all("SELECT sc.at, sc.mode, sc.result, s.name FROM scans sc JOIN students s ON s.id=sc.student_id WHERE sc.school_id=? AND sc.at>=? AND sc.result IN ('Present','Late','Departed') ORDER BY sc.at DESC LIMIT 10", sid, new Date(new Date().setHours(0, 0, 0, 0)).toISOString());
+function schoolInfo(s) { return { id: s.id, name: s.name, short: s.short, city: s.city, plan: s.plan, status: s.status, motto: s.motto, email: s.email, phone: s.phone, address: s.address, logo: s.logo || '', settings: settingsOf(s) }; }
+function eventsFor(sid, role) {
+  const audClause = role === 'student'
+    ? "AND e.audience IN ('All','Students')"
+    : role === 'teacher'
+      ? "AND e.audience IN ('All','Teachers')"
+      : '';
+  return all(`SELECT e.*, u.name creator FROM events e LEFT JOIN users u ON u.id=e.created_by WHERE e.school_id=? ${audClause} ORDER BY e.event_date ASC, e.start_time ASC, e.id DESC`, sid)
+    .map(e => ({
+      id: e.id, title: e.title, category: e.category, eventDate: e.event_date,
+      startTime: e.start_time || '', endTime: e.end_time || '', location: e.location || '',
+      description: e.description || '', audience: e.audience || 'All',
+      createdBy: e.creator || 'School Admin', created: e.created
+    }));
+}
+function unreadEventsCount(sid, u) {
+  const seen = u.events_seen_at || '';
+  const audClause = u.role === 'student' ? "AND audience IN ('All','Students')" : "AND audience IN ('All','Teachers')";
+  return one(`SELECT COUNT(*) n FROM events WHERE school_id=? ${audClause} AND created>?`, sid, seen).n;
+}
+function examStatus(x, now = Date.now()) {
+  if (x.status !== 'Scheduled') return x.status;
+  if (now < Date.parse(x.starts)) return 'Scheduled';
+  return now < Date.parse(x.ends) ? 'Live' : 'Closed';
+}
+function examRow(x) {
+  const t = x.teacher_id ? one('SELECT name FROM users WHERE id=?', x.teacher_id) : null, qs = all('SELECT q.type FROM exam_questions eq JOIN questions q ON q.id=eq.question_id WHERE eq.exam_id=?', x.id);
+  const sub = one("SELECT COUNT(*) n, SUM(CASE WHEN theory IS NULL AND theory_max>0 THEN 1 ELSE 0 END) unmarked FROM attempts WHERE exam_id=? AND status='Submitted'", x.id);
+  return { id: x.id, title: x.title, kind: x.kind || 'Exam', cls: x.class_name, subject: x.subject, teacherId: x.teacher_id, teacher: t ? t.name : '—', starts: x.starts, ends: x.ends, mins: x.mins, status: examStatus(x), released: !!x.released,
+    settings: J(x.settings, {}), instructions: x.instructions, q: qs.length, theory: qs.filter(q => q.type === 'Theory').length, submissions: sub.n, unmarked: sub.unmarked || 0 };
+}
+const questionRow = q => ({ id: q.id, subject: q.subject, topic: q.topic, type: q.type, text: q.text, options: J(q.options, null), answer: q.answer });
+
+/* term results (published only): sheets for terms in the terms table, plus imported past results */
+function termLabels(sid) {
+  const fromSheets = all("SELECT DISTINCT t.name, t.session, t.id FROM sheets sh JOIN terms t ON t.id=sh.term_id WHERE sh.school_id=? AND sh.status='Published' ORDER BY t.id DESC", sid).map(termLabel);
+  const past = all('SELECT DISTINCT p.term FROM past_results p JOIN students s ON s.id=p.student_id WHERE s.school_id=?', sid).map(r => r.term)
+    .sort((a, b) => b.slice(-9).localeCompare(a.slice(-9)) || b.localeCompare(a));
+  return [...new Set(fromSheets.concat(past))];
+}
+function termResults(sid, label, cls) {
+  const studs = all('SELECT id, name FROM students WHERE school_id=? AND class_name=?', sid, cls), ids = new Set(studs.map(s => s.id));
+  const grades = settingsOf(school(sid)).grades, rows = [];
+  const t = all('SELECT * FROM terms WHERE school_id=?', sid).find(x => termLabel(x) === label);
+  if (t) all("SELECT sc.*, sh.subject FROM scores sc JOIN sheets sh ON sh.id=sc.sheet_id WHERE sh.term_id=? AND sh.status='Published'", t.id)
+    .forEach(r => { if (ids.has(r.student_id)) rows.push({ sid: r.student_id, subject: r.subject, ca: (r.ca1 || 0) + (r.ca2 || 0) + (r.test || 0) + (r.assign || 0), exam: r.exam || 0, remark: r.remark || '' }); });
+  all('SELECT * FROM past_results WHERE term=?', label).forEach(r => { if (ids.has(r.student_id)) rows.push({ sid: r.student_id, subject: r.subject, ca: r.ca, exam: r.exam, remark: r.remark || '' }); });
+  const bySubj = {}; rows.forEach(r => { r.total = r.ca + r.exam; r.grade = gradeOf(r.total, grades); (bySubj[r.subject] = bySubj[r.subject] || []).push(r); });
+  Object.values(bySubj).forEach(list => list.forEach(r => { r.pos = 1 + list.filter(o => o.total > r.total).length; r.of = list.length; }));
+  const out = studs.map(s => { const mine = rows.filter(r => r.sid === s.id), total = mine.reduce((a, r) => a + r.total, 0); return { id: s.id, name: s.name, rows: mine, total, max: mine.length * 100, avg: mine.length ? Math.round(total / mine.length) : null }; }).filter(s => s.rows.length);
+  out.forEach(s => { s.pos = 1 + out.filter(o => o.avg > s.avg).length; s.of = out.length; s.grade = gradeOf(s.avg, grades); });
+  return out;
+}
+
+function ensureSheets(u) {
+  const term = activeTerm(u.school_id); if (!term) return;
+  all('SELECT * FROM assignments WHERE school_id=? AND teacher_id=?', u.school_id, u.id).forEach(a => {
+    let sh = one('SELECT * FROM sheets WHERE term_id=? AND class_name=? AND subject=?', term.id, a.class_name, a.subject);
+    if (!sh) { run("INSERT INTO sheets(school_id,term_id,class_name,subject,teacher_id,status) VALUES(?,?,?,?,?,'Draft')", u.school_id, term.id, a.class_name, a.subject, u.id); sh = one('SELECT * FROM sheets WHERE term_id=? AND class_name=? AND subject=?', term.id, a.class_name, a.subject); }
+    if (['Draft', 'Returned'].includes(sh.status)) all("SELECT id FROM students WHERE school_id=? AND class_name=? AND status='Active'", u.school_id, a.class_name)
+      .forEach(s => run('INSERT OR IGNORE INTO scores(sheet_id,student_id) VALUES(?,?)', sh.id, s.id));
+  });
+}
+function sheetRow(sh, withScores) {
+  const t = sh.teacher_id ? one('SELECT name FROM users WHERE id=?', sh.teacher_id) : null, term = one('SELECT * FROM terms WHERE id=?', sh.term_id);
+  const r = { id: sh.id, cls: sh.class_name, subject: sh.subject, teacher: t ? t.name : '—', teacherId: sh.teacher_id, status: sh.status, submitted: sh.submitted, comment: sh.comment, term: termLabel(term), termOpen: term.status === 'Active' };
+  if (withScores) r.scores = all('SELECT sc.*, s.name FROM scores sc JOIN students s ON s.id=sc.student_id WHERE sc.sheet_id=? ORDER BY s.id', sh.id).map(x => ({ adm: x.student_id, name: x.name, ca1: x.ca1, ca2: x.ca2, test: x.test, assign: x.assign, exam: x.exam }));
+  return r;
+}
+
+const isSecondaryCls = c => /^(?:JSS|SS)\b/i.test(String(c || '').trim()) || /^(?:JSS|SS)\s*\d/i.test(String(c || '').trim());
+
+route('GET', '/api/data', ['super', 'admin', 'teacher', 'student', 'gate'], ({ user: u }) => {
+  const base = {
+    me: publicUser(u),
+    now: nowIso(),
+    today: today(),
+    constants: { EARLY_CHILDHOOD, PRIMARY, JUNIOR, SENIOR, SS_COMMON, SS_SCIENCE, SS_ARTS, SS_COMMERCIAL, PLANS }
+  };
+  if (u.role === 'super') {
+    const schools = all('SELECT * FROM schools ORDER BY id').map(s => Object.assign(schoolInfo(s), {
+      students: one("SELECT COUNT(*) n FROM students WHERE school_id=? AND status='Active'", s.id).n, staff: one("SELECT COUNT(*) n FROM users WHERE school_id=? AND role IN ('admin','teacher','gate') AND status<>'Suspended'", s.id).n,
+      admin: (one("SELECT email FROM users WHERE school_id=? AND role='admin' ORDER BY id LIMIT 1", s.id) || {}).email || '—' }));
+    const month = new Date(); month.setDate(1); month.setHours(0, 0, 0, 0);
+    const sms = one("SELECT COUNT(*) n, SUM(status='Sent') ok FROM outbox WHERE channel='sms' AND created>=?", month.toISOString());
+    return Object.assign(base, {
+      schools, invoices: all('SELECT i.*, s.name school FROM invoices i JOIN schools s ON s.id=i.school_id ORDER BY i.id DESC'),
+      users: all("SELECT u.id,u.name,u.email,u.role,u.status,u.last_login,s.short school FROM users u LEFT JOIN schools s ON s.id=u.school_id WHERE u.role<>'student' ORDER BY u.id"),
+      audit: all('SELECT * FROM audit ORDER BY at DESC LIMIT 500'), sms: { n: sms.n, ok: sms.ok || 0 }, health: health()
+    });
+  }
+  const s = school(u.school_id), term = activeTerm(u.school_id);
+  Object.assign(base, { school: schoolInfo(s), term: term ? { id: term.id, label: termLabel(term) } : null });
+  if (u.role === 'gate') return Object.assign(base, {
+    recent: recentScans(s.id), counts: one("SELECT SUM(arr IS NOT NULL) arr, SUM(dep IS NOT NULL) dep FROM attendance WHERE school_id=? AND date=?", s.id, today()),
+    students: studentsOf(s.id, "AND s.status='Active'").map(x => ({ id: x.id, name: x.name, cls: x.cls }))
+  });
+  if (u.role === 'student') {
+    const me = studentsOf(s.id, 'AND s.id=?', u.student_id)[0]; if (!me) fail(404, 'Student record not found.');
+    const days = all('SELECT * FROM attendance WHERE student_id=? ORDER BY date DESC LIMIT 10', me.id);
+    const results = termLabels(s.id).map(l => { const r = termResults(s.id, l, me.cls).find(x => x.id === me.id); return r ? Object.assign({ term: l, current: term && l === termLabel(term) }, r) : null; }).filter(Boolean);
+    const exams = isSecondaryCls(me.cls)
+      ? all("SELECT * FROM exams WHERE school_id=? AND class_name=? AND status<>'Draft' ORDER BY starts", s.id, me.cls).map(x => {
+          const e = examRow(x), a = one('SELECT id,status,submitted,objective,objective_max,theory,theory_max,ref,auto FROM attempts WHERE exam_id=? AND student_id=?', x.id, me.id);
+          if (a && !e.released) { delete a.objective; delete a.theory; }
+          return Object.assign(e, { attempt: a || null });
+        })
+      : [];
+    return Object.assign(base, { student: me, days, results, exams, events: eventsFor(s.id, 'student'), eventsUnread: unreadEventsCount(s.id, u) });
+  }
+  if (u.role === 'teacher') {
+    ensureSheets(u);
+    const assignments = all('SELECT class_name cls, subject FROM assignments WHERE school_id=? AND teacher_id=? ORDER BY class_name, subject', s.id, u.id);
+    const myClasses = [...new Set(assignments.map(a => a.cls))];
+    return Object.assign(base, {
+      assignments, classes: all('SELECT name FROM classes WHERE school_id=? ORDER BY name', s.id).map(c => c.name),
+      students: studentsOf(s.id, `AND s.class_name IN (${myClasses.map(() => '?').join(',') || "''"})`, ...myClasses).map(x => ({ id: x.id, name: x.name, cls: x.cls, status: x.status })),
+      att: todayAttendance(s.id), sheets: all('SELECT * FROM sheets WHERE teacher_id=? AND term_id=? ORDER BY class_name, subject', u.id, term ? term.id : -1).map(sh => sheetRow(sh, true)),
+      exams: all('SELECT * FROM exams WHERE teacher_id=? ORDER BY id DESC', u.id).map(examRow), questions: all('SELECT * FROM questions WHERE school_id=? ORDER BY id', s.id).map(questionRow),
+      events: eventsFor(s.id, 'teacher'), eventsUnread: unreadEventsCount(s.id, u)
+    });
+  }
+  // admin
+  const staff = all("SELECT id,name,email,role,status,last_login FROM users WHERE school_id=? AND role IN ('admin','teacher','gate') ORDER BY CASE role WHEN 'admin' THEN 0 WHEN 'gate' THEN 2 ELSE 1 END, id", s.id)
+    .map(x => Object.assign(x, { subjects: [...new Set(all('SELECT subject FROM assignments WHERE school_id=? AND teacher_id=?', s.id, x.id).map(a => a.subject))] }));
+  return Object.assign(base, {
+    students: studentsOf(s.id), staff, att: todayAttendance(s.id),
+    classes: all('SELECT c.*, u.name teacher FROM classes c LEFT JOIN users u ON u.id=c.form_teacher_id WHERE c.school_id=? ORDER BY c.name', s.id).map(c => ({ id: c.id, name: c.name, department: c.department || '', teacherId: c.form_teacher_id, teacher: c.teacher || '—', n: one("SELECT COUNT(*) n FROM students WHERE school_id=? AND class_name=? AND status='Active'", s.id, c.name).n })),
+    assignments: all('SELECT a.class_name cls, a.subject, a.teacher_id teacherId, u.name teacher FROM assignments a LEFT JOIN users u ON u.id=a.teacher_id WHERE a.school_id=?', s.id),
+    sheets: all("SELECT * FROM sheets WHERE school_id=? AND status<>'Draft' ORDER BY CASE status WHEN 'Pending' THEN 0 WHEN 'Approved' THEN 1 WHEN 'Returned' THEN 2 ELSE 3 END, submitted DESC", s.id).map(sh => sheetRow(sh, true)),
+    notifs: all('SELECT n.*, s.name student FROM notifications n LEFT JOIN students s ON s.id=n.student_id WHERE n.school_id=? ORDER BY n.id DESC LIMIT 300', s.id),
+    exceptions: all('SELECT * FROM exceptions WHERE school_id=? ORDER BY at DESC LIMIT 100', s.id),
+    exams: all('SELECT * FROM exams WHERE school_id=? ORDER BY id DESC', s.id).map(examRow), questions: all('SELECT * FROM questions WHERE school_id=? ORDER BY id', s.id).map(questionRow),
+    terms: all('SELECT * FROM terms WHERE school_id=? ORDER BY id', s.id), resultTerms: termLabels(s.id),
+    recent: recentScans(s.id),
+    counts: one("SELECT SUM(arr IS NOT NULL) arr, SUM(dep IS NOT NULL) dep FROM attendance WHERE school_id=? AND date=?", s.id, today()),
+    events: eventsFor(s.id, 'admin')
+  });
+});
+
+/* ======================= super admin ======================= */
+const SUPER = ['super'];
+route('POST', '/api/schools', SUPER, async ({ user, body }) => {
+  const name = str(body.name), email = str(body.email).toLowerCase(), plan = PLANS.some(p => p[0] === body.plan) ? body.plan : 'Standard';
+  if (!name) fail(400, 'Enter the school name.', { field: 'sn' }); if (!isEmail(email)) fail(400, 'Enter a valid email address.', { field: 'se' });
+  if (one('SELECT id FROM users WHERE email=?', email)) fail(409, 'This email already has an account.', { field: 'se' });
+  const uid = tx(() => {
+    const sid = Number(run("INSERT INTO schools(name,short,city,plan,status,settings,created) VALUES(?,?,?,?,'Trial',?,?)", name, name.split(' ').slice(0, 2).join(' '), str(body.city) || '—', plan, JSON.stringify(DEFAULT_SETTINGS), nowIso()).lastInsertRowid);
+    [['Term 1', 'Active'], ['Term 2', 'Scheduled'], ['Term 3', 'Scheduled']].forEach(t => run("INSERT INTO terms(school_id,session,name,status) VALUES(?,'2026/2027',?,?)", sid, t[0], t[1]));
+    return Number(run("INSERT INTO users(school_id,name,email,role,status,created) VALUES(?,?,?,'admin','Invited',?)", sid, 'School Admin', email, nowIso()).lastInsertRowid);
+  });
+  audit(user, `Onboarded ${name}; invitation sent to ${email}`, null);
+  return { ok: true, devLink: await emailLink(one('SELECT * FROM users WHERE id=?', uid), 'invite', user.id) };
+});
+route('POST', '/api/schools/:id/status', SUPER, ({ user, params, body }) => {
+  const s = school(+params.id) || fail(404, 'School not found.'), st = body.status === 'Suspended' ? 'Suspended' : 'Active';
+  run('UPDATE schools SET status=? WHERE id=?', st, s.id); if (st === 'Suspended') run('DELETE FROM sessions WHERE user_id IN (SELECT id FROM users WHERE school_id=?)', s.id);
+  audit(user, (st === 'Suspended' ? 'Suspended ' : 'Reactivated ') + s.name, null); return { ok: true };
+});
+route('DELETE', '/api/schools/:id', SUPER, ({ user, params }) => {
+  const s = school(+params.id) || fail(404, 'School not found.');
+  tx(() => {
+    run('DELETE FROM daily_jobs WHERE school_id=?', s.id);
+    run('DELETE FROM invoices WHERE school_id=?', s.id);
+    run('DELETE FROM exceptions WHERE school_id=?', s.id);
+    run('DELETE FROM notifications WHERE school_id=?', s.id);
+    run('DELETE FROM events WHERE school_id=?', s.id);
+    run('DELETE FROM scans WHERE school_id=?', s.id);
+    run('DELETE FROM attendance WHERE school_id=?', s.id);
+    run('DELETE FROM exams WHERE school_id=?', s.id);
+    run('DELETE FROM exam_questions WHERE question_id IN (SELECT id FROM questions WHERE school_id=?)', s.id);
+    run('DELETE FROM questions WHERE school_id=?', s.id);
+    run('DELETE FROM sheets WHERE school_id=?', s.id);
+    run('DELETE FROM terms WHERE school_id=?', s.id);
+    run('DELETE FROM assignments WHERE school_id=?', s.id);
+    run('DELETE FROM classes WHERE school_id=?', s.id);
+    run('DELETE FROM past_results WHERE student_id IN (SELECT id FROM students WHERE school_id=?)', s.id);
+    run('DELETE FROM students WHERE school_id=?', s.id);
+    run('DELETE FROM users WHERE school_id=?', s.id);
+    run('DELETE FROM schools WHERE id=?', s.id);
+  });
+  audit(user, 'Deleted school ' + s.name, null);
+  return { ok: true };
+});
+route('POST', '/api/users/:id/reset', SUPER, async ({ user, params }) => {
+  const u = one('SELECT * FROM users WHERE id=?', +params.id) || fail(404, 'User not found.');
+  run('DELETE FROM sessions WHERE user_id=?', u.id); audit(user, 'Reset access for ' + u.email, null);
+  return { ok: true, devLink: await emailLink(u, u.status === 'Invited' ? 'invite' : 'reset', user.id) };
+});
+route('POST', '/api/users/:id/status', SUPER, ({ user, params, body }) => {
+  const u = one('SELECT * FROM users WHERE id=?', +params.id) || fail(404, 'User not found.'); if (u.role === 'super') fail(400, 'Super Admin accounts cannot be suspended here.');
+  const st = body.status === 'Suspended' ? 'Suspended' : (u.pw_hash ? 'Active' : 'Invited');
+  run('UPDATE users SET status=? WHERE id=?', st, u.id); if (st === 'Suspended') run('DELETE FROM sessions WHERE user_id=?', u.id);
+  audit(user, (st === 'Suspended' ? 'Suspended ' : 'Restored ') + u.email, null); return { ok: true };
+});
+route('POST', '/api/invoices/:id/remind', SUPER, async ({ user, params }) => {
+  const i = one('SELECT i.*, s.name school FROM invoices i JOIN schools s ON s.id=i.school_id WHERE i.id=?', params.id) || fail(404, 'Invoice not found.');
+  const admin = one("SELECT email FROM users WHERE school_id=? AND role='admin' ORDER BY id LIMIT 1", i.school_id);
+  if (admin) await sendMessage('email', admin.email, 'Payment reminder ' + i.id, `Invoice ${i.id} for ${i.school}: ₦${i.amount.toLocaleString('en-NG')}, due ${i.due}. Please arrange payment.`);
+  audit(user, 'Sent payment reminder for ' + i.id, null); return { ok: true, to: admin ? admin.email : null };
+});
+route('POST', '/api/invoices/:id/paid', SUPER, ({ user, params }) => {
+  const i = one('SELECT * FROM invoices WHERE id=?', params.id) || fail(404, 'Invoice not found.'); run("UPDATE invoices SET status='Paid' WHERE id=?", i.id);
+  audit(user, 'Marked ' + i.id + ' as paid', null); return { ok: true };
+});
+route('POST', '/api/invoices/generate', SUPER, ({ user }) => {
+  const label = 'Term 1, 2026/2027', due = ymd(new Date(Date.now() + 14 * 86400000)); let n = 0;
+  let seq = Math.max(1051, ...all('SELECT id FROM invoices').map(r => +r.id.slice(4) || 0));
+  all("SELECT * FROM schools WHERE status<>'Suspended'").forEach(s => {
+    if (one('SELECT id FROM invoices WHERE school_id=? AND term=?', s.id, label)) return;
+    const price = (PLANS.find(p => p[0] === s.plan) || PLANS[1])[1], count = one("SELECT COUNT(*) n FROM students WHERE school_id=? AND status='Active'", s.id).n;
+    run("INSERT INTO invoices(id,school_id,amount,due,status,term) VALUES(?,?,?,?,'Due',?)", 'INV-' + (++seq), s.id, price * count, due, label); n++;
+  });
+  if (n) audit(user, `Generated ${n} invoice${n > 1 ? 's' : ''} for ${label}`, null); return { ok: true, n };
+});
+function health() {
+  const t0 = process.hrtime.bigint(); one('SELECT COUNT(*) FROM users'); const dbMs = Number(process.hrtime.bigint() - t0) / 1e6;
+  const hour = new Date(Date.now() - 3600000).toISOString(), day = new Date(Date.now() - 86400000).toISOString();
+  const ob = ch => one('SELECT COUNT(*) n, SUM(status=\'Failed\') bad FROM outbox WHERE channel=? AND created>=?', ch, hour);
+  const st = o => !o.n ? 'Operational' : o.bad / o.n > 0.5 ? 'Outage' : o.bad ? 'Degraded' : 'Operational';
+  const sms = ob('sms'), em = ob('email'), lastScan = one('SELECT MAX(at) at FROM scans'), pend = one("SELECT COUNT(*) n FROM notifications WHERE status IN ('Pending','Failed') AND created>=?", day).n;
+  return { checked: nowIso(), uptime: Math.round((Date.now() - STARTED) / 1000), driver: WEBHOOK ? 'Webhook relay' : 'Console log (no SMS/email provider configured)', pendingNotices: pend, services: [
+    ['Web application', 'Operational', 'Up ' + Math.round((Date.now() - STARTED) / 60000) + ' min'], ['Database', dbMs > 200 ? 'Degraded' : 'Operational', dbMs.toFixed(1) + ' ms query'],
+    ['Gate scanner API', 'Operational', lastScan.at ? 'Last scan ' + new Date(lastScan.at).toLocaleString('en-GB') : 'No scans yet'],
+    ['SMS delivery', st(sms), sms.n ? `${sms.n - (sms.bad || 0)}/${sms.n} sent in the last hour` : 'No SMS in the last hour'],
+    ['Email delivery', st(em), em.n ? `${em.n - (em.bad || 0)}/${em.n} sent in the last hour` : 'No email in the last hour']] };
+}
+route('GET', '/api/health', SUPER, () => health());
+
+/* ======================= school admin ======================= */
+const ADMIN = ['admin'];
+const nextAdm = sid => { const yy = String(new Date().getFullYear()).slice(2), pre = 'SIS/' + yy + '/'; const max = all('SELECT id FROM students WHERE id LIKE ?', pre + '%').reduce((m, r) => Math.max(m, +r.id.slice(pre.length) || 0), 0); return pre + String(max + 1).padStart(3, '0'); };
+function saveStudentRegistration(user, body, existingId = null) {
+  const cfg = settingsOf(school(user.school_id));
+  const isDraft = !!body.draft;
+  const firstName = str(body.firstName, 80), middleName = str(body.middleName, 80), surname = str(body.surname, 80);
+  const fullName = [firstName, middleName, surname].filter(Boolean).join(' ') || str(body.name, 160);
+  const gender = str(body.gender, 20), dob = str(body.dob, 20), photo = typeof body.photo === 'string' && body.photo.startsWith('data:image/') ? body.photo.slice(0, 500000) : '';
+  const nationality = str(body.nationality, 80), stateOrigin = str(body.stateOrigin, 80), lga = str(body.lga, 80), address = str(body.address, 300);
+
+  const admissionType = str(body.admissionType, 30) || 'New';
+  const admissionDate = str(body.admissionDate, 20) || today();
+  const session = str(body.session, 30) || '2026/2027';
+  const term = str(body.term, 30) || 'Term 1';
+  const section = str(body.section, 40) || 'Junior Secondary';
+  const classLevel = str(body.classLevel, 30);
+  const arm = str(body.arm, 20);
+  const cls = classLevel ? (arm ? (/\d$/.test(classLevel) && arm.length === 1 ? classLevel + arm.toUpperCase() : (classLevel.endsWith(arm) ? classLevel : `${classLevel} ${arm.length === 1 ? arm.toUpperCase() : arm}`)) : classLevel) : str(body.cls, 40);
+  const boarding = str(body.boarding, 20) || 'Day';
+  const prevSchool = str(body.prevSchool, 160);
+
+  const g = body.guardian || {};
+  const gn = str(g.name ?? body.gn, 120), grel = str(g.rel ?? body.grel, 40) || 'Parent';
+  const gp = str(g.phone ?? body.gp, 30).replace(/\s/g, '');
+  const gap = str(g.altPhone, 30).replace(/\s/g, '');
+  const ge = str(g.email ?? body.ge, 120).toLowerCase();
+  const gocc = str(g.occupation, 100), gaddr = str(g.address, 300);
+  const emgn = str(g.emergName, 120), emgp = str(g.emergPhone, 30).replace(/\s/g, '');
+
+  const medIn = body.medical || {};
+  const medical = {
+    bloodGroup: str(medIn.bloodGroup, 10), genotype: str(medIn.genotype, 10),
+    allergies: str(medIn.allergies, 300), conditions: str(medIn.conditions, 300), specialNeeds: str(medIn.specialNeeds, 300)
+  };
+  const docIn = body.documents || {};
+  const documents = {
+    passport: str(docIn.passport, 120) || (photo ? 'Uploaded with photograph' : ''),
+    birthCert: str(docIn.birthCert, 120),
+    prevResult: str(docIn.prevResult, 120),
+    transferCert: str(docIn.transferCert, 120)
+  };
+  const confIn = body.confirmation || {};
+  const confirmation = {
+    accurate: !!confIn.accurate, rules: !!confIn.rules, dataConsent: !!confIn.dataConsent,
+    signerName: str(confIn.signerName, 120), signedAt: !isDraft ? nowIso() : ''
+  };
+
+  const e = {};
+  if (isDraft) {
+    if (!firstName && !surname && !fullName) e.fn = 'Enter at least the first name or surname to save a draft.';
+  } else {
+    if (!firstName) e.fn = 'Enter the first name.';
+    if (!surname) e.ln = 'Enter the surname.';
+    if (!['Male', 'Female'].includes(gender)) e.gd = 'Select gender.';
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(dob)) e.dob = 'Enter date of birth.';
+    if (!photo) e.ph = 'Upload a student photograph.';
+    if (!nationality) e.nat = 'Enter nationality.';
+    if (!stateOrigin) e.st = 'Enter state of origin.';
+    if (!lga) e.lga = 'Enter LGA.';
+    if (!address) e.addr = 'Enter residential address.';
+
+    if (!['New', 'Transfer', 'Returning'].includes(admissionType)) e.atype = 'Select admission type.';
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(admissionDate)) e.adate = 'Enter admission date.';
+    if (!session) e.asess = 'Select academic session.';
+    if (!term) e.aterm = 'Select admission term.';
+    if (!section) e.asec = 'Select school section.';
+    if (!classLevel && !cls) e.acls = 'Select a class.';
+    if (!arm && !cls) e.aarm = 'Enter a class arm.';
+    if (!['Day', 'Boarding'].includes(boarding)) e.brd = 'Select boarding status.';
+    if (!prevSchool) e.psch = 'Enter previous school.';
+
+    if (!gn) e.gn = "Enter the parent/guardian's full name.";
+    if (!grel) e.grel = 'Select relationship to student.';
+    if (!isPhone(gp)) e.gp = 'Enter a valid Nigerian mobile number, for example 08031234567.';
+    if (gap && !isPhone(gap)) e.gap = 'Enter a valid Nigerian mobile number or leave blank.';
+    if (!isEmail(ge)) e.ge = 'Enter a valid guardian email address.';
+    if (!gocc) e.gocc = 'Enter occupation.';
+    if (!gaddr) e.gaddr = "Enter parent/guardian's residential address.";
+    if (!emgn) e.emgn = 'Enter emergency contact name.';
+    if (!isPhone(emgp)) e.emgp = 'Enter a valid emergency contact phone number.';
+
+    if (!medical.bloodGroup) e.mbg = 'Select blood group.';
+    if (!medical.genotype) e.mgeno = 'Select genotype.';
+    if (!medical.allergies) e.malg = 'Enter known allergies (or "None").';
+    if (!medical.conditions) e.mcond = 'Enter medical conditions (or "None").';
+    if (!medical.specialNeeds) e.mspn = 'Enter special medical needs (or "None").';
+
+    if (!photo && !documents.passport) e.doc_pass = 'Passport photograph is required.';
+    if (cfg.requireBirthCert && !documents.birthCert) e.doc_birth = 'Birth certificate is required by school policy.';
+    if (admissionType === 'Transfer' && !documents.prevResult) e.doc_prev = 'Previous school result is required for transfer students.';
+    if (admissionType === 'Transfer' && !documents.transferCert) e.doc_trans = 'Transfer certificate is required for transfer students.';
+
+    if (!confirmation.accurate) e.conf_acc = 'Confirm that the information supplied is accurate.';
+    if (!confirmation.rules) e.conf_rules = 'Confirm agreement to school rules and regulations.';
+    if (!confirmation.dataConsent) e.conf_data = 'Confirm consent to applicable student data processing.';
+    if (!confirmation.signerName) e.conf_name = 'Enter parent/guardian name to confirm registration.';
+  }
+  if (Object.keys(e).length) fail(400, 'Please fix the highlighted fields.', { fields: e });
+
+  const finalCls = cls || 'JSS 1A';
+  const status = isDraft ? 'Draft' : 'Active';
+  const id = existingId || nextAdm(user.school_id);
+
+  tx(() => {
+    if (!isDraft && !one('SELECT id FROM classes WHERE school_id=? AND name=?', user.school_id, finalCls)) {
+      run('INSERT INTO classes(school_id,name,form_teacher_id) VALUES(?,?,NULL)', user.school_id, finalCls);
+      subjectsOf(finalCls).forEach(sj => run('INSERT OR IGNORE INTO assignments(school_id,class_name,subject,teacher_id) VALUES(?,?,?,NULL)', user.school_id, finalCls, sj));
+    }
+    if (existingId) {
+      run(`UPDATE students SET name=?, class_name=?, gender=?, dob=?, enrolled=?, status=?, first_name=?, middle_name=?, surname=?, photo=?, nationality=?, state_origin=?, lga=?, address=?,
+        admission_type=?, session=?, term=?, section=?, arm=?, boarding=?, prev_school=?, medical=?, documents=?, confirmation=? WHERE id=? AND school_id=?`,
+        fullName, finalCls, gender, dob, admissionDate, status, firstName, middleName, surname, photo, nationality, stateOrigin, lga, address,
+        admissionType, session, term, section, arm, boarding, prevSchool, JSON.stringify(medical), JSON.stringify(documents), JSON.stringify(confirmation), id, user.school_id);
+    } else {
+      run(`INSERT INTO students(id,school_id,name,class_name,gender,dob,enrolled,status,first_name,middle_name,surname,photo,nationality,state_origin,lga,address,
+        admission_type,session,term,section,arm,boarding,prev_school,medical,documents,confirmation) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+        id, user.school_id, fullName, finalCls, gender, dob, admissionDate, status, firstName, middleName, surname, photo, nationality, stateOrigin, lga, address,
+        admissionType, session, term, section, arm, boarding, prevSchool, JSON.stringify(medical), JSON.stringify(documents), JSON.stringify(confirmation));
+      run("INSERT INTO cards(student_id,status,ver) VALUES(?,'Not issued',1)", id);
+    }
+    run(`INSERT INTO guardians(student_id,name,phone,email,rel,alt_phone,occupation,address,emerg_name,emerg_phone) VALUES(?,?,?,?,?,?,?,?,?,?)
+      ON CONFLICT(student_id) DO UPDATE SET name=excluded.name, phone=excluded.phone, email=excluded.email, rel=excluded.rel,
+      alt_phone=excluded.alt_phone, occupation=excluded.occupation, address=excluded.address, emerg_name=excluded.emerg_name, emerg_phone=excluded.emerg_phone`,
+      id, gn, gp, ge, grel, gap, gocc, gaddr, emgn, emgp);
+
+    if (!isDraft) {
+      const actTerm = activeTerm(user.school_id);
+      if (actTerm) {
+        all("SELECT id FROM sheets WHERE school_id=? AND term_id=? AND class_name=? AND status IN ('Draft','Returned')", user.school_id, actTerm.id, finalCls)
+          .forEach(sh => run('INSERT OR IGNORE INTO scores(sheet_id,student_id) VALUES(?,?)', sh.id, id));
+      }
+    }
+  });
+
+  audit(user, `${isDraft ? 'Saved student registration draft' : 'Registered student'} ${fullName} (${id}, ${finalCls})`);
+  return {
+    ok: true, id, status,
+    confirmation: isDraft ? null : {
+      id, name: fullName, cls: finalCls, arm, section, session, term,
+      admissionType, admissionDate, boarding, guardianName: gn, guardianPhone: gp, guardianEmail: ge,
+      registeredAt: confirmation.signedAt
+    }
+  };
+}
+
+route('POST', '/api/students', ADMIN, ({ user, body }) => saveStudentRegistration(user, body, null));
+const ownStudent = (u, id) => own(one('SELECT * FROM students WHERE id=?', decodeURIComponent(id)), u);
+route('PUT', '/api/students/:id', ADMIN, ({ user, params, body }) => {
+  const s = ownStudent(user, params.id);
+  return saveStudentRegistration(user, body, s.id);
+});
+route('DELETE', '/api/students/:id', ADMIN, ({ user, params }) => {
+  const s = ownStudent(user, params.id);
+  tx(() => {
+    run('DELETE FROM scores WHERE student_id=? AND sheet_id IN (SELECT id FROM sheets WHERE school_id=?)', s.id, user.school_id);
+    run('DELETE FROM attempts WHERE student_id=? AND exam_id IN (SELECT id FROM exams WHERE school_id=?)', s.id, user.school_id);
+    run('DELETE FROM past_results WHERE student_id=?', s.id);
+    run('DELETE FROM notifications WHERE school_id=? AND student_id=?', user.school_id, s.id);
+    run('DELETE FROM scans WHERE school_id=? AND student_id=?', user.school_id, s.id);
+    run('DELETE FROM users WHERE school_id=? AND student_id=?', user.school_id, s.id);
+    run('DELETE FROM students WHERE id=? AND school_id=?', s.id, user.school_id);
+  });
+  audit(user, `Deleted student ${s.id} (${s.name})`);
+  return { ok: true };
+});
+route('POST', '/api/students/:id/portal', ADMIN, async ({ user, params, body }) => {
+  const s = ownStudent(user, params.id);
+  if (s.status === 'Draft') fail(400, 'Complete student registration before creating a portal login.');
+  if (one("SELECT id FROM users WHERE student_id=? AND school_id=? AND role='student'", s.id, user.school_id)) {
+    fail(409, 'This student already has a portal account.');
+  }
+  const g = one('SELECT email FROM guardians WHERE student_id=?', s.id);
+  const email = str(body.email || (g && g.email), 160).toLowerCase();
+  if (!isEmail(email)) fail(400, 'Enter a valid student or guardian email address.', { field: 'pe' });
+  if (one('SELECT id FROM users WHERE email=?', email)) {
+    fail(409, 'This email already has an account. Enter another email for this student.', { field: 'pe' });
+  }
+  const uid = Number(run(
+    "INSERT INTO users(school_id,name,email,role,status,student_id,created) VALUES(?,?,?,'student','Invited',?,?)",
+    user.school_id, s.name, email, s.id, nowIso()
+  ).lastInsertRowid);
+  audit(user, `Sent student portal invite for ${s.id} (${s.name}) to ${email}`);
+  return { ok: true, email, devLink: await emailLink(one('SELECT * FROM users WHERE id=?', uid), 'invite', user.id) };
+});
+route('POST', '/api/students/:id/portal/resend', ADMIN, async ({ user, params }) => {
+  const s = ownStudent(user, params.id);
+  const u = one("SELECT * FROM users WHERE student_id=? AND school_id=? AND role='student'", s.id, user.school_id) || fail(404, 'No portal account found for this student.');
+  if (u.status === 'Suspended') fail(400, 'Reactivate this portal account before sending a link.');
+  const kind = u.status === 'Invited' ? 'invite' : 'reset';
+  audit(user, `Sent ${kind} link for student ${s.id} (${u.email})`);
+  return { ok: true, kind, devLink: await emailLink(u, kind, user.id) };
+});
+route('POST', '/api/students/:id/portal/status', ADMIN, ({ user, params, body }) => {
+  const s = ownStudent(user, params.id);
+  const u = one("SELECT * FROM users WHERE student_id=? AND school_id=? AND role='student'", s.id, user.school_id) || fail(404, 'No portal account found for this student.');
+  const st = body.status === 'Suspended' ? 'Suspended' : (u.pw_hash ? 'Active' : 'Invited');
+  run('UPDATE users SET status=? WHERE id=?', st, u.id);
+  if (st === 'Suspended') run('DELETE FROM sessions WHERE user_id=?', u.id);
+  audit(user, `${st === 'Suspended' ? 'Deactivated' : 'Reactivated'} student portal for ${s.id} (${u.email})`);
+  return { ok: true };
+});
+route('PUT', '/api/students/:id/guardian', ADMIN, ({ user, params, body }) => {
+  const s = ownStudent(user, params.id), gn = str(body.gn), gp = str(body.gp).replace(/\s/g, ''), ge = str(body.ge).toLowerCase();
+  const grel = str(body.rel, 40) || 'Parent', gap = str(body.altPhone, 30).replace(/\s/g, ''), gocc = str(body.occupation, 100);
+  const gaddr = str(body.address, 300), emgn = str(body.emergName, 120), emgp = str(body.emergPhone, 30).replace(/\s/g, ''), e = {};
+  if (!gn) e.gn = "Enter the guardian's name."; if (!isPhone(gp)) e.gp = 'Enter a valid Nigerian mobile number.'; if (!isEmail(ge)) e.ge = 'Enter a valid guardian email address.';
+  if (gap && !isPhone(gap)) e.gap = 'Enter a valid Nigerian mobile number or leave blank.';
+  if (emgp && !isPhone(emgp)) e.emgp = 'Enter a valid emergency contact phone number.';
+  if (Object.keys(e).length) fail(400, 'Please fix the highlighted fields.', { fields: e });
+  run(`INSERT INTO guardians(student_id,name,phone,email,rel,alt_phone,occupation,address,emerg_name,emerg_phone) VALUES(?,?,?,?,?,?,?,?,?,?)
+    ON CONFLICT(student_id) DO UPDATE SET name=excluded.name, phone=excluded.phone, email=excluded.email, rel=excluded.rel,
+    alt_phone=excluded.alt_phone, occupation=excluded.occupation, address=excluded.address, emerg_name=excluded.emerg_name, emerg_phone=excluded.emerg_phone`,
+    s.id, gn, gp, ge, grel, gap, gocc, gaddr, emgn, emgp);
+  audit(user, 'Updated guardian contact for ' + s.name); return { ok: true };
+});
+route('POST', '/api/cards/bulk', ADMIN, ({ user }) => {
+  const ids = all("SELECT s.id FROM students s JOIN cards c ON c.student_id=s.id WHERE s.school_id=? AND s.status='Active' AND c.status='Not issued'", user.school_id).map(r => r.id);
+  ids.forEach(id => run("UPDATE cards SET status='Active', issued=? WHERE student_id=?", today(), id));
+  if (ids.length) audit(user, `Generated ${ids.length} ID cards in bulk`); return { ok: true, n: ids.length };
+});
+route('POST', '/api/cards/:id', ADMIN, ({ user, params, body }) => {
+  const s = ownStudent(user, params.id), c = one('SELECT * FROM cards WHERE student_id=?', s.id) || { status: 'Not issued', ver: 1 };
+  if (body.action === 'generate') { if (c.status !== 'Not issued') fail(400, 'This student already has a card.'); run("INSERT INTO cards(student_id,status,ver,issued) VALUES(?,'Active',1,?) ON CONFLICT(student_id) DO UPDATE SET status='Active', issued=excluded.issued", s.id, today()); audit(user, 'Generated ID card for ' + s.name); return { ok: true, ver: 1 }; }
+  if (body.action === 'deactivate') { if (c.status !== 'Active') fail(400, 'Only active cards can be deactivated.'); run("UPDATE cards SET status='Deactivated' WHERE student_id=?", s.id); audit(user, 'Deactivated ID card ' + s.id + ' (' + s.name + ')'); return { ok: true }; }
+  if (body.action === 'reissue') { if (c.status === 'Not issued') fail(400, 'Generate a card first.'); run("UPDATE cards SET status='Active', ver=ver+1, issued=? WHERE student_id=?", today(), s.id); const v = c.ver + 1; audit(user, `Reissued ID card ${s.id} (v${v})`); return { ok: true, ver: v }; }
+  fail(400, 'Unknown action.');
+});
+route('POST', '/api/staff', ADMIN, async ({ user, body }) => {
+  const name = str(body.name), email = str(body.email).toLowerCase(), role = body.role === 'School Admin' ? 'admin' : 'teacher', e = {};
+  if (!name) e.n = 'Enter the full name.'; if (!isEmail(email)) e.e = 'Enter a valid email address.'; else if (one('SELECT id FROM users WHERE email=?', email)) e.e = 'This email already has an account.';
+  if (Object.keys(e).length) fail(400, 'Please fix the highlighted fields.', { fields: e });
+  const id = Number(run("INSERT INTO users(school_id,name,email,role,status,created) VALUES(?,?,?,?,'Invited',?)", user.school_id, name, email, role, nowIso()).lastInsertRowid);
+  audit(user, `Invited ${email} as ${body.role || 'Teacher'}`);
+  return { ok: true, devLink: await emailLink(one('SELECT * FROM users WHERE id=?', id), 'invite', user.id) };
+});
+const ownStaff = (u, id) => { const s = one("SELECT * FROM users WHERE id=? AND role IN ('admin','teacher','gate')", +id); return own(s, u); };
+route('POST', '/api/staff/:id/resend', ADMIN, async ({ user, params }) => { const s = ownStaff(user, params.id); if (s.status !== 'Invited') fail(400, 'This account is already active.'); return { ok: true, devLink: await emailLink(s, 'invite', user.id) }; });
+route('POST', '/api/staff/:id/status', ADMIN, ({ user, params, body }) => {
+  const s = ownStaff(user, params.id); if (s.id === user.id) fail(400, 'You cannot deactivate your own account.');
+  const st = body.status === 'Suspended' ? 'Suspended' : (s.pw_hash ? 'Active' : 'Invited');
+  run('UPDATE users SET status=? WHERE id=?', st, s.id); if (st === 'Suspended') run('DELETE FROM sessions WHERE user_id=?', s.id);
+  audit(user, (st === 'Suspended' ? 'Deactivated ' : 'Reactivated ') + s.email); return { ok: true };
+});
+route('DELETE', '/api/staff/:id', ADMIN, ({ user, params }) => {
+  const s = ownStaff(user, params.id);
+  if (s.id === user.id) fail(400, 'You cannot delete your own account.');
+  tx(() => {
+    run('UPDATE classes SET form_teacher_id=NULL WHERE school_id=? AND form_teacher_id=?', user.school_id, s.id);
+    run('UPDATE assignments SET teacher_id=NULL WHERE school_id=? AND teacher_id=?', user.school_id, s.id);
+    run('UPDATE sheets SET teacher_id=NULL WHERE school_id=? AND teacher_id=?', user.school_id, s.id);
+    run('UPDATE exams SET teacher_id=NULL WHERE school_id=? AND teacher_id=?', user.school_id, s.id);
+    run('DELETE FROM users WHERE id=? AND school_id=?', s.id, user.school_id);
+  });
+  audit(user, `Deleted staff ${s.name} (${s.email})`);
+  return { ok: true };
+});
+route('POST', '/api/classes', ADMIN, ({ user, body }) => {
+  const name = str(body.name, 40), t = body.teacherId ? ownStaff(user, body.teacherId) : null;
+  const dept = ['Science', 'Arts', 'Commercial'].includes(body.department) ? body.department : '';
+  if (!name) fail(400, 'Enter a class name.', { field: 'cn' }); if (one('SELECT id FROM classes WHERE school_id=? AND lower(name)=lower(?)', user.school_id, name)) fail(409, 'A class called ' + name + ' already exists.', { field: 'cn' });
+  tx(() => {
+    run('INSERT INTO classes(school_id,name,form_teacher_id,department) VALUES(?,?,?,?)', user.school_id, name, t ? t.id : null, dept || null);
+    subjectsOf(name, dept).forEach(sj => run('INSERT OR IGNORE INTO assignments(school_id,class_name,subject,teacher_id) VALUES(?,?,?,NULL)', user.school_id, name, sj));
+  });
+  audit(user, 'Added class ' + name + (dept ? ` (${dept})` : '')); return { ok: true };
+});
+route('POST', '/api/assignments', ADMIN, ({ user, body }) => {
+  const cls = str(body.cls), subject = str(body.subject, 80), t = body.teacherId ? ownStaff(user, body.teacherId) : null;
+  if (!one('SELECT id FROM classes WHERE school_id=? AND name=?', user.school_id, cls)) fail(404, 'Class not found.');
+  if (subject.length < 2) fail(400, 'Enter a subject name.', { field: 'sj' });
+  const exists = one('SELECT 1 FROM assignments WHERE school_id=? AND class_name=? AND lower(subject)=lower(?)', user.school_id, cls, subject);
+  if (exists) fail(409, `${subject} is already in ${cls}.`, { field: 'sj' });
+  run('INSERT INTO assignments(school_id,class_name,subject,teacher_id) VALUES(?,?,?,?)', user.school_id, cls, subject, t ? t.id : null);
+  audit(user, `Added subject ${subject} to ${cls}`);
+  return { ok: true };
+});
+route('DELETE', '/api/assignments', ADMIN, ({ user, body }) => {
+  const cls = str(body.cls), subject = str(body.subject, 80);
+  const exists = one('SELECT 1 FROM assignments WHERE school_id=? AND class_name=? AND subject=?', user.school_id, cls, subject);
+  if (!exists) fail(404, 'Subject assignment not found.');
+  tx(() => {
+    run('DELETE FROM assignments WHERE school_id=? AND class_name=? AND subject=?', user.school_id, cls, subject);
+    const term = activeTerm(user.school_id);
+    if (term) {
+      run("DELETE FROM sheets WHERE school_id=? AND term_id=? AND class_name=? AND subject=? AND status='Draft'", user.school_id, term.id, cls, subject);
+    }
+  });
+  audit(user, `Deleted subject ${subject} from ${cls}`);
+  return { ok: true };
+});
+route('PUT', '/api/assignments', ADMIN, ({ user, body }) => {
+  const t = ownStaff(user, body.teacherId), cls = str(body.cls), sj = str(body.subject);
+  if (!one('SELECT id FROM classes WHERE school_id=? AND name=?', user.school_id, cls)) fail(404, 'Class not found.');
+  run('INSERT INTO assignments(school_id,class_name,subject,teacher_id) VALUES(?,?,?,?) ON CONFLICT(school_id,class_name,subject) DO UPDATE SET teacher_id=excluded.teacher_id', user.school_id, cls, sj, t.id);
+  const term = activeTerm(user.school_id); if (term) run("UPDATE sheets SET teacher_id=? WHERE term_id=? AND class_name=? AND subject=? AND status IN ('Draft','Returned')", t.id, term.id, cls, sj);
+  audit(user, `Reassigned ${sj} ${cls} to ${t.name}`); return { ok: true };
+});
+const ownSheet = (u, id) => own(one('SELECT * FROM sheets WHERE id=?', +id), u);
+route('POST', '/api/sheets/:id/approve', ADMIN, ({ user, params }) => { const s = ownSheet(user, params.id); if (s.status !== 'Pending') fail(400, 'Only submitted results can be approved.'); run("UPDATE sheets SET status='Approved' WHERE id=?", s.id); audit(user, `Approved results: ${s.class_name} ${s.subject}`); return { ok: true }; });
+route('POST', '/api/sheets/:id/return', ADMIN, ({ user, params, body }) => {
+  const s = ownSheet(user, params.id); if (!['Pending', 'Approved'].includes(s.status)) fail(400, 'These results cannot be returned now.');
+  const c = str(body.comment, 500) || 'Please review and resubmit.'; run("UPDATE sheets SET status='Returned', comment=? WHERE id=?", c, s.id); audit(user, `Returned results: ${s.class_name} ${s.subject}. Comment: ${c}`);
+  const t = s.teacher_id && one('SELECT * FROM users WHERE id=?', s.teacher_id); if (t) sendMessage('email', t.email, 'Results returned: ' + s.class_name + ' ' + s.subject, c);
+  return { ok: true };
+});
+route('POST', '/api/sheets/:id/publish', ADMIN, ({ user, params }) => { const s = ownSheet(user, params.id); if (s.status !== 'Approved') fail(400, 'Approve the results before publishing.'); run("UPDATE sheets SET status='Published' WHERE id=?", s.id); audit(user, `Published results: ${s.class_name} ${s.subject}`); return { ok: true }; });
+route('GET', '/api/students/:id/results', ['admin'], ({ user, params }) => { const s = ownStudent(user, params.id); return { results: termLabels(user.school_id).map(l => { const r = termResults(user.school_id, l, s.class_name).find(x => x.id === s.id); return r ? Object.assign({ term: l }, r) : null; }).filter(Boolean), days: all('SELECT * FROM attendance WHERE student_id=? ORDER BY date DESC LIMIT 10', s.id) }; });
+route('GET', '/api/reportcards', ['admin'], ({ user, query }) => ({ students: termResults(user.school_id, str(query.term), str(query.cls)) }));
+route('PUT', '/api/settings/grading', ADMIN, ({ user, body }) => {
+  const g = settingsOf(school(user.school_id)).grades.map(x => x.slice()), mins = body.grades || {}; let prev = 101; const e = {};
+  g.forEach(x => { if (x[0] === 'F') return; const v = +mins[x[0]]; if (!Number.isFinite(v) || v >= prev || v < 1) e['g_' + x[0]] = 'Must be lower than the grade above.'; else x[1] = v; prev = v; });
+  if (Object.keys(e).length) fail(400, 'Please fix the grade boundaries.', { fields: e });
+  saveSettings(user.school_id, { grades: g }); audit(user, 'Updated grade boundaries: ' + g.map(x => x[0] + ' ≥ ' + x[1]).join(', ')); return { ok: true };
+});
+route('PUT', '/api/settings/school', ADMIN, ({ user, body }) => {
+  const e = {}, phone = str(body.phone).replace(/\s/g, '');
+  if (!str(body.name)) e.sn = 'School name is required.';
+  if (!isEmail(body.email)) e.sem = 'Enter a valid email address.';
+  if (phone && !isPhone(phone)) e.sph = 'Enter a valid Nigerian phone number.';
+  if (Object.keys(e).length) fail(400, 'Please fix the highlighted fields.', { fields: e });
+  const logo = body.logo === '' ? '' : (typeof body.logo === 'string' && body.logo.startsWith('data:image/') ? body.logo.slice(0, 500000) : (school(user.school_id).logo || ''));
+  run('UPDATE schools SET name=?, motto=?, email=?, phone=?, address=?, logo=? WHERE id=?', str(body.name), str(body.motto), str(body.email).toLowerCase(), phone, str(body.address, 300), logo, user.school_id);
+  if (body.requireBirthCert !== undefined) saveSettings(user.school_id, { requireBirthCert: !!body.requireBirthCert });
+  audit(user, 'Updated school profile'); return { ok: true };
+});
+route('PUT', '/api/settings/logo', ADMIN, ({ user, body }) => {
+  const logo = body.logo === '' ? '' : (typeof body.logo === 'string' && body.logo.startsWith('data:image/') ? body.logo.slice(0, 500000) : fail(400, 'Upload a valid image file.'));
+  run('UPDATE schools SET logo=? WHERE id=?', logo, user.school_id);
+  audit(user, logo ? 'Updated school logo' : 'Removed school logo');
+  return { ok: true, logo };
+});
+route('POST', '/api/events', ADMIN, ({ user, body }) => {
+  const title = str(body.title, 120), eventDate = str(body.eventDate, 20), category = str(body.category, 40) || 'General';
+  const startTime = str(body.startTime, 10), endTime = str(body.endTime, 10), location = str(body.location, 120);
+  const audience = ['All', 'Students', 'Teachers'].includes(body.audience) ? body.audience : 'All';
+  const description = str(body.description, 1000);
+  const e = {};
+  if (title.length < 2) e.et = 'Enter an event title.';
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(eventDate)) e.ed = 'Choose a valid event date.';
+  if (description.length < 3) e.edesc = 'Write event details for students/teachers.';
+  if (Object.keys(e).length) fail(400, 'Please fix the highlighted fields.', { fields: e });
+  const id = Number(run(
+    'INSERT INTO events(school_id,title,category,event_date,start_time,end_time,location,description,audience,created_by,created) VALUES(?,?,?,?,?,?,?,?,?,?,?)',
+    user.school_id, title, category, eventDate, startTime || null, endTime || null, location || null, description, audience, user.id, nowIso()
+  ).lastInsertRowid);
+  audit(user, `Posted school event: ${title} (${eventDate})`);
+  return { ok: true, id };
+});
+route('DELETE', '/api/events/:id', ADMIN, ({ user, params }) => {
+  const ev = own(one('SELECT * FROM events WHERE id=?', +params.id), user);
+  run('DELETE FROM events WHERE id=? AND school_id=?', ev.id, user.school_id);
+  audit(user, `Deleted school event: ${ev.title}`);
+  return { ok: true };
+});
+route('POST', '/api/events/seen', ['teacher', 'student'], ({ user }) => {
+  run('UPDATE users SET events_seen_at=? WHERE id=?', nowIso(), user.id);
+  return { ok: true };
+});
+route('PUT', '/api/settings/windows', ADMIN, ({ user, body }) => {
+  const a1 = minsOf(body.arrOpen), a2 = minsOf(body.lateAfter), a3 = minsOf(body.arrClose), a4 = minsOf(body.depOpen), e = {};
+  if (isNaN(a1)) e.a1 = 'Enter a time.'; if (isNaN(a2)) e.a2 = 'Enter a time.'; else if (a2 <= a1) e.a2 = 'Must be after the time arrival opens.';
+  if (isNaN(a3)) e.a3 = 'Enter a time.'; else if (a3 <= a2) e.a3 = 'Must be after the late cut-off.'; if (isNaN(a4)) e.a4 = 'Enter a time.'; else if (a4 <= a3) e.a4 = 'Must be after arrival closes.';
+  if (Object.keys(e).length) fail(400, 'Please fix the times.', { fields: e });
+  saveSettings(user.school_id, { arrOpen: body.arrOpen, lateAfter: body.lateAfter, arrClose: body.arrClose, depOpen: body.depOpen });
+  audit(user, `Changed gate windows: arrival ${body.arrOpen}–${body.arrClose}, late after ${body.lateAfter}, departure from ${body.depOpen}`); return { ok: true };
+});
+route('PUT', '/api/settings/notifications', ADMIN, ({ user, body }) => {
+  const cur = settingsOf(school(user.school_id)), tpl = {}, e = {};
+  Object.keys(cur.templates).forEach(k => { const v = str((body.templates || {})[k] ?? cur.templates[k], 400); if (!v.includes('{student}')) e['t_' + k] = 'Include {student} so guardians know who this is about.'; else if (v.length > 320) e['t_' + k] = 'Keep it under 320 characters.'; tpl[k] = v; });
+  if (Object.keys(e).length) fail(400, 'Please fix the templates.', { fields: e });
+  const notify = {}; Object.keys(cur.notify).forEach(k => notify[k] = (body.notify || {})[k] !== undefined ? !!body.notify[k] : cur.notify[k]);
+  saveSettings(user.school_id, { templates: tpl, notify }); audit(user, 'Updated notification settings and templates'); return { ok: true };
+});
+route('POST', '/api/terms/close', ADMIN, ({ user }) => {
+  const t = activeTerm(user.school_id) || fail(400, 'There is no active term.');
+  const next = one("SELECT * FROM terms WHERE school_id=? AND id>? AND status='Scheduled' ORDER BY id LIMIT 1", user.school_id, t.id);
+  tx(() => { run("UPDATE terms SET status='Closed' WHERE id=?", t.id); if (next) run("UPDATE terms SET status='Active' WHERE id=?", next.id); });
+  audit(user, `Closed ${termLabel(t)}${next ? '; ' + next.name + ' is now active' : ''}`); return { ok: true };
+});
+route('POST', '/api/attendance/correct', ADMIN, ({ user, body }) => {
+  const s = ownStudent(user, body.studentId), status = ['Present', 'Late', 'Absent', 'Early release'].includes(body.status) ? body.status : fail(400, 'Choose a status.'), reason = str(body.reason, 300);
+  if (!reason) fail(400, 'Please give a reason for this correction.');
+  const cur = one('SELECT * FROM attendance WHERE student_id=? AND date=?', s.id, today());
+  if (cur) run('UPDATE attendance SET status=?, edited=1 WHERE student_id=? AND date=?', status, s.id, today());
+  else run('INSERT INTO attendance(student_id,school_id,date,status,edited) VALUES(?,?,?,?,1)', s.id, user.school_id, today(), status);
+  audit(user, `Corrected attendance: ${s.name}, ${cur ? cur.status : 'no record'} → ${status}. Reason: ${reason}`); return { ok: true };
+});
+route('POST', '/api/notifications/:id/retry', ADMIN, async ({ user, params }) => {
+  const n = own(one('SELECT * FROM notifications WHERE id=?', +params.id), user); run("UPDATE notifications SET status='Retrying' WHERE id=?", n.id);
+  await deliverNotification(n.id); return { ok: true, status: one('SELECT status FROM notifications WHERE id=?', n.id).status };
+});
+route('POST', '/api/exceptions/:id/resolve', ADMIN, ({ user, params }) => { const x = own(one('SELECT * FROM exceptions WHERE id=?', +params.id), user); run("UPDATE exceptions SET status='Resolved' WHERE id=?", x.id); audit(user, 'Resolved gate exception: ' + x.type); return { ok: true }; });
+
+/* ======================= exams (admin + teacher) ======================= */
+const STAFF_EXAM = ['admin', 'teacher'];
+const ownExam = (u, id) => { const x = own(one('SELECT * FROM exams WHERE id=?', +id), u); if (u.role === 'teacher' && x.teacher_id !== u.id) fail(403, 'You can only manage exams you created.'); return x; };
+route('POST', '/api/exams', ['teacher'], ({ user, body }) => {
+  const title = str(body.title), cls = str(body.cls), subject = str(body.subject), mins = +body.mins, e = {};
+  const kind = body.kind === 'CA Test' ? 'CA Test' : 'Exam';
+  const publish = body.publish !== false;
+  if (!isSecondaryCls(cls)) fail(400, 'CBT exams are only effective for Junior and Senior Secondary school classes.', { field: 'xc' });
+  if (!title) e.xt = 'Give the exam a title.'; if (!/^\d{4}-\d{2}-\d{2}$/.test(body.date || '')) e.xd = 'Choose a date.'; if (!/^\d{2}:\d{2}$/.test(body.time || '')) e.xtm = 'Choose a start time.';
+  if (!(mins >= 5 && mins <= 180)) e.xm = 'Duration must be 5 to 180 minutes.';
+  const starts = new Date(body.date + 'T' + body.time + ':00');
+  if (publish && !isNaN(starts) && starts.getTime() < Date.now() - 60000) e.xd = 'Start date and time cannot be in the past.';
+  const qids = (Array.isArray(body.questionIds) ? body.questionIds : []).map(Number).filter(id => { const q = one('SELECT * FROM questions WHERE id=? AND school_id=?', id, user.school_id); return q && q.subject === subject; });
+  if (!qids.length) e.xq = 'Select at least one question from the bank.';
+  if (Object.keys(e).length) fail(400, 'Please fix the highlighted fields.', { fields: e });
+  if (!one('SELECT 1 FROM assignments WHERE school_id=? AND class_name=? AND subject=? AND teacher_id=?', user.school_id, cls, subject, user.id)) fail(403, 'Not assigned.', { denied: cls + ' ' + subject });
+  const ends = new Date(starts.getTime() + (mins + 60) * 60000), s = body.settings || {};
+  const settings = { shuf: !!s.shuf, opt: !!s.opt, tab: !!s.tab, back: !!s.back, max: [2, 3, 5].includes(+s.max) ? +s.max : 3 };
+  const initialStatus = publish ? 'Scheduled' : 'Draft';
+  const id = tx(() => {
+    const id = Number(run("INSERT INTO exams(school_id,title,kind,class_name,subject,teacher_id,starts,ends,mins,status,settings,instructions,created) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)",
+      user.school_id, title, kind, cls, subject, user.id, starts.toISOString(), ends.toISOString(), mins, initialStatus, JSON.stringify(settings), str(body.instructions, 1000), nowIso()).lastInsertRowid);
+    qids.forEach((q, i) => run('INSERT INTO exam_questions(exam_id,pos,question_id) VALUES(?,?,?)', id, i, q)); return id;
+  });
+  audit(user, `${publish ? 'Set' : 'Created draft'} ${kind.toLowerCase()}: ${title}`); return { ok: true, id };
+});
+route('POST', '/api/exams/:id/schedule', STAFF_EXAM, ({ user, params, body }) => {
+  const x = ownExam(user, params.id);
+  if (!isSecondaryCls(x.class_name)) fail(400, 'CBT exams are only effective for Junior and Senior Secondary school classes.');
+  if (x.status !== 'Draft') fail(400, 'Only drafts can be scheduled.');
+  if (!one('SELECT 1 FROM exam_questions WHERE exam_id=?', x.id)) fail(400, 'Add at least one question before scheduling.');
+  let starts = x.starts ? new Date(x.starts) : null;
+  if (body.date && body.time) starts = new Date(body.date + 'T' + body.time + ':00');
+  if (!starts || isNaN(starts)) fail(400, 'Choose a start date and time.', { field: 'sd' });
+  if (starts.getTime() < Date.now() - 60000) fail(400, 'The start time is in the past. Choose a later time.', { field: 'sd' });
+  run("UPDATE exams SET status='Scheduled', starts=?, ends=? WHERE id=?", starts.toISOString(), new Date(starts.getTime() + (x.mins + 60) * 60000).toISOString(), x.id);
+  audit(user, 'Scheduled exam ' + x.title + ' for ' + starts.toLocaleString('en-GB')); return { ok: true };
+});
+route('POST', '/api/exams/:id/cancel', STAFF_EXAM, ({ user, params }) => { const x = ownExam(user, params.id); if (examStatus(x) !== 'Scheduled') fail(400, 'Only upcoming exams can be cancelled.'); run("UPDATE exams SET status='Draft' WHERE id=?", x.id); audit(user, 'Cancelled exam ' + x.title); return { ok: true }; });
+route('POST', '/api/exams/:id/open', STAFF_EXAM, ({ user, params }) => {
+  const x = ownExam(user, params.id);
+  if (!isSecondaryCls(x.class_name)) fail(400, 'CBT exams are only effective for Junior and Senior Secondary school classes.');
+  if (!['Draft', 'Scheduled'].includes(examStatus(x))) fail(400, 'This exam cannot be opened now.');
+  if (!one('SELECT 1 FROM exam_questions WHERE exam_id=?', x.id)) fail(400, 'Add at least one question first.');
+  run("UPDATE exams SET status='Scheduled', starts=?, ends=? WHERE id=?", nowIso(), new Date(Date.now() + (x.mins + 60) * 60000).toISOString(), x.id); audit(user, 'Opened exam now: ' + x.title); return { ok: true };
+});
+route('POST', '/api/exams/:id/close', STAFF_EXAM, ({ user, params }) => {
+  const x = ownExam(user, params.id); if (examStatus(x) !== 'Live') fail(400, 'Only live exams can be closed.');
+  run('UPDATE exams SET ends=? WHERE id=?', nowIso(), x.id); all("SELECT id FROM attempts WHERE exam_id=? AND status='In progress'", x.id).forEach(a => submitAttempt(a.id, true));
+  audit(user, 'Closed exam ' + x.title); return { ok: true };
+});
+route('POST', '/api/exams/:id/release', STAFF_EXAM, ({ user, params }) => {
+  const x = ownExam(user, params.id); if (examStatus(x) !== 'Closed') fail(400, 'Close the exam before releasing results.');
+  if (one("SELECT COUNT(*) n FROM attempts WHERE exam_id=? AND status='Submitted' AND theory_max>0 AND theory IS NULL", x.id).n) fail(400, 'Some submissions still need theory marks.');
+  run('UPDATE exams SET released=1 WHERE id=?', x.id); audit(user, 'Released CBT results: ' + x.title); return { ok: true };
+});
+route('GET', '/api/exams/:id/monitor', STAFF_EXAM, ({ user, params }) => {
+  const x = ownExam(user, params.id), total = one('SELECT COUNT(*) n FROM exam_questions WHERE exam_id=?', x.id).n;
+  const rows = all("SELECT id, name FROM students WHERE school_id=? AND class_name=? AND status='Active' ORDER BY id", user.school_id, x.class_name).map(s => {
+    const a = one('SELECT * FROM attempts WHERE exam_id=? AND student_id=?', x.id, s.id);
+    if (!a) return { name: s.name, status: 'Not started', answered: 0, total, warns: 0 };
+    const answered = Object.values(J(a.answers, {})).filter(v => v !== null && v !== '').length;
+    const st = a.status === 'Submitted' ? 'Submitted' : (Date.now() - Date.parse(a.last_seen || a.started) > 45000 ? 'Offline' : 'In progress');
+    return { name: s.name, status: st, answered, total, warns: a.warns, auto: !!a.auto };
+  });
+  return { exam: examRow(x), rows, at: nowIso() };
+});
+route('GET', '/api/exams/:id/submissions', STAFF_EXAM, ({ user, params }) => {
+  const x = ownExam(user, params.id), theoryQs = all("SELECT q.* FROM exam_questions eq JOIN questions q ON q.id=eq.question_id WHERE eq.exam_id=? AND q.type='Theory' ORDER BY eq.pos", x.id);
+  return { exam: examRow(x), theoryQs: theoryQs.map(questionRow), rows: all("SELECT a.*, s.name FROM attempts a JOIN students s ON s.id=a.student_id WHERE a.exam_id=? AND a.status='Submitted' ORDER BY s.name", x.id).map(a => ({
+    id: a.id, name: a.name, objective: a.objective, objectiveMax: a.objective_max, theory: a.theory, theoryMax: a.theory_max, warns: a.warns, auto: !!a.auto,
+    theoryAnswers: theoryQs.map(q => J(a.answers, {})[q.id] || '') })) };
+});
+route('POST', '/api/attempts/:id/theory', STAFF_EXAM, ({ user, params, body }) => {
+  const a = one('SELECT * FROM attempts WHERE id=?', +params.id) || fail(404, 'Not found.'); const x = ownExam(user, a.exam_id), v = +body.score;
+  if (body.score === '' || body.score == null || !(v >= 0 && v <= a.theory_max)) fail(400, `Enter a score from 0 to ${a.theory_max}.`, { field: 'ts' });
+  run('UPDATE attempts SET theory=? WHERE id=?', v, a.id); const s = one('SELECT name FROM students WHERE id=?', a.student_id);
+  audit(user, `Marked theory for ${s.name} (${x.title}): ${v}/${a.theory_max}`); return { ok: true };
+});
+route('POST', '/api/questions', STAFF_EXAM, ({ user, body }) => {
+  const type = body.type === 'Theory' ? 'Theory' : 'Objective', text = str(body.text, 1000), subject = str(body.subject, 60), e = {};
+  if (text.length < 10) e.qx = 'Write the full question (at least 10 characters).'; if (!subject) e.qsub = 'Choose a subject.';
+  let options = null, answer = null;
+  if (type === 'Objective') { options = [0, 1, 2, 3].map(i => str((body.options || [])[i], 200)); options.forEach((o, i) => { if (!o) e['qo' + i] = 'Enter option ' + 'ABCD'[i] + '.'; }); answer = +body.answer; if (!(answer >= 0 && answer <= 3)) e.qa = 'Choose the correct option.'; }
+  if (Object.keys(e).length) fail(400, 'Please fix the highlighted fields.', { fields: e });
+  const id = Number(run('INSERT INTO questions(school_id,subject,topic,type,text,options,answer,created_by) VALUES(?,?,?,?,?,?,?,?)', user.school_id, subject, str(body.topic, 60) || 'General', type, text, options ? JSON.stringify(options) : null, answer, user.id).lastInsertRowid);
+  return { ok: true, id };
+});
+
+/* ======================= teacher scores ======================= */
+const MAX = { ca1: 10, ca2: 10, test: 20, assign: 10, exam: 50 };
+function saveScores(user, sh, rows, requireComplete) {
+  const allowed = new Set(all('SELECT student_id FROM scores WHERE sheet_id=?', sh.id).map(r => r.student_id)); let errors = 0, changes = 0;
+  const clean = (Array.isArray(rows) ? rows : []).filter(r => allowed.has(r.adm)).map(r => { const o = { adm: r.adm }; Object.keys(MAX).forEach(f => { const v = r[f]; if (v === '' || v == null) { o[f] = null; if (requireComplete) errors++; } else if (!(+v >= 0 && +v <= MAX[f])) { errors++; o[f] = null; } else o[f] = +v; }); return o; });
+  if (errors) fail(400, `${errors} score${errors > 1 ? 's are' : ' is'} missing or out of range.`);
+  tx(() => clean.forEach(o => {
+    const old = one('SELECT * FROM scores WHERE sheet_id=? AND student_id=?', sh.id, o.adm); Object.keys(MAX).forEach(f => { if (old[f] !== o[f]) changes++; });
+    run('UPDATE scores SET ca1=?, ca2=?, test=?, assign=?, exam=? WHERE sheet_id=? AND student_id=?', o.ca1, o.ca2, o.test, o.assign, o.exam, sh.id, o.adm);
+  }));
+  return changes;
+}
+const teacherSheet = (u, id) => { const sh = ownSheet(u, id); if (sh.teacher_id !== u.id) fail(403, 'You are not assigned to this class and subject.'); if (!['Draft', 'Returned'].includes(sh.status)) fail(400, 'These scores are locked while under review.'); if (one('SELECT status FROM terms WHERE id=?', sh.term_id).status !== 'Active') fail(400, 'This term is closed.'); return sh; };
+route('PUT', '/api/sheets/:id/scores', ['teacher'], ({ user, params, body }) => { const sh = teacherSheet(user, params.id); saveScores(user, sh, body.rows, false); return { ok: true }; });
+route('POST', '/api/sheets/:id/submit', ['teacher'], ({ user, params, body }) => {
+  const sh = teacherSheet(user, params.id), n = saveScores(user, sh, body.rows, true);
+  run("UPDATE sheets SET status='Pending', submitted=? WHERE id=?", nowIso(), sh.id);
+  audit(user, sh.status === 'Returned' ? `Resubmitted scores after return: ${sh.class_name} ${sh.subject} (${n} score${n === 1 ? '' : 's'} changed)` : `Submitted scores: ${sh.class_name} ${sh.subject}`); return { ok: true };
+});
+
+/* ======================= student CBT ======================= */
+function shuffle(a) { for (let i = a.length - 1; i > 0; i--) { const j = crypto.randomInt(i + 1); [a[i], a[j]] = [a[j], a[i]]; } return a; }
+function attemptView(a) {
+  const x = one('SELECT * FROM exams WHERE id=?', a.exam_id), settings = J(x.settings, {}), perms = J(a.perms, {});
+  const questions = J(a.qorder, []).map(id => { const q = one('SELECT * FROM questions WHERE id=?', id), opts = J(q.options, null); return { id: q.id, type: q.type, text: q.text, options: opts ? (perms[q.id] || opts.map((_, i) => i)).map(i => opts[i]) : null }; });
+  return { attempt: { id: a.id, status: a.status, started: a.started, deadline: a.deadline, answers: J(a.answers, {}), flags: J(a.flags, []), warns: a.warns, maxWarns: settings.max || 3, tab: settings.tab !== false, noBack: !!settings.back, furthest: a.furthest, ref: a.ref, auto: !!a.auto, now: nowIso() },
+    exam: { id: x.id, title: x.title, mins: x.mins }, questions };
+}
+function submitAttempt(id, auto) {
+  const a = one('SELECT * FROM attempts WHERE id=?', id); if (!a || a.status === 'Submitted') return;
+  const ans = J(a.answers, {}), perms = J(a.perms, {}); let obj = 0, objMax = 0, thMax = 0;
+  J(a.qorder, []).forEach(qid => { const q = one('SELECT * FROM questions WHERE id=?', qid); if (q.type === 'Theory') { thMax += 10; return; } objMax++; const d = ans[qid]; if (d === undefined || d === null || d === '') return; const orig = perms[qid] ? perms[qid][+d] : +d; if (orig === q.answer) obj++; });
+  run("UPDATE attempts SET status='Submitted', submitted=?, objective=?, objective_max=?, theory_max=?, auto=?, ref=? WHERE id=?", nowIso(), obj, objMax, thMax, auto ? 1 : 0, 'CBT-' + crypto.randomInt(100000, 999999), id);
+}
+const myAttempt = (u, id) => { const a = one('SELECT * FROM attempts WHERE id=?', +id); if (!a || a.student_id !== u.student_id) fail(404, 'Not found.'); if (a.status === 'In progress' && Date.now() > Date.parse(a.deadline) + 30000) { submitAttempt(a.id, false); return one('SELECT * FROM attempts WHERE id=?', a.id); } return a; };
+route('POST', '/api/exams/:id/start', ['student'], ({ user, params }) => {
+  const x = own(one('SELECT * FROM exams WHERE id=?', +params.id), user), me = one('SELECT * FROM students WHERE id=?', user.student_id);
+  if (!isSecondaryCls(me.class_name)) fail(403, 'CBT exams are only available for Junior and Senior Secondary school students.');
+  if (x.class_name !== me.class_name) fail(403, 'This exam is not assigned to your class.');
+  let a = one('SELECT * FROM attempts WHERE exam_id=? AND student_id=?', x.id, me.id);
+  if (a) { a = myAttempt(user, a.id); if (a.status === 'Submitted') fail(400, 'You have already submitted this exam.'); return attemptView(a); }
+  if (examStatus(x) !== 'Live') fail(400, examStatus(x) === 'Scheduled' ? 'This exam has not started yet.' : 'This exam is closed.');
+  const settings = J(x.settings, {}), qs = all('SELECT q.* FROM exam_questions eq JOIN questions q ON q.id=eq.question_id WHERE eq.exam_id=? ORDER BY eq.pos', x.id);
+  const order = qs.map(q => q.id); if (settings.shuf) shuffle(order);
+  const perms = {}; if (settings.opt) qs.forEach(q => { const o = J(q.options, null); if (o) perms[q.id] = shuffle(o.map((_, i) => i)); });
+  const deadline = new Date(Math.min(Date.now() + x.mins * 60000, Date.parse(x.ends))).toISOString();
+  run("INSERT INTO attempts(exam_id,student_id,status,started,deadline,last_seen,qorder,perms) VALUES(?,?,'In progress',?,?,?,?,?)", x.id, me.id, nowIso(), deadline, nowIso(), JSON.stringify(order), JSON.stringify(perms));
+  audit(user, 'Started exam: ' + x.title);
+  return attemptView(one('SELECT * FROM attempts WHERE exam_id=? AND student_id=?', x.id, me.id));
+});
+route('GET', '/api/attempts/:id', ['student'], ({ user, params }) => attemptView(myAttempt(user, params.id)));
+function saveAnswers(a, body) {
+  const x = one('SELECT * FROM exams WHERE id=?', a.exam_id), settings = J(x.settings, {}), order = J(a.qorder, []), cur = J(a.answers, {}), inc = body.answers || {};
+  const furthest = Math.max(a.furthest, Math.min(order.length - 1, Math.max(0, +body.cur || 0)));
+  order.forEach((qid, pos) => { if (!(qid in inc)) return; if (settings.back && pos < furthest && pos < a.furthest) return; const v = inc[qid]; cur[qid] = typeof v === 'string' ? v.slice(0, 5000) : (v === null ? null : Math.max(0, Math.min(3, +v))); });
+  const flags = (Array.isArray(body.flags) ? body.flags : J(a.flags, [])).map(Number).filter(n => order.includes(n));
+  run('UPDATE attempts SET answers=?, flags=?, furthest=?, last_seen=? WHERE id=?', JSON.stringify(cur), JSON.stringify(flags), furthest, nowIso(), a.id);
+}
+route('PUT', '/api/attempts/:id', ['student'], ({ user, params, body }) => { const a = myAttempt(user, params.id); if (a.status !== 'In progress') return { submitted: true }; saveAnswers(a, body); return { ok: true, saved: nowIso() }; });
+route('POST', '/api/attempts/:id/warn', ['student'], ({ user, params }) => {
+  const a = myAttempt(user, params.id); if (a.status !== 'In progress') return { submitted: true, warns: a.warns };
+  const x = one('SELECT * FROM exams WHERE id=?', a.exam_id), max = J(x.settings, {}).max || 3, w = a.warns + 1;
+  run('UPDATE attempts SET warns=?, last_seen=? WHERE id=?', w, nowIso(), a.id);
+  audit(user, `Integrity warning ${w} of ${max}: ${user.name} left the exam screen (${x.title})`);
+  if (w >= max) { submitAttempt(a.id, true); return { submitted: true, warns: w, ref: one('SELECT ref FROM attempts WHERE id=?', a.id).ref }; }
+  return { warns: w };
+});
+route('POST', '/api/attempts/:id/submit', ['student'], ({ user, params, body }) => {
+  const a = myAttempt(user, params.id); if (a.status === 'In progress') { saveAnswers(a, body); submitAttempt(a.id, false); const x = one('SELECT title FROM exams WHERE id=?', a.exam_id); audit(user, 'Submitted exam: ' + x.title); }
+  const r = one('SELECT ref, answers, auto FROM attempts WHERE id=?', a.id); return { ok: true, ref: r.ref, answered: Object.values(J(r.answers, {})).filter(v => v !== null && v !== '').length, auto: !!r.auto };
+});
+
+/* ======================= gate ======================= */
+route('POST', '/api/gate/scan', ['admin'], ({ user, body }) => {
+  const s = school(user.school_id), cfg = settingsOf(s), mode = body.mode === 'Departure' ? 'Departure' : 'Arrival', manual = body.manual ? str(body.manual.reason, 100) || 'Manual entry' : null;
+  const now = new Date(), t = hhmm(now), m = nowMins(), code = str(body.code, 60).toUpperCase();
+  const log = (sid, result) => run('INSERT INTO scans(school_id,student_id,code,mode,at,result,by_user) VALUES(?,?,?,?,?,?,?)', s.id, sid, code, mode, nowIso(), result, user.id);
+  let stu;
+  if (manual) { stu = one("SELECT * FROM students WHERE id=? AND school_id=? AND status='Active'", str(body.studentId, 40), s.id); if (!stu) fail(404, 'Student not found.'); }
+  else {
+    const mm = /^(.+)-V(\d+)$/.exec(code), id = mm ? mm[1] : code, ver = mm ? +mm[2] : 1;
+    stu = one('SELECT * FROM students WHERE id=? AND school_id=?', id, s.id);
+    if (!stu) { log(null, 'Unknown'); run("INSERT INTO exceptions(school_id,at,type,detail) VALUES(?,?,'Unknown card',?)", s.id, nowIso(), `Card ${code} scanned at the gate. No student found.`); return { type: 'invalid', reason: 'Student or card not found.', code }; }
+    const c = one('SELECT * FROM cards WHERE student_id=?', stu.id) || { status: 'Not issued', ver: 1 };
+    const reject = reason => { log(stu.id, 'Rejected'); run("INSERT INTO exceptions(school_id,at,type,detail) VALUES(?,?,'Rejected card',?)", s.id, nowIso(), `${stu.name}: ${reason} (card ${code}).`); return { type: 'invalid', reason, code }; };
+    if (stu.status !== 'Active') return reject('This student is not active.');
+    if (c.status !== 'Active') return reject('Invalid or deactivated card.');
+    if (ver !== c.ver) return reject(ver < c.ver ? 'This card was replaced by a newer card.' : 'Invalid card version.');
+    if (mode === 'Arrival' && (m < minsOf(cfg.arrOpen) || m > minsOf(cfg.arrClose))) { log(stu.id, 'Outside window'); return { type: 'invalid', reason: `Arrival scans are accepted from ${fmt12(cfg.arrOpen)} to ${fmt12(cfg.arrClose)}. Use manual entry.`, code }; }
+    if (mode === 'Departure' && m < minsOf(cfg.depOpen)) { log(stu.id, 'Outside window'); return { type: 'invalid', reason: `Departure scans open at ${fmt12(cfg.depOpen)}. Use manual entry for early release.`, code }; }
+  }
+  const st = { id: stu.id, name: stu.name, cls: stu.class_name }, a = one('SELECT * FROM attendance WHERE student_id=? AND date=?', stu.id, today());
+  if (mode === 'Arrival') {
+    if (a && a.arr) { log(stu.id, 'Duplicate'); run("INSERT INTO exceptions(school_id,at,type,detail) VALUES(?,?,'Repeat scan',?)", s.id, nowIso(), `${stu.name} scanned again for arrival. First arrival ${fmt12(a.arr)}; repeat ignored.`); return { type: 'dup', student: st, mode, time: a.arr }; }
+    const status = m > minsOf(cfg.lateAfter) ? 'Late' : 'Present';
+    if (a) run("UPDATE attendance SET arr=?, status=?, notice='Pending', edited=? WHERE student_id=? AND date=?", t, status, manual ? 1 : 0, stu.id, today());
+    else run("INSERT INTO attendance(student_id,school_id,date,arr,status,notice,edited) VALUES(?,?,?,?,?,'Pending',?)", stu.id, s.id, today(), t, status, manual ? 1 : 0);
+    log(stu.id, status); if (manual) audit(user, `Manual arrival for ${stu.name} (${manual})`);
+    const nid = queueNotification(s.id, st, status === 'Late' ? 'Late arrival' : 'Arrival', t); if (!nid) run('UPDATE attendance SET notice=NULL WHERE student_id=? AND date=?', stu.id, today());
+    return { type: 'success', student: st, mode, status, time: t, at: nowIso(), notified: !!nid };
+  }
+  if (a && a.dep) { log(stu.id, 'Duplicate'); return { type: 'dup', student: st, mode, time: a.dep }; }
+  if (a) run("UPDATE attendance SET dep=?, notice='Pending', edited=CASE WHEN ? THEN 1 ELSE edited END WHERE student_id=? AND date=?", t, manual ? 1 : 0, stu.id, today());
+  else run("INSERT INTO attendance(student_id,school_id,date,dep,status,notice,edited) VALUES(?,?,?,?,'Departed','Pending',?)", stu.id, s.id, today(), t, manual ? 1 : 0);
+  log(stu.id, 'Departed'); if (manual) audit(user, `Manual departure for ${stu.name} (${manual})`);
+  const nid = queueNotification(s.id, st, 'Departure', t);
+  return { type: 'success', student: st, mode, status: 'Departed', time: t, at: nowIso(), notified: !!nid };
+});
+
+/* ======================= background jobs ======================= */
+function jobs() {
+  try {
+    const now = new Date(), d = today();
+    all("SELECT id FROM attempts WHERE status='In progress' AND deadline<?", new Date(Date.now() - 30000).toISOString()).forEach(a => submitAttempt(a.id, false));
+    run('DELETE FROM sessions WHERE last_seen<?', new Date(Date.now() - IDLE_MS).toISOString());
+    if (!isSchoolDay(now)) return;
+    all("SELECT * FROM schools WHERE status<>'Suspended'").forEach(s => {
+      const cfg = settingsOf(s); if (nowMins() < minsOf(cfg.arrClose) || nowMins() > minsOf(cfg.arrClose) + 120 || one("SELECT 1 FROM daily_jobs WHERE school_id=? AND date=? AND job='absent'", s.id, d)) return;
+      run("INSERT INTO daily_jobs(school_id,date,job) VALUES(?,?,'absent')", s.id, d);
+      if (!cfg.notify.absent) return;
+      all("SELECT s.id, s.name FROM students s WHERE s.school_id=? AND s.status='Active' AND NOT EXISTS (SELECT 1 FROM attendance a WHERE a.student_id=s.id AND a.date=? AND (a.arr IS NOT NULL OR a.status<>'Absent' AND a.edited=1))", s.id, d)
+        .forEach(st => queueNotification(s.id, st, 'Absent', cfg.arrClose));
+    });
+  } catch (e) { console.error('job error', e); }
+}
+setInterval(jobs, 60000).unref(); setTimeout(jobs, 3000).unref();
+
+/* ======================= http server ======================= */
+const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.png': 'image/png', '.ico': 'image/x-icon', '.json': 'application/json', '.webmanifest': 'application/manifest+json' };
+const SEC_HEADERS = { 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'same-origin', 'X-Frame-Options': 'DENY',
+  'Content-Security-Policy': "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data: blob:; media-src 'self' blob:; connect-src 'self'; frame-ancestors 'none'" };
+function sendJson(res, status, obj) { const b = JSON.stringify(obj); res.writeHead(status, Object.assign({ 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' }, SEC_HEADERS)); res.end(b); }
+function readBody(req) {
+  return new Promise((resolve, reject) => { let size = 0; const chunks = []; req.on('data', c => { size += c.length; if (size > 5e6) { reject(new HttpError(413, 'Request too large.')); req.destroy(); } else chunks.push(c); });
+    req.on('end', () => { if (!chunks.length) return resolve({}); try { resolve(JSON.parse(Buffer.concat(chunks).toString('utf8'))); } catch { reject(new HttpError(400, 'Invalid JSON.')); } }); req.on('error', reject); });
+}
+function serveStatic(req, res, pathname) {
+  let p = decodeURIComponent(pathname); if (p === '/' || !path.extname(p)) p = '/index.html';
+  const file = path.normalize(path.join(STATIC, p)); if (!file.startsWith(STATIC)) { res.writeHead(403); return res.end(); }
+  fs.readFile(file, (err, data) => {
+    if (err) { res.writeHead(404, { 'Content-Type': 'text/plain' }); return res.end('Not found'); }
+    res.writeHead(200, Object.assign({ 'Content-Type': TYPES[path.extname(file)] || 'application/octet-stream', 'Cache-Control': p === '/index.html' ? 'no-cache' : 'public, max-age=300' }, SEC_HEADERS)); res.end(data);
+  });
+}
+const server = http.createServer(async (req, res) => {
+  const url = new URL(req.url, 'http://x'), pathname = url.pathname;
+  if (!pathname.startsWith('/api/')) return serveStatic(req, res, pathname);
+  try {
+    const r = ROUTES.find(r => r.method === req.method && r.re.test(pathname)); if (!r) fail(404, 'Not found.');
+    if (req.method !== 'GET' && !/^application\/json/.test(req.headers['content-type'] || '')) fail(415, 'Send JSON.'); // blocks cross-site form posts (CSRF)
+    const session = loadSession(req);
+    if (r.roles) { if (!session.user) fail(401, 'Your session has ended. Please sign in again.', { expired: !!session.expired }); if (!r.roles.includes(session.user.role)) fail(403, "You don't have permission to do that."); }
+    const body = req.method === 'GET' ? {} : await readBody(req);
+    const out = await r.fn({ req, res, session, user: session.user, body, params: r.re.exec(pathname).groups || {}, query: Object.fromEntries(url.searchParams) });
+    sendJson(res, 200, out || { ok: true });
+  } catch (e) {
+    if (e instanceof HttpError) return sendJson(res, e.status, Object.assign({ error: e.message }, e.extra));
+    console.error(e); sendJson(res, 500, { error: 'Something went wrong on the server. Please try again.' });
+  }
+});
+server.listen(PORT, HOST, () => console.log(`SIS running at ${PUBLIC_URL}  (notifications: ${WEBHOOK ? 'webhook ' + WEBHOOK : 'printed to this console'})`));
+module.exports = server;

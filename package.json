@@ -1,0 +1,28 @@
+{
+  "name": "sis-app",
+  "version": "1.0.0",
+  "description": "School Information System (React + Tailwind CSS + Node/SQLite)",
+  "private": true,
+  "scripts": {
+    "dev": "vite",
+    "dev:server": "node server/server.js",
+    "build": "vite build",
+    "start": "node server/server.js",
+    "test": "node --test server/test.js"
+  },
+  "engines": {
+    "node": ">=22.13.0"
+  },
+  "dependencies": {
+    "lucide-react": "^1.47.0",
+    "qrcode": "^1.5.4",
+    "react": "^19.2.4",
+    "react-dom": "^19.2.4"
+  },
+  "devDependencies": {
+    "@tailwindcss/vite": "^4.2.2",
+    "@vitejs/plugin-react": "^6.0.1",
+    "tailwindcss": "^4.2.2",
+    "vite": "^8.0.10"
+  }
+}

@@ -1,0 +1,267 @@
+import React, { useEffect, useState } from 'react';
+import {
+  Activity, Award, BarChart3, Bell, BookOpen, Building2, CalendarDays,
+  CheckCircle2, ClipboardCheck, CreditCard, GraduationCap, IdCard,
+  LayoutDashboard, LogOut, Menu, Monitor, PenLine, QrCode, ScrollText,
+  Settings, UserCircle, Users, X
+} from 'lucide-react';
+import { ROLE_LABEL, fmtDay } from '../lib/format';
+
+const NAV_ICONS = {
+  overview: LayoutDashboard,
+  dashboard: LayoutDashboard,
+  schools: Building2,
+  users: Users,
+  billing: CreditCard,
+  audit: ScrollText,
+  health: Activity,
+  students: GraduationCap,
+  staff: Users,
+  classes: BookOpen,
+  results: Award,
+  cbt: Monitor,
+  idcards: IdCard,
+  attendance: ClipboardCheck,
+  gate: QrCode,
+  events: CalendarDays,
+  notifications: Bell,
+  reports: BarChart3,
+  settings: Settings,
+  scores: PenLine,
+  approvals: CheckCircle2,
+  profile: UserCircle
+};
+
+export function Shell({ role, user, schoolLogo, navItems, screen, events = [], eventsUnread = 0, onMarkEventsSeen, onNav, onSignOut, children }) {
+  const [menuOpen, setMenuOpen] = useState(false);
+  const [bellOpen, setBellOpen] = useState(false);
+  const sub = user?.school ? user.school.name : 'SIS Platform';
+  const logo = schoolLogo ?? user?.school?.logo ?? '';
+  const showBell = role === 'student' || role === 'teacher';
+
+  useEffect(() => {
+    setMenuOpen(false);
+    setBellOpen(false);
+  }, [screen]);
+
+  useEffect(() => {
+    if (!menuOpen && !bellOpen) return;
+    const onKey = e => {
+      if (e.key === 'Escape') {
+        setMenuOpen(false);
+        setBellOpen(false);
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [menuOpen, bellOpen]);
+
+  const toggleBell = () => {
+    setBellOpen(prev => {
+      const next = !prev;
+      if (next && eventsUnread > 0 && onMarkEventsSeen) onMarkEventsSeen();
+      return next;
+    });
+  };
+
+  const recentEvents = events.slice().sort((a, b) => (b.created || '').localeCompare(a.created || '')).slice(0, 5);
+
+  return (
+    <div className="grid grid-cols-[240px_1fr] max-md:grid-cols-1 min-h-screen max-md:min-h-0">
+      <aside
+        aria-label="Main navigation"
+        className="bg-sis-navy text-white px-3 py-4 flex flex-col gap-0.5 sticky top-0 self-start h-screen overflow-visible max-md:static max-md:h-auto max-md:p-3 max-md:gap-3 no-print z-20"
+      >
+        <div className="flex items-center justify-between gap-2 px-2 pb-5 pt-2 mb-2 border-b border-white/15 max-md:border-b-0 max-md:p-0 max-md:mb-0 relative">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <button
+              type="button"
+              aria-label={menuOpen ? 'Close navigation menu' : 'Open navigation menu'}
+              aria-expanded={menuOpen}
+              aria-controls="sis-nav-menu"
+              onClick={() => setMenuOpen(v => !v)}
+              className="md:hidden inline-flex items-center justify-center w-9 h-9 rounded-lg border border-white/25 bg-white/10 hover:bg-white/15 text-white flex-none"
+            >
+              {menuOpen ? <X className="w-5 h-5" aria-hidden="true" /> : <Menu className="w-5 h-5" aria-hidden="true" />}
+            </button>
+
+            {logo ? (
+              <img
+                src={logo}
+                alt={sub}
+                className="w-10 h-10 max-md:w-8.5 max-md:h-8.5 rounded-xl bg-white object-contain p-0.5 flex-none"
+              />
+            ) : (
+              <span className="w-10 h-10 max-md:w-8.5 max-md:h-8.5 rounded-xl bg-white text-sis-navy font-extrabold text-[15px] max-md:text-[13px] flex items-center justify-center flex-none tracking-tight">
+                SIS
+              </span>
+            )}
+            <div className="flex flex-col min-w-0 leading-4.5 text-white/80">
+              <b className="text-white text-[14px] whitespace-nowrap">{ROLE_LABEL[role]}</b>
+              <span className="text-[12px] truncate">{sub}</span>
+            </div>
+          </div>
+
+          {showBell ? (
+            <div className="flex items-center flex-none">
+              <button
+                type="button"
+                aria-label={`Event notifications${eventsUnread ? ` (${eventsUnread} new)` : ''}`}
+                aria-expanded={bellOpen}
+                onClick={toggleBell}
+                className="relative inline-flex items-center justify-center w-9 h-9 rounded-lg border border-white/25 bg-white/10 hover:bg-white/20 text-white transition-colors"
+              >
+                <Bell className="w-4 h-4" aria-hidden="true" />
+                {eventsUnread > 0 ? (
+                  <span className="absolute -top-1.5 -right-1.5 min-w-4.5 h-4.5 px-1 rounded-full bg-[#D92D20] text-white text-[10px] font-bold flex items-center justify-center leading-none">
+                    {eventsUnread > 9 ? '9+' : eventsUnread}
+                  </span>
+                ) : null}
+              </button>
+            </div>
+          ) : null}
+
+          {showBell && bellOpen ? (
+            <div
+              role="region"
+              aria-label="School event notifications"
+              className="absolute top-full left-0 md:left-2 right-0 md:right-auto md:w-75 mt-2 bg-white text-[#0F1B2D] rounded-xl shadow-[0_12px_32px_rgba(15,27,45,0.22)] border border-sis-border p-3 z-40 flex flex-col gap-2.5"
+            >
+              <div className="flex items-center justify-between gap-2 pb-1.5 border-b border-sis-border">
+                <strong className="text-[13px] text-sis-navy">School event notifications</strong>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setBellOpen(false);
+                    onNav('events');
+                  }}
+                  className="text-[12px] font-semibold text-sis-blue hover:underline bg-transparent border-0 p-0 cursor-pointer"
+                >
+                  View calendar
+                </button>
+              </div>
+              {recentEvents.length ? (
+                <div className="flex flex-col gap-2 max-h-65 overflow-auto">
+                  {recentEvents.map(ev => (
+                    <button
+                      key={ev.id}
+                      type="button"
+                      onClick={() => {
+                        setBellOpen(false);
+                        onNav('events');
+                      }}
+                      className="text-left p-2 rounded-lg hover:bg-sis-bg border border-transparent hover:border-sis-border transition-colors bg-transparent"
+                    >
+                      <div className="text-[13px] font-semibold text-[#0F1B2D] truncate">{ev.title}</div>
+                      <div className="text-[11px] text-[#4B5A6D]">
+                        {fmtDay(ev.eventDate)}{ev.startTime ? ` · ${ev.startTime}` : ''}{ev.location ? ` · ${ev.location}` : ''}
+                      </div>
+                    </button>
+                  ))}
+                </div>
+              ) : (
+                <div className="text-[12px] text-[#4B5A6D] py-2">No school events posted yet.</div>
+              )}
+            </div>
+          ) : null}
+        </div>
+
+        {menuOpen ? (
+          <div
+            aria-hidden="true"
+            onClick={() => setMenuOpen(false)}
+            className="md:hidden fixed inset-0 bg-[#0F1B2D]/50 z-40"
+          />
+        ) : null}
+
+        <div
+          id="sis-nav-menu"
+          className={`${
+            menuOpen
+              ? 'max-md:fixed max-md:inset-y-0 max-md:left-0 max-md:w-64 max-md:bg-sis-navy max-md:p-3 max-md:z-50 max-md:shadow-[4px_0_24px_rgba(15,27,45,0.35)] max-md:overflow-auto flex'
+              : 'hidden'
+          } flex-col gap-1 md:flex md:flex-1 md:overflow-auto md:p-0 md:border-0 md:bg-transparent`}
+        >
+          <div className="hidden max-md:flex items-center justify-between gap-2 px-1 pb-3 mb-2 border-b border-white/15">
+            <div className="flex items-center gap-2.5 min-w-0">
+              {logo ? (
+                <img src={logo} alt={sub} className="w-8 h-8 rounded-lg bg-white object-contain p-0.5 flex-none" />
+              ) : (
+                <span className="w-8 h-8 rounded-lg bg-white text-sis-navy font-extrabold text-[13px] flex items-center justify-center flex-none">SIS</span>
+              )}
+              <div className="flex flex-col min-w-0 leading-4 text-white/80">
+                <b className="text-white text-[13px] truncate">{ROLE_LABEL[role]}</b>
+                <span className="text-[11px] truncate">{sub}</span>
+              </div>
+            </div>
+            <button
+              type="button"
+              aria-label="Close navigation menu"
+              onClick={() => setMenuOpen(false)}
+              className="inline-flex items-center justify-center w-8 h-8 rounded-lg border border-white/25 bg-white/10 hover:bg-white/15 text-white flex-none"
+            >
+              <X className="w-4 h-4" aria-hidden="true" />
+            </button>
+          </div>
+          {navItems.map(([k, label]) => {
+            const active = k === screen;
+            const Icon = NAV_ICONS[k] || LayoutDashboard;
+            return (
+              <button
+                key={k}
+                type="button"
+                onClick={() => {
+                  setMenuOpen(false);
+                  onNav(k);
+                }}
+                aria-current={active ? 'page' : undefined}
+                className={`flex items-center justify-between w-full text-left px-3 py-2.5 rounded-lg text-[14px] leading-5 relative whitespace-nowrap transition-colors ${
+                  active
+                    ? 'bg-white/16 text-white font-semibold max-md:bg-sis-blue'
+                    : 'text-white/85 font-normal hover:bg-white/10 hover:text-white'
+                }`}
+              >
+                {active ? (
+                  <span
+                    aria-hidden="true"
+                    className="absolute -left-3 top-2 bottom-2 w-1 rounded-r bg-sis-accent max-md:hidden"
+                  />
+                ) : null}
+                <span className="flex items-center gap-2.5 min-w-0">
+                  <Icon className="w-4 h-4 flex-none opacity-90" aria-hidden="true" />
+                  <span className="truncate">{label}</span>
+                </span>
+                {k === 'events' && eventsUnread > 0 ? (
+                  <span className="ml-2 min-w-5 h-5 px-1.5 rounded-full bg-[#D92D20] text-white text-[11px] font-bold inline-flex items-center justify-center">
+                    {eventsUnread > 9 ? '9+' : eventsUnread}
+                  </span>
+                ) : null}
+              </button>
+            );
+          })}
+
+          <div className="mt-auto pt-3 px-2 pb-2 border-t border-white/15 flex flex-col gap-0.5 text-[12px] text-white/80 max-md:mt-1">
+            <strong className="text-white truncate">{user?.name}</strong>
+            <span className="truncate">{user?.email}</span>
+          </div>
+
+          <button
+            type="button"
+            onClick={() => {
+              setMenuOpen(false);
+              onSignOut();
+            }}
+            className="flex items-center justify-center gap-2 w-full px-3 py-2 rounded-lg text-[14px] font-semibold leading-5 bg-[#D92D20] hover:bg-[#B42318] text-white whitespace-nowrap transition-colors cursor-pointer"
+          >
+            <LogOut className="w-4 h-4 flex-none" aria-hidden="true" />
+            <span>Sign out</span>
+          </button>
+        </div>
+      </aside>
+
+      <main className="p-8 pb-12 max-md:p-4 flex flex-col gap-6 max-md:gap-4 min-w-0" id="main">
+        {children}
+      </main>
+    </div>
+  );
+}

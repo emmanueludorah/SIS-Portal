@@ -1,0 +1,89 @@
+@import "tailwindcss";
+
+@theme {
+  --font-sans: "Inter", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --color-sis-blue: #1F5FD6;
+  --color-sis-blue-hover: #174BAA;
+  --color-sis-navy: #0F2A5C;
+  --color-sis-accent: #8DB4FF;
+  --color-sis-bg: #F1F5FC;
+  --color-sis-border: #D9E2F1;
+  --color-sis-th: #E6EEFB;
+  --color-sis-zebra: #F7FAFF;
+  --color-sis-tint: #E3ECFC;
+  --color-sis-bar: #BFD4F7;
+}
+
+@layer base {
+  body {
+    font-family: var(--font-sans);
+    font-size: 14px;
+    line-height: 22px;
+    background-color: #F1F5FC;
+    color: #0F1B2D;
+  }
+
+  button {
+    cursor: pointer;
+  }
+
+  :focus-visible {
+    outline: 3px solid #3B82F6;
+    outline-offset: 2px;
+  }
+}
+
+@keyframes sis-slide {
+  0% { margin-left: -40%; }
+  100% { margin-left: 100%; }
+}
+
+@keyframes sis-fadein {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+.sis-loadbar > i {
+  animation: sis-slide 1.2s ease-in-out infinite;
+}
+
+.sis-splash {
+  animation: sis-fadein 0.45s ease;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sis-loadbar > i,
+  .sis-splash {
+    animation: none;
+  }
+}
+
+@media print {
+  .no-print {
+    display: none !important;
+  }
+  body {
+    background: #fff !important;
+  }
+  * {
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
+  }
+  .sis-modal-backdrop {
+    position: static !important;
+    background: transparent !important;
+    padding: 0 !important;
+    display: block !important;
+  }
+  .sis-modal-panel {
+    max-height: none !important;
+    max-width: 100% !important;
+    overflow: visible !important;
+    box-shadow: none !important;
+    padding: 0 !important;
+    border-radius: 0 !important;
+  }
+  main:has(.sis-modal-backdrop) > *:not(.sis-modal-backdrop) {
+    display: none !important;
+  }
+}

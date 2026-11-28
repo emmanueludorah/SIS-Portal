@@ -1,0 +1,296 @@
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { api, enc, setSessionExpiredHandler } from './lib/api';
+import { HOME_SCREEN } from './lib/format';
+import { Shell } from './components/Shell';
+import { Toast } from './components/ui';
+import { AuthViews, SplashView } from './views/AuthViews';
+import { SUPER_NAV, SuperViews } from './views/SuperViews';
+import { ADMIN_NAV, AdminViews } from './views/AdminViews';
+import { TEACHER_NAV, TeacherViews } from './views/TeacherViews';
+import { LiveExamRunner, STUDENT_NAV, StudentViews } from './views/StudentViews';
+
+const NAV_BY_ROLE = {
+  super: SUPER_NAV,
+  admin: ADMIN_NAV,
+  teacher: TEACHER_NAV,
+  student: STUDENT_NAV
+};
+
+export function App() {
+  const [view, setView] = useState('splash'); // splash | auth | app
+  const [auth, setAuth] = useState('signin');
+  const [user, setUser] = useState(null);
+  const [data, setData] = useState(null);
+  const [screen, setScreen] = useState('');
+  const [tokenInfo, setTokenInfo] = useState(null);
+  const [devLinks, setDevLinks] = useState(false);
+  const [authConfig, setAuthConfig] = useState({ devLinks: false, devGoogle: false, googleOAuthEnabled: false });
+  const [topError, setTopError] = useState(null);
+  const [toastMsg, setToastMsg] = useState('');
+  const [examSession, setExamSession] = useState(null);
+  const [examDone, setExamDone] = useState(null);
+  const toastTimer = useRef(null);
+
+  const showToast = useCallback(msg => {
+    if (!msg) return;
+    setToastMsg(msg);
+    clearTimeout(toastTimer.current);
+    toastTimer.current = setTimeout(() => setToastMsg(''), 3200);
+  }, []);
+
+  const reload = useCallback(async () => {
+    const d = await api('GET', '/api/data');
+    setData(d);
+    return d;
+  }, []);
+
+  const enterApp = useCallback(
+    async u => {
+      setUser(u);
+      setView('app');
+      setData(null);
+      try {
+        await reload();
+      } catch (e) {
+        if (e.status !== 401) showToast(e.message);
+        return;
+      }
+      const k = window.location.hash.slice(1);
+      const nav = NAV_BY_ROLE[u.role] || [];
+      const nextScreen = u.role !== 'gate' && nav.some(n => n[0] === k) ? k : HOME_SCREEN[u.role];
+      setScreen(nextScreen);
+      if (u.role !== 'gate' && window.location.hash !== '#' + nextScreen) {
+        window.history.replaceState(null, '', window.location.pathname + '#' + nextScreen);
+      }
+      window.scrollTo(0, 0);
+    },
+    [reload, showToast]
+  );
+
+  useEffect(() => {
+    setSessionExpiredHandler(() => {
+      setExamSession(null);
+      setExamDone(null);
+      setUser(null);
+      setData(null);
+      setView('auth');
+      setAuth('expired');
+      setTopError(null);
+    });
+  }, []);
+
+  useEffect(() => {
+    let cancelled = false;
+    async function boot() {
+      const t0 = Date.now();
+      const tok = new URLSearchParams(window.location.search).get('t');
+      let me = null;
+      let expired = false;
+      let netErr = false;
+
+      try {
+        const cfg = await api('GET', '/api/auth/config');
+        if (!cancelled && cfg) {
+          setAuthConfig(cfg);
+          setDevLinks(!!cfg.devLinks);
+        }
+      } catch { }
+
+      try {
+        const r = await api('GET', '/api/auth/me');
+        me = r.user;
+        setDevLinks(!!r.devLinks);
+      } catch (e) {
+        expired = !!e.expired;
+        if (e.network) netErr = true;
+      }
+
+      const wait = Math.max(0, 900 - (Date.now() - t0));
+      await new Promise(r => setTimeout(r, wait));
+      if (cancelled) return;
+
+      if (netErr) {
+        setTopError({
+          t: 'Cannot reach the server.',
+          m: 'Check that the SIS server is running, then reload this page.'
+        });
+        setView('auth');
+        setAuth('signin');
+        return;
+      }
+
+      if (tok) {
+        try {
+          const info = await api('GET', '/api/auth/token/' + enc(tok));
+          if (cancelled) return;
+          setTokenInfo({ ...info, token: tok });
+          setAuth(info.kind === 'invite' ? 'invite' : 'reset');
+        } catch {
+          if (cancelled) return;
+          setAuth('badlink');
+        }
+        window.history.replaceState(null, '', window.location.pathname);
+        setView('auth');
+        return;
+      }
+
+      if (me) {
+        await enterApp(me);
+        return;
+      }
+
+      setView('auth');
+      setAuth(expired ? 'expired' : 'signin');
+    }
+    boot();
+    return () => {
+      cancelled = true;
+    };
+  }, [enterApp]);
+
+  useEffect(() => {
+    const onPop = () => {
+      if (!user || user.role === 'gate') return;
+      const k = window.location.hash.slice(1);
+      const nav = NAV_BY_ROLE[user.role] || [];
+      if (nav.some(n => n[0] === k)) setScreen(k);
+    };
+    window.addEventListener('popstate', onPop);
+    return () => window.removeEventListener('popstate', onPop);
+  }, [user]);
+
+  useEffect(() => {
+    if (view !== 'app' || examSession) return;
+    const id = setInterval(() => reload().catch(() => {}), 15000);
+    return () => clearInterval(id);
+  }, [view, examSession, reload]);
+
+  const markEventsSeen = useCallback(async () => {
+    if (!user || (user.role !== 'student' && user.role !== 'teacher')) return;
+    try {
+      await api('POST', '/api/events/seen');
+      setData(d => (d ? { ...d, eventsUnread: 0 } : d));
+    } catch { }
+  }, [user]);
+
+  const navigate = k => {
+    setScreen(k);
+    if (window.location.hash !== '#' + k) {
+      window.history.pushState(null, '', '#' + k);
+    }
+    window.scrollTo(0, 0);
+  };
+
+  const signOut = async () => {
+    setExamSession(null);
+    setExamDone(null);
+    try {
+      await api('POST', '/api/auth/logout');
+    } catch { }
+    setUser(null);
+    setData(null);
+    setView('auth');
+    setAuth('signin');
+    setTopError(null);
+    window.history.replaceState(null, '', window.location.pathname);
+    showToast('You have been signed out.');
+  };
+
+  const startStudentExam = async examId => {
+    try {
+      const s = await api('POST', `/api/exams/${examId}/start`);
+      try {
+        const cached = JSON.parse(localStorage.getItem(`sis_exam_${s.attempt.id}`) || 'null');
+        if (cached && cached.answers) {
+          s.attempt.answers = { ...s.attempt.answers, ...cached.answers };
+          if (Array.isArray(cached.flags)) {
+            s.attempt.flags = [...new Set((s.attempt.flags || []).concat(cached.flags))];
+          }
+          s.attempt.furthest = Math.max(s.attempt.furthest || 0, cached.furthest || 0);
+        }
+      } catch { }
+      setExamDone(null);
+      setExamSession(s);
+      window.scrollTo(0, 0);
+    } catch (e) {
+      showToast(e.message);
+    }
+  };
+
+  let content = null;
+  if (view === 'splash' || (view === 'app' && !data)) {
+    content = <SplashView />;
+  } else if (view === 'auth') {
+    content = (
+      <AuthViews
+        auth={auth}
+        setAuth={setAuth}
+        tokenInfo={tokenInfo}
+        clearTokenInfo={() => setTokenInfo(null)}
+        devLinks={devLinks}
+        authConfig={authConfig}
+        topError={topError}
+        onSignedIn={enterApp}
+        onToast={showToast}
+      />
+    );
+  } else if (user.role === 'student' && examSession) {
+    content = (
+      <LiveExamRunner
+        session={examSession}
+        student={data.student}
+        onFinished={async summary => {
+          setExamSession(null);
+          setExamDone(summary);
+          await reload();
+          window.scrollTo(0, 0);
+        }}
+        onToast={showToast}
+      />
+    );
+  } else {
+    const role = user.role;
+    const navItems = NAV_BY_ROLE[role] || [];
+    const activeScreen = screen || HOME_SCREEN[role];
+    content = (
+      <Shell
+        role={role}
+        user={user}
+        schoolLogo={data?.school?.logo ?? user?.school?.logo}
+        navItems={navItems}
+        screen={activeScreen}
+        events={data.events || []}
+        eventsUnread={data.eventsUnread || 0}
+        onMarkEventsSeen={markEventsSeen}
+        onNav={navigate}
+        onSignOut={signOut}
+      >
+        {role === 'super' ? (
+          <SuperViews screen={activeScreen} data={data} onNav={navigate} onReload={reload} onToast={showToast} />
+        ) : role === 'admin' ? (
+          <AdminViews screen={activeScreen} data={data} onNav={navigate} onReload={reload} onToast={showToast} />
+        ) : role === 'teacher' ? (
+          <TeacherViews screen={activeScreen} data={data} onNav={navigate} onReload={reload} onToast={showToast} />
+        ) : (
+          <StudentViews
+            screen={activeScreen}
+            data={data}
+            onNav={navigate}
+            onReload={reload}
+            onStartExam={startStudentExam}
+            examDone={examDone}
+            onClearExamDone={() => setExamDone(null)}
+            onToast={showToast}
+          />
+        )}
+      </Shell>
+    );
+  }
+
+  return (
+    <>
+      {content}
+      <Toast message={toastMsg} />
+    </>
+  );
+}
