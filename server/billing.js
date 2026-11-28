@@ -15,7 +15,9 @@ const DEFAULT_SETTINGS = {
   dueDays: 14,              // days from invoice date to due date
   graceDays: 7,             // days after the due date before the grace action applies
   reminders: [-3, 0, 3],    // reminder emails, in days relative to the due date (negative = before)
-  graceAction: 'banner'     // 'banner' = keep warning the school, 'suspend' = suspend access until paid
+  graceAction: 'banner',    // 'banner' = keep warning the school, 'suspend' = suspend access until paid
+  volumeTiers: [[500, 5], [1000, 10], [2000, 15]], // [students on the invoice, % off]
+  yearlyDiscount: 10        // % off for schools that pay for the whole session at once
 };
 
 module.exports = function createBilling(ctx) {
@@ -46,55 +48,105 @@ module.exports = function createBilling(ctx) {
     const reminders = [...new Set((Array.isArray(body.reminders) ? body.reminders : []).map(n => Math.round(+n)))].filter(n => Number.isFinite(n)).sort((a, b) => a - b);
     if (reminders.length > 6 || reminders.some(n => n < -30 || n > 60)) e.reminders = 'Use up to 6 reminders, between 30 days before and 60 days after the due date.';
     const graceAction = body.graceAction === 'suspend' ? 'suspend' : 'banner';
+    const cur = getSettings();
+    const volumeTiers = body.volumeTiers === undefined ? cur.volumeTiers
+      : (Array.isArray(body.volumeTiers) ? body.volumeTiers : []).map(t => [Math.round(+t[0]), Math.round(+t[1] * 10) / 10]).filter(t => t[0] > 0).sort((a, b) => a[0] - b[0]);
+    if (volumeTiers.length > 6 || volumeTiers.some(t => !(t[0] >= 1 && t[0] <= 100000 && t[1] >= 0 && t[1] <= 50)) || new Set(volumeTiers.map(t => t[0])).size !== volumeTiers.length)
+      e.volumeTiers = 'Use up to 6 tiers with different student numbers and discounts from 0% to 50%.';
+    const yearlyDiscount = body.yearlyDiscount === undefined ? cur.yearlyDiscount : Math.round(+body.yearlyDiscount * 10) / 10;
+    if (!(yearlyDiscount >= 0 && yearlyDiscount <= 50)) e.yearlyDiscount = 'Choose between 0% and 50%.';
     if (Object.keys(e).length) fail(400, 'Please fix the highlighted fields.', { fields: e });
-    return { dueDays, graceDays, reminders, graceAction };
+    return { dueDays, graceDays, reminders, graceAction, volumeTiers, yearlyDiscount };
   }
 
   /* ---------- invoices ---------- */
-  function buildInvoice(s, dueDays) {
+  // Volume discount for the number of students on an invoice: the highest tier reached
+  const volumePct = (n, cfg = getSettings()) => cfg.volumeTiers.reduce((p, [min, pct]) => (n >= min ? pct : p), 0);
+  const sessionTermsFrom = term => all("SELECT * FROM terms WHERE school_id=? AND session=? AND id>=? AND status<>'Closed' ORDER BY id", term.school_id, term.session, term.id);
+  const termIsBilled = (sid, termId) => !!one("SELECT 1 FROM invoice_items ii JOIN invoices i ON i.id=ii.invoice_id WHERE i.school_id=? AND ii.term_id=? AND ii.kind='term' LIMIT 1", sid, termId)
+    || !!one('SELECT 1 FROM invoices WHERE school_id=? AND term_id=?', sid, termId);
+  const coversLabel = terms => terms.length === 1 ? termLabel(terms[0]) : `${terms[0].name}–${terms[terms.length - 1].name.replace(/^Term\s*/i, '')}, ${terms[0].session}`;
+
+  /*
+   * One invoice for a school:
+   *   term cycle    -> active students x price, for the current term
+   *   session cycle -> active students x price x remaining terms of the session, minus the yearly discount
+   *   + late additions: students who became active in an earlier, already-billed term after its invoice (1 term each)
+   *   - volume discount by the number of students on the invoice
+   */
+  function buildInvoice(s, cfg) {
     const term = activeTerm(s.id);
     if (!term) return { skip: 'No active term' };
-    if (one('SELECT id FROM invoices WHERE school_id=? AND term_id=?', s.id, term.id)) return { skip: 'Already invoiced for ' + termLabel(term) };
+    if (termIsBilled(s.id, term.id)) return { skip: 'Already invoiced for ' + termLabel(term) };
+    const cycle = s.billing_cycle === 'session' ? 'session' : 'term';
+    const covered = cycle === 'session' ? sessionTermsFrom(term).filter(t => t.id === term.id || !termIsBilled(s.id, t.id)) : [term];
     const unit = priceOf(s);
     const current = all("SELECT id, name FROM students WHERE school_id=? AND status='Active' ORDER BY id", s.id);
-    // Late additions: students who became Active during the previous term after its invoice was made.
-    // Only applies when the previous invoice recorded its students (invoices made by this billing engine).
-    const prev = one('SELECT * FROM terms WHERE school_id=? AND id<? ORDER BY id DESC LIMIT 1', s.id, term.id);
-    let carry = [];
-    if (prev) {
-      const prevInv = one('SELECT id FROM invoices WHERE school_id=? AND term_id=?', s.id, prev.id);
-      if (prevInv && one('SELECT 1 FROM invoice_items WHERE invoice_id=? LIMIT 1', prevInv.id)) {
-        carry = all(`SELECT st.id, st.name FROM students st WHERE st.school_id=? AND st.billing_term_id=? AND st.status<>'Draft'
-          AND NOT EXISTS (SELECT 1 FROM invoice_items ii JOIN invoices i ON i.id=ii.invoice_id WHERE i.school_id=? AND ii.term_id=? AND ii.student_id=st.id)
-          ORDER BY st.id`, s.id, prev.id, s.id, prev.id);
-      }
-    }
+    const carry = all(`SELECT st.id, st.name, st.billing_term_id FROM students st WHERE st.school_id=? AND st.status<>'Draft' AND st.billing_term_id IS NOT NULL AND st.billing_term_id<?
+        AND EXISTS (SELECT 1 FROM invoice_items ii JOIN invoices i ON i.id=ii.invoice_id WHERE i.school_id=st.school_id AND ii.term_id=st.billing_term_id AND ii.kind='term')
+        AND NOT EXISTS (SELECT 1 FROM invoice_items ii JOIN invoices i ON i.id=ii.invoice_id WHERE i.school_id=st.school_id AND ii.term_id=st.billing_term_id AND ii.student_id=st.id)
+        ORDER BY st.id`, s.id, term.id);
     if (!current.length && !carry.length) return { skip: 'No active students' };
-    const id = nextInvoiceId(), due = addDays(today(), dueDays), count = current.length + carry.length, amount = unit * count;
+
+    const count = new Set(current.map(x => x.id).concat(carry.map(x => x.id))).size;
+    const base = unit * current.length * covered.length, gross = base + unit * carry.length;
+    const discounts = [];
+    const vPct = volumePct(count, cfg);
+    if (vPct) discounts.push({ label: `Volume discount (${vPct}% for ${count.toLocaleString('en-NG')} students)`, pct: vPct, amount: Math.round(gross * vPct / 100) });
+    if (cycle === 'session' && covered.length > 1 && cfg.yearlyDiscount) discounts.push({ label: `Pay-per-session discount (${cfg.yearlyDiscount}%)`, pct: cfg.yearlyDiscount, amount: Math.round(base * cfg.yearlyDiscount / 100) });
+    const amount = gross - discounts.reduce((a, d) => a + d.amount, 0);
+
+    const id = nextInvoiceId(), due = addDays(today(), cfg.dueDays), label = coversLabel(covered);
     tx(() => {
-      run("INSERT INTO invoices(id,school_id,amount,due,status,term,term_id,created,students) VALUES(?,?,?,?,'Due',?,?,?,?)", id, s.id, amount, due, termLabel(term), term.id, nowIso(), count);
-      current.forEach(x => run("INSERT INTO invoice_items(invoice_id,term_id,student_id,student_name,kind,unit,amount) VALUES(?,?,?,?,'term',?,?)", id, term.id, x.id, x.name, unit, unit));
-      carry.forEach(x => run("INSERT INTO invoice_items(invoice_id,term_id,student_id,student_name,kind,unit,amount) VALUES(?,?,?,?,'carry',?,?)", id, prev.id, x.id, x.name, unit, unit));
+      run("INSERT INTO invoices(id,school_id,amount,due,status,term,term_id,created,students,cycle,gross,discounts,covers) VALUES(?,?,?,?,'Due',?,?,?,?,?,?,?,?)",
+        id, s.id, amount, due, label, term.id, nowIso(), count, cycle, gross, JSON.stringify(discounts), JSON.stringify(covered.map(termLabel)));
+      covered.forEach(t => current.forEach(x => run("INSERT INTO invoice_items(invoice_id,term_id,student_id,student_name,kind,unit,amount) VALUES(?,?,?,?,'term',?,?)", id, t.id, x.id, x.name, unit, unit)));
+      carry.forEach(x => run("INSERT INTO invoice_items(invoice_id,term_id,student_id,student_name,kind,unit,amount) VALUES(?,?,?,?,'carry',?,?)", id, x.billing_term_id, x.id, x.name, unit, unit));
     });
-    return { id, amount, students: current.length, carried: carry.length, due, term: termLabel(term) };
+    return { id, amount, gross, discounts, students: current.length, carried: carry.length, terms: covered.length, cycle, due, term: label };
   }
 
   function invoiceDetail(inv) {
     const items = all('SELECT student_id id, student_name name, kind, unit, amount, term_id FROM invoice_items WHERE invoice_id=? ORDER BY kind DESC, student_id', inv.id);
     const term = items.filter(i => i.kind === 'term'), carry = items.filter(i => i.kind === 'carry');
-    const prevTerm = carry.length ? one('SELECT * FROM terms WHERE id=?', carry[0].term_id) : null;
     const unit = items.length ? items[0].unit : null;
-    const lines = items.length ? [
-      term.length ? { label: `Active students, ${inv.term}`, qty: term.length, unit, amount: term.length * unit } : null,
-      carry.length ? { label: `Late additions from ${termLabel(prevTerm) || 'last term'}`, qty: carry.length, unit, amount: carry.length * unit } : null
-    ].filter(Boolean) : [{ label: `Active students, ${inv.term}`, qty: inv.students || null, unit: inv.students ? Math.round(inv.amount / inv.students) : null, amount: inv.amount }];
+    const termIds = [...new Set(term.map(i => i.term_id))];
+    const students = [...new Map(term.map(i => [i.id, { id: i.id, name: i.name }])).values()];
+    let lines;
+    if (!items.length) {
+      lines = [{ label: `Active students, ${inv.term}`, qty: inv.students || null, unit: inv.students ? Math.round(inv.amount / inv.students) : null, amount: inv.amount }];
+    } else {
+      lines = [];
+      if (students.length) lines.push(termIds.length > 1
+        ? { label: `Active students × ${termIds.length} terms (${inv.term})`, qty: students.length, unit: unit * termIds.length, amount: students.length * unit * termIds.length }
+        : { label: `Active students, ${inv.term}`, qty: students.length, unit, amount: students.length * unit });
+      [...new Set(carry.map(i => i.term_id))].forEach(tid => {
+        const n = carry.filter(i => i.term_id === tid).length, t = one('SELECT * FROM terms WHERE id=?', tid);
+        lines.push({ label: `Late additions from ${t ? termLabel(t) : 'an earlier term'}`, qty: n, unit, amount: n * unit });
+      });
+      JSON.parse(inv.discounts || '[]').forEach(d => lines.push({ label: d.label, qty: null, unit: null, amount: -d.amount }));
+    }
     return {
-      invoice: inv, lines, students: term.map(i => ({ id: i.id, name: i.name })), carried: carry.map(i => ({ id: i.id, name: i.name })),
+      invoice: inv, lines, students, carried: carry.map(i => ({ id: i.id, name: i.name })),
       payments: all('SELECT reference, amount, provider, status, created, paid_at, channel FROM payments WHERE invoice_id=? ORDER BY created DESC', inv.id)
     };
   }
 
   const listRows = rows => rows.map(i => Object.assign(i, { carried: one("SELECT COUNT(*) n FROM invoice_items WHERE invoice_id=? AND kind='carry'", i.id).n }));
+
+  // What a school would pay now, per term and per session (shown on the school's Billing page)
+  function pricing(sid) {
+    const s = school(sid), cfg = getSettings(), unit = priceOf(s), n = one("SELECT COUNT(*) n FROM students WHERE school_id=? AND status='Active'", sid).n;
+    const t = activeTerm(sid), terms = t ? sessionTermsFrom(t).length : 3, v = volumePct(n, cfg);
+    const perTerm = Math.round(unit * n * (1 - v / 100));
+    const sessionGross = unit * n * terms;
+    const perSession = sessionGross - Math.round(sessionGross * v / 100) - (terms > 1 ? Math.round(sessionGross * cfg.yearlyDiscount / 100) : 0);
+    const next = cfg.volumeTiers.find(([min]) => min > n);
+    return {
+      cycle: s.billing_cycle === 'session' ? 'session' : 'term', plan: s.plan, unit, students: n, volumePct: v, yearlyDiscount: cfg.yearlyDiscount,
+      terms, perTerm, perSession, saving: perTerm * terms - perSession, volumeTiers: cfg.volumeTiers, nextTier: next ? { students: next[0], pct: next[1] } : null
+    };
+  }
 
   function ownInvoice(user, id) {
     const inv = one('SELECT * FROM invoices WHERE id=?', decodeURIComponent(String(id)));
@@ -259,7 +311,8 @@ module.exports = function createBilling(ctx) {
     billingAlert: schoolAlert(sid),
     billingSettings: (({ graceDays, graceAction }) => ({ graceDays, graceAction }))(getSettings()),
     paystackEnabled: !!paystackKey(),
-    devPayments: DEV_MODE && !paystackKey()
+    devPayments: DEV_MODE && !paystackKey(),
+    pricing: pricing(sid)
   });
 
   /* ---------- routes ---------- */
@@ -267,7 +320,7 @@ module.exports = function createBilling(ctx) {
   route('POST', '/api/invoices/generate', SUPER, ({ user }) => {
     const cfg = getSettings(), made = [], skipped = [];
     all("SELECT * FROM schools WHERE status NOT IN ('Suspended','Trial') ORDER BY id").forEach(s => {
-      const r = buildInvoice(s, cfg.dueDays);
+      const r = buildInvoice(s, cfg);
       if (r.skip) skipped.push({ school: s.name, reason: r.skip }); else made.push(Object.assign({ school: s.name }, r));
     });
     if (made.length) audit(user, `Generated ${made.length} invoice${made.length > 1 ? 's' : ''} (${naira(made.reduce((a, r) => a + r.amount, 0))}, ${made.reduce((a, r) => a + r.carried, 0)} late addition(s) carried forward)`, null);
@@ -290,8 +343,17 @@ module.exports = function createBilling(ctx) {
   route('PUT', '/api/billing/settings', SUPER, ({ user, body }) => {
     const v = cleanSettings(body);
     run("INSERT INTO platform_settings(key,value) VALUES('billing',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value", JSON.stringify(v));
-    audit(user, `Updated billing settings: due in ${v.dueDays} days, grace ${v.graceDays} days, reminders at ${v.reminders.join(', ') || 'none'}, after grace: ${v.graceAction}`, null);
+    audit(user, `Updated billing settings: due in ${v.dueDays} days, grace ${v.graceDays} days, reminders at ${v.reminders.join(', ') || 'none'}, after grace: ${v.graceAction}, volume tiers ${v.volumeTiers.map(t => `${t[0]}+: ${t[1]}%`).join(', ') || 'none'}, yearly discount ${v.yearlyDiscount}%`, null);
     return { ok: true, settings: v };
+  });
+  // A school chooses to be billed per term or per session (applies from its next invoice)
+  route('PUT', '/api/billing/cycle', ['admin', 'super'], ({ user, body }) => {
+    const cycle = body.cycle === 'session' ? 'session' : body.cycle === 'term' ? 'term' : fail(400, 'Choose term or session.');
+    const sid = user.role === 'super' ? Number(body.schoolId) : user.school_id;
+    if (!school(sid)) fail(404, 'School not found.');
+    run('UPDATE schools SET billing_cycle=? WHERE id=?', cycle, sid);
+    audit(user, `Billing changed to ${cycle === 'session' ? 'once per session' : 'once per term'} for ${school(sid).name}`, sid);
+    return { ok: true, cycle, pricing: pricing(sid) };
   });
   route('POST', '/api/billing/run', SUPER, async () => ({ ok: true, summary: await runDaily({ force: true }) }));
 
@@ -340,5 +402,5 @@ module.exports = function createBilling(ctx) {
     return { ok: true, paid: true, invoiceId: inv.id };
   });
 
-  return { runDaily, handleWebhook, superBundle, adminBundle, schoolAlert, getSettings, buildInvoice, markPaid, addDays, DEFAULT_SETTINGS };
+  return { runDaily, handleWebhook, superBundle, adminBundle, schoolAlert, getSettings, buildInvoice, markPaid, addDays, pricing, volumePct, DEFAULT_SETTINGS };
 };

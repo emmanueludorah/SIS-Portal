@@ -20,3 +20,6 @@ Thumbs.db
 *.log
 .vscode/
 .idea/
+
+# Uploaded photos and logos (back these up together with the database)
+data/uploads/

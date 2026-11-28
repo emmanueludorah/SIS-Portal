@@ -181,6 +181,9 @@ ensureCols('invoices', [
 ensureCols('students', [['billing_term_id', 'INTEGER']]);
 // why a school is suspended: 'billing' (automatic, unpaid invoice) or 'manual' (Super Admin)
 ensureCols('schools', [['suspended_reason', 'TEXT']]);
+// pricing: 'term' = one invoice per term, 'session' = one invoice for the rest of the session (discounted)
+ensureCols('schools', [['billing_cycle', "TEXT NOT NULL DEFAULT 'term'"]]);
+ensureCols('invoices', [['cycle', 'TEXT'], ['gross', 'INTEGER'], ['discounts', 'TEXT'], ['covers', 'TEXT']]);
 // link older invoices to their term so a term is never billed twice
 run(`UPDATE invoices SET term_id=(SELECT t.id FROM terms t WHERE t.school_id=invoices.school_id AND t.name || ', ' || t.session = invoices.term)
   WHERE term_id IS NULL AND term IS NOT NULL`);
@@ -410,4 +413,4 @@ function seed() {
   return true;
 }
 
-module.exports = { db, one, all, run, tx, hashPw, checkPw, seed, ymd, hhmm, pad, EARLY_CHILDHOOD, PRIMARY, JUNIOR, SENIOR, SS_COMMON, SS_SCIENCE, SS_ARTS, SS_COMMERCIAL, DEPARTMENTS, subjectsOf, PLANS, DEFAULT_SETTINGS };
+module.exports = { DB_FILE, db, one, all, run, tx, hashPw, checkPw, seed, ymd, hhmm, pad, EARLY_CHILDHOOD, PRIMARY, JUNIOR, SENIOR, SS_COMMON, SS_SCIENCE, SS_ARTS, SS_COMMERCIAL, DEPARTMENTS, subjectsOf, PLANS, DEFAULT_SETTINGS };

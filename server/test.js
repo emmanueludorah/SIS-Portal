@@ -433,7 +433,15 @@ describe('SIS full-stack integration', () => {
     const logoData = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
     const saveLogo = await req('PUT', '/api/settings/logo', { logo: logoData }, adminCookie);
     assert.equal(saveLogo.status, 200);
-    assert.equal(saveLogo.json.logo, logoData);
+    // the logo is stored as a file, not inside the database
+    assert.match(saveLogo.json.logo, /^\/uploads\/logos\/[a-f0-9]{64}\.png$/);
+    const logoUrl = saveLogo.json.logo;
+    const img = await fetch(baseUrl + logoUrl);
+    assert.equal(img.status, 200);
+    assert.equal(img.headers.get('content-type'), 'image/png');
+    assert.deepEqual(Buffer.from(await img.arrayBuffer()), Buffer.from(logoData.split(',')[1], 'base64'));
+    assert.equal((await fetch(baseUrl + '/uploads/logos/../../server/db.js')).status, 404);
+    assert.equal((await req('PUT', '/api/settings/logo', { logo: 'data:image/png;base64,bm90IGFuIGltYWdl' }, adminCookie)).status, 400); // not really a PNG
 
     const saveSch = await req('PUT', '/api/settings/school', {
       name: 'Greenfield Secondary School',
@@ -441,9 +449,10 @@ describe('SIS full-stack integration', () => {
       email: 'info@greenfield.sch',
       phone: '',
       address: '12 School Road, Ikeja, Lagos',
-      logo: logoData
+      logo: logoUrl // sending back the stored URL keeps the logo
     }, adminCookie);
     assert.equal(saveSch.status, 200);
+    assert.equal(dbm.one('SELECT logo FROM schools WHERE id=1').logo, logoUrl);
 
     const postEv = await req('POST', '/api/events', {
       title: 'Inter-House Sports Day',
@@ -469,7 +478,15 @@ describe('SIS full-stack integration', () => {
 
     // Student sees only public/student event + unread badge = 1
     const sData1 = await req('GET', '/api/data', undefined, studentCookie);
-    assert.equal(sData1.json.school.logo, logoData);
+    assert.equal(sData1.json.school.logo, logoUrl);
+
+    // older databases: images stored inline are moved into files on startup
+    const inline = 'data:image/jpeg;base64,/9j/4AAQSkZJRgABAQEAYABgAAD/';
+    dbm.run("UPDATE students SET photo=? WHERE id='SIS/24/003'", inline);
+    assert.ok(server.storage.migrate({ all: dbm.all, run: dbm.run, db: dbm.db }) >= 1);
+    const moved = dbm.one("SELECT photo FROM students WHERE id='SIS/24/003'").photo;
+    assert.match(moved, /^\/uploads\/students\//);
+    assert.equal((await fetch(baseUrl + moved)).status, 200);
     assert.equal(sData1.json.eventsUnread, 1);
     assert.equal(sData1.json.events.length, 1);
     assert.equal(sData1.json.events[0].title, 'Inter-House Sports Day');
@@ -774,6 +791,7 @@ describe('SIS full-stack integration', () => {
     assert.equal(ok.status, 200);
     const st = dbm.one('SELECT * FROM students WHERE id=?', ife.id);
     assert.deepEqual([st.dob, st.state_origin, !!st.photo, !!st.profile_completed], ['2013-02-14', 'Enugu', true, true]);
+    assert.match(st.photo, /^\/uploads\/students\/[a-f0-9]{64}\.jpg$/); // saved as a file
     const g = dbm.one('SELECT * FROM guardians WHERE student_id=?', ife.id);
     assert.deepEqual([g.rel, g.phone, g.emerg_phone, g.address], ['Mother', '08031112222', '08051239999', '4 Unity Close, Ikeja']);
 
@@ -795,5 +813,51 @@ describe('SIS full-stack integration', () => {
     assert.ok(!bulk.json.links.some(l => l.id === ife.id));
     // other roles cannot send links
     assert.equal((await req('POST', '/api/profile-links/send', { channel: 'none' }, await loginAs('teacher@greenfield.sch'))).status, 403);
+  });
+  it('prices large schools with volume discounts and per-session billing', async () => {
+    const sup = await loginAs('super@sis.app');
+    const admin = (await req('POST', '/api/auth/login', { email: 'admin@billingtest.sch', password: 'Billing123' })).cookie.split(';')[0];
+    const settings = { dueDays: 14, graceDays: 7, reminders: [-3, 0, 3], graceAction: 'banner', volumeTiers: [[3, 10], [1000, 20]], yearlyDiscount: 15 };
+    assert.equal((await req('PUT', '/api/billing/settings', settings, sup)).status, 200);
+    assert.equal((await req('PUT', '/api/billing/settings', { ...settings, volumeTiers: [[10, 80]] }, sup)).status, 400);
+
+    // the school switches to paying once per session and sees its price (Term 2 is active: 2 terms left)
+    const cyc = await req('PUT', '/api/billing/cycle', { cycle: 'session' }, admin);
+    assert.equal(cyc.status, 200);
+    const p = cyc.json.pricing;
+    assert.deepEqual([p.students, p.volumePct, p.terms, p.perTerm], [3, 10, 2, 2430]); // 3 x N900 - 10%
+    assert.equal(p.perSession, 5400 - 540 - 810); // 2 terms, minus volume 10%, minus yearly 15%
+    assert.equal(p.saving, 2430 * 2 - p.perSession);
+
+    // new session: one invoice covers all three terms
+    assert.equal((await req('POST', '/api/promotion', { classTargets: { 'JSS 1A': 'JSS 2A' }, decisions: {} }, admin)).status, 200);
+    let gen = await req('POST', '/api/invoices/generate', {}, sup);
+    const inv = gen.json.made.find(m => m.school === 'Billing Test College');
+    assert.deepEqual([inv.cycle, inv.terms, inv.gross, inv.amount], ['session', 3, 8100, 8100 - 810 - 1215]);
+    assert.equal(inv.term, 'Term 1–3, 2027/2028');
+    const det = await req('GET', `/api/invoices/${inv.id}`, undefined, admin);
+    assert.ok(det.json.lines.some(l => l.label.startsWith('Active students × 3 terms') && l.amount === 8100));
+    assert.ok(det.json.lines.some(l => l.label.startsWith('Volume discount') && l.amount === -810));
+    assert.ok(det.json.lines.some(l => l.label.startsWith('Pay-per-session discount') && l.amount === -1215));
+    assert.equal(det.json.students.length, 3);
+
+    // Term 2 is already covered by the session invoice
+    assert.equal((await req('POST', '/api/terms/close', {}, admin)).status, 200);
+    gen = await req('POST', '/api/invoices/generate', {}, sup);
+    assert.ok(!gen.json.made.some(m => m.school === 'Billing Test College'));
+    assert.ok(gen.json.skipped.some(x => x.school === 'Billing Test College' && x.reason.startsWith('Already invoiced')));
+
+    // a student who joins in Term 2 is billed one term as a late addition on the next invoice
+    const imp = await req('POST', '/api/students/import', { rows: [{ firstName: 'Dayo', surname: 'Late', gender: 'M', cls: 'JSS 2A', guardianName: 'Mr. Late', guardianPhone: '08031110009' }] }, admin);
+    assert.equal(imp.json.created, 1);
+    assert.equal((await req('POST', '/api/promotion', { classTargets: { 'JSS 2A': 'JSS 3A' }, decisions: {} }, admin)).status, 200);
+    gen = await req('POST', '/api/invoices/generate', {}, sup);
+    const inv3 = gen.json.made.find(m => m.school === 'Billing Test College');
+    assert.deepEqual([inv3.students, inv3.carried, inv3.gross], [4, 1, 4 * 900 * 3 + 900]);
+    assert.equal(inv3.amount, 11700 - 1170 - 1620);
+
+    // back to defaults
+    await req('PUT', '/api/billing/cycle', { cycle: 'term' }, admin);
+    await req('PUT', '/api/billing/settings', { ...settings, volumeTiers: [[500, 5], [1000, 10], [2000, 15]], yearlyDiscount: 10 }, sup);
   });
 });
