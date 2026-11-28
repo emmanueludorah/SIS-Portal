@@ -3,7 +3,7 @@ import {
   Activity, Award, BarChart3, Bell, BookOpen, Building2, CalendarDays,
   CheckCircle2, ClipboardCheck, CreditCard, GraduationCap, IdCard,
   LayoutDashboard, LogOut, Menu, Monitor, PenLine, QrCode, ScrollText,
-  Settings, UserCircle, Users, X
+  Settings, UserCircle, Users, X, ArrowUpCircle, MessageSquareText
 } from 'lucide-react';
 import { ROLE_LABEL, fmtDay } from '../lib/format';
 
@@ -29,7 +29,9 @@ const NAV_ICONS = {
   settings: Settings,
   scores: PenLine,
   approvals: CheckCircle2,
-  profile: UserCircle
+  profile: UserCircle,
+  promotion: ArrowUpCircle,
+  comments: MessageSquareText
 };
 
 export function Shell({ role, user, schoolLogo, navItems, screen, events = [], eventsUnread = 0, onMarkEventsSeen, onNav, onSignOut, children }) {

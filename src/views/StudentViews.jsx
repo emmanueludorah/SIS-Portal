@@ -511,7 +511,7 @@ export function StudentViews({ screen, data, onNav, onReload, onStartExam, examD
             <div className="flex gap-2 flex-wrap no-print">
               <Button
                 variant="secondary"
-                onClick={() => downloadReportCardHtml({ school: data.school, student: s, cls: s.cls, term: r.term, report: r })}
+                onClick={() => downloadReportCardHtml({ school: data.school, student: s, cls: r.cls || s.cls, term: r.term, report: r })}
               >
                 Download result
               </Button>
@@ -520,7 +520,7 @@ export function StudentViews({ screen, data, onNav, onReload, onStartExam, examD
           }
         />
 
-        <ReportCardSheet school={data.school} student={s} cls={s.cls} term={r.term} report={r} />
+        <ReportCardSheet school={data.school} student={s} cls={r.cls || s.cls} term={r.term} report={r} />
 
         {list.length > 1 ? (
           <Card title="Result history" className="no-print">

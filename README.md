@@ -54,6 +54,32 @@ On first run, `data/sis.db` is created and seeded with sample data automatically
 - `NODE_ENV` — Set to `production` on live servers. This also forces dev mode off.
 - `PAYSTACK_SECRET_KEY` — Your Paystack secret key (`sk_live_...` or `sk_test_...`). Turns on online invoice payments for schools.
 
+## Report cards
+
+Admin → **Results → Report cards** (and **Report comments** for form teachers):
+
+- Position in class (ties share a position), total, average and overall grade.
+- Per subject: grade, class average, highest and lowest score, and position in the subject.
+- **Cumulative result** from Term 2 onwards: each subject's score for every term of the session, cumulative average and cumulative position.
+- Attendance (days present out of days the school opened), next term start date and, after promotion, the promotion status.
+- **Comments:** the form teacher writes the teacher's comment; the School Admin writes the principal's comment. *Suggest comments* fills empty boxes from each student's average, ready to edit.
+- Preview, download (a standalone HTML file), or **Print all report cards** for a class, one per page (use “Save as PDF” in the print dialog).
+- Past results always use the class the student was in at the time, so they still show correctly after promotion.
+
+## End-of-session promotion
+
+Admin → **Promotion**:
+
+1. SIS suggests where each class goes (JSS 1A → JSS 2A, JSS 3 → SS 1, Primary 6 → JSS 1, SS 3 → graduate). Change any of them; missing classes are created.
+2. Students whose session average is below the pass mark are flagged. Mark them to **repeat**, or set individual students to **graduate** or **withdraw**.
+3. Optionally set the new session's start date, then **Promote students**. The session is closed and the next session's Term 1 becomes active.
+
+Graduated and withdrawn students keep their records but their ID cards are deactivated and they are not billed. A promotion can be **undone** until the new session has published results or invoices.
+
+## Import students from Excel
+
+Admin → **Students → Import from Excel**: download the template (`public/student-import-template.xlsx`, or CSV), fill one student per row and upload it. Every row is checked first (missing names, invalid phone numbers, unknown classes, duplicates, used admission numbers) and you import only the rows that are ready. Phone numbers that lost their leading 0 in Excel and DD/MM/YYYY dates are handled automatically. Re-uploading the same file does not create duplicates.
+
 ## Billing (SaaS)
 
 Schools are billed **once per term**: plan price × active students.
