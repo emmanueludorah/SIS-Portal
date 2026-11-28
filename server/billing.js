@@ -17,7 +17,8 @@ const DEFAULT_SETTINGS = {
   reminders: [-3, 0, 3],    // reminder emails, in days relative to the due date (negative = before)
   graceAction: 'banner',    // 'banner' = keep warning the school, 'suspend' = suspend access until paid
   volumeTiers: [[500, 5], [1000, 10], [2000, 15]], // [students on the invoice, % off]
-  yearlyDiscount: 10        // % off for schools that pay for the whole session at once
+  yearlyDiscount: 10,       // % off for schools that pay for the whole session at once
+  trialDays: 30             // free trial length for new schools
 };
 
 module.exports = function createBilling(ctx) {
@@ -55,8 +56,10 @@ module.exports = function createBilling(ctx) {
       e.volumeTiers = 'Use up to 6 tiers with different student numbers and discounts from 0% to 50%.';
     const yearlyDiscount = body.yearlyDiscount === undefined ? cur.yearlyDiscount : Math.round(+body.yearlyDiscount * 10) / 10;
     if (!(yearlyDiscount >= 0 && yearlyDiscount <= 50)) e.yearlyDiscount = 'Choose between 0% and 50%.';
+    const trialDays = body.trialDays === undefined ? cur.trialDays : Math.round(+body.trialDays);
+    if (!(trialDays >= 1 && trialDays <= 90)) e.trialDays = 'Choose between 1 and 90 days.';
     if (Object.keys(e).length) fail(400, 'Please fix the highlighted fields.', { fields: e });
-    return { dueDays, graceDays, reminders, graceAction, volumeTiers, yearlyDiscount };
+    return { dueDays, graceDays, reminders, graceAction, volumeTiers, yearlyDiscount, trialDays };
   }
 
   /* ---------- invoices ---------- */
@@ -74,7 +77,7 @@ module.exports = function createBilling(ctx) {
    *   + late additions: students who became active in an earlier, already-billed term after its invoice (1 term each)
    *   - volume discount by the number of students on the invoice
    */
-  function buildInvoice(s, cfg) {
+  function buildInvoice(s, cfg, { date = today(), source = null } = {}) {
     const term = activeTerm(s.id);
     if (!term) return { skip: 'No active term' };
     if (termIsBilled(s.id, term.id)) return { skip: 'Already invoiced for ' + termLabel(term) };
@@ -96,10 +99,10 @@ module.exports = function createBilling(ctx) {
     if (cycle === 'session' && covered.length > 1 && cfg.yearlyDiscount) discounts.push({ label: `Pay-per-session discount (${cfg.yearlyDiscount}%)`, pct: cfg.yearlyDiscount, amount: Math.round(base * cfg.yearlyDiscount / 100) });
     const amount = gross - discounts.reduce((a, d) => a + d.amount, 0);
 
-    const id = nextInvoiceId(), due = addDays(today(), cfg.dueDays), label = coversLabel(covered);
+    const id = nextInvoiceId(), due = addDays(date, cfg.dueDays), label = coversLabel(covered);
     tx(() => {
-      run("INSERT INTO invoices(id,school_id,amount,due,status,term,term_id,created,students,cycle,gross,discounts,covers) VALUES(?,?,?,?,'Due',?,?,?,?,?,?,?,?)",
-        id, s.id, amount, due, label, term.id, nowIso(), count, cycle, gross, JSON.stringify(discounts), JSON.stringify(covered.map(termLabel)));
+      run("INSERT INTO invoices(id,school_id,amount,due,status,term,term_id,created,students,cycle,gross,discounts,covers,source) VALUES(?,?,?,?,'Due',?,?,?,?,?,?,?,?,?)",
+        id, s.id, amount, due, label, term.id, nowIso(), count, cycle, gross, JSON.stringify(discounts), JSON.stringify(covered.map(termLabel)), source);
       covered.forEach(t => current.forEach(x => run("INSERT INTO invoice_items(invoice_id,term_id,student_id,student_name,kind,unit,amount) VALUES(?,?,?,?,'term',?,?)", id, t.id, x.id, x.name, unit, unit)));
       carry.forEach(x => run("INSERT INTO invoice_items(invoice_id,term_id,student_id,student_name,kind,unit,amount) VALUES(?,?,?,?,'carry',?,?)", id, x.billing_term_id, x.id, x.name, unit, unit));
     });
@@ -159,7 +162,56 @@ module.exports = function createBilling(ctx) {
     return unpaidOf(sid).some(i => date > addDays(i.due, cfg.graceDays));
   }
 
+  /* ---------- free trial ---------- */
+  const trialEndFor = (date = today()) => addDays(date, getSettings().trialDays);
+  const niceDate = d => new Date(`${d}T12:00:00`).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
+  function trialInfo(s, date = today()) {
+    if (!s || s.status !== 'Trial' || !s.trial_ends) return null;
+    return { endsOn: s.trial_ends, daysLeft: Math.max(0, daysFromTo(date, s.trial_ends)), days: getSettings().trialDays };
+  }
+  const trialNoticeSent = (sid, kind) => !!one('SELECT 1 FROM trial_notices WHERE school_id=? AND kind=?', sid, kind);
+  const markTrialNotice = (sid, kind) => run('INSERT OR IGNORE INTO trial_notices(school_id,kind,sent) VALUES(?,?,?)', sid, kind, nowIso());
+  function trialEmail(s, kind, left, inv) {
+    const link = `${PUBLIC_URL}/#billing`, p = pricing(s.id);
+    const price = p.students ? `\n\nYour price: ${naira(p.perTerm)} per term for ${p.students} student${p.students === 1 ? '' : 's'} (${s.plan} plan), or ${naira(p.perSession)} per session.` : '';
+    if (kind === 'end') return [`Your SIS free trial has ended`, `Hello,\n\nThe free trial for ${s.name} has ended, so access for teachers and students is paused.${inv ? `\n\nYour first invoice is ${inv.id} for ${naira(inv.amount)}.` : ''}\n\nSchool Admins can still sign in and pay on the Billing page. Your school becomes active again as soon as the payment is confirmed:\n${link}\n\nAll your data is safe.`];
+    return [`Your SIS free trial ends in ${left} day${left === 1 ? '' : 's'}`, `Hello,\n\nThe free trial for ${s.name} ends on ${niceDate(s.trial_ends)}. After that, access pauses until the first payment is made.${price}\n\nYou can activate now on the Billing page so nothing is interrupted:\n${link}`];
+  }
+  // Called daily: reminders 7 days and 1 day before the end; on the last day, make the first invoice and pause access
+  function runTrials(date, cfg, sends, summary) {
+    run("UPDATE schools SET trial_ends=? WHERE status='Trial' AND (trial_ends IS NULL OR trial_ends='')", addDays(date, cfg.trialDays)); // older schools
+    all("SELECT * FROM schools WHERE status='Trial' AND trial_ends IS NOT NULL").forEach(s => {
+      const left = daysFromTo(date, s.trial_ends), to = adminEmails(s.id);
+      if (left <= 0) {
+        let inv = unpaidOf(s.id)[0] || null;
+        if (!inv) { const r = buildInvoice(s, Object.assign({}, cfg, { dueDays: 0 }), { date, source: 'trial' }); if (!r.skip) inv = one('SELECT * FROM invoices WHERE id=?', r.id); }
+        run("UPDATE schools SET status='Suspended', suspended_reason='trial' WHERE id=?", s.id);
+        run('DELETE FROM sessions WHERE user_id IN (SELECT id FROM users WHERE school_id=?)', s.id);
+        audit(null, `Free trial ended for ${s.name}: access paused${inv ? ` until invoice ${inv.id} (${naira(inv.amount)}) is paid` : ' (no students yet, so no invoice was made)'}`, null);
+        const [subject, body] = trialEmail(s, 'end', 0, inv);
+        to.forEach(a => sends.push(sendMessage('email', a, subject, body)));
+        markTrialNotice(s.id, 'end');
+        summary.trialsEnded++;
+      } else {
+        const kind = left === 1 ? '1' : left <= 7 && left > 1 ? '7' : null;
+        if (kind && !trialNoticeSent(s.id, kind)) {
+          const [subject, body] = trialEmail(s, kind, left);
+          to.forEach(a => sends.push(sendMessage('email', a, subject, body)));
+          markTrialNotice(s.id, kind);
+          summary.trialReminders++;
+        }
+      }
+    });
+  }
+
   function schoolAlert(sid, date = today()) {
+    const sc = school(sid), tr = trialInfo(sc, date);
+    if (tr) {
+      const left = tr.daysLeft;
+      return { level: left <= 7 ? 'warn' : 'info', trial: true, action: 'Activate now', amount: null,
+        title: left === 0 ? 'Your free trial ends today' : `Free trial: ${left} day${left === 1 ? '' : 's'} left`,
+        message: `Your free trial ends on ${niceDate(tr.endsOn)}. After that, access pauses until your first payment. Activate now to avoid any interruption.` };
+    }
     const cfg = getSettings(), inv = unpaidOf(sid)[0];
     if (!inv) return null;
     const amt = naira(inv.amount), graceEnd = addDays(inv.due, cfg.graceDays), base = { invoiceId: inv.id, amount: inv.amount, due: inv.due };
@@ -189,6 +241,12 @@ module.exports = function createBilling(ctx) {
 
   function restoreIfSettled(sid, user) {
     const s = school(sid);
+    // a trial school (still on trial, or paused because the trial ended) becomes Active once it has paid
+    if (s && (s.status === 'Trial' || (s.status === 'Suspended' && s.suspended_reason === 'trial')) && !unpaidOf(sid).length) {
+      run("UPDATE schools SET status='Active', suspended_reason=NULL WHERE id=?", sid);
+      audit(user || null, `${s.name} is now Active after paying${s.status === 'Trial' ? ' during its free trial' : ' (free trial had ended)'}`, null);
+      return true;
+    }
     if (s && s.status === 'Suspended' && s.suspended_reason === 'billing' && !pastGrace(sid)) {
       run("UPDATE schools SET status='Active', suspended_reason=NULL WHERE id=?", sid);
       audit(user || null, `Restored access for ${s.name} after payment`, null);
@@ -232,7 +290,10 @@ module.exports = function createBilling(ctx) {
       if (one("SELECT 1 FROM daily_jobs WHERE school_id=0 AND date=? AND job='billing'", date)) return null;
       run("INSERT INTO daily_jobs(school_id,date,job) VALUES(0,?,'billing')", date);
     }
-    const cfg = getSettings(), sends = [], summary = { date, overdue: 0, reminders: 0, suspended: 0 };
+    const cfg = getSettings(), sends = [], summary = { date, overdue: 0, reminders: 0, suspended: 0, trialReminders: 0, trialsEnded: 0 };
+
+    // 0. Free trials: reminders, and pause access on the last day (first invoice is created so they can pay)
+    runTrials(date, cfg, sends, summary);
 
     // 1. Automatic "Overdue" the day after the due date
     summary.overdue = Number(run("UPDATE invoices SET status='Overdue' WHERE status='Due' AND due<?", date).changes);
@@ -258,8 +319,8 @@ module.exports = function createBilling(ctx) {
       });
     }
     await Promise.all(sends);
-    if (summary.overdue || summary.reminders || summary.suspended) {
-      audit(null, `Billing check ${date}: ${summary.overdue} marked overdue, ${summary.reminders} reminder(s) sent, ${summary.suspended} school(s) suspended`, null);
+    if (summary.overdue || summary.reminders || summary.suspended || summary.trialsEnded) {
+      audit(null, `Billing check ${date}: ${summary.overdue} marked overdue, ${summary.reminders} reminder(s) sent, ${summary.suspended} school(s) suspended, ${summary.trialsEnded} trial(s) ended`, null);
     }
     return summary;
   }
@@ -312,7 +373,9 @@ module.exports = function createBilling(ctx) {
     billingSettings: (({ graceDays, graceAction }) => ({ graceDays, graceAction }))(getSettings()),
     paystackEnabled: !!paystackKey(),
     devPayments: DEV_MODE && !paystackKey(),
-    pricing: pricing(sid)
+    pricing: pricing(sid),
+    trial: trialInfo(school(sid)),
+    lockReason: school(sid).status === 'Suspended' ? school(sid).suspended_reason : null
   });
 
   /* ---------- routes ---------- */
@@ -354,6 +417,32 @@ module.exports = function createBilling(ctx) {
     run('UPDATE schools SET billing_cycle=? WHERE id=?', cycle, sid);
     audit(user, `Billing changed to ${cycle === 'session' ? 'once per session' : 'once per term'} for ${school(sid).name}`, sid);
     return { ok: true, cycle, pricing: pricing(sid) };
+  });
+  // Trial school pays before the trial ends: make its first invoice now
+  route('POST', '/api/billing/activate', ['admin'], ({ user }) => {
+    const s = school(user.school_id);
+    if (s.status !== 'Trial' && !(s.status === 'Suspended' && s.suspended_reason === 'trial')) fail(400, 'Your school is already active.');
+    const open = unpaidOf(s.id)[0];
+    if (open) return { ok: true, invoiceId: open.id, amount: open.amount };
+    const r = buildInvoice(s, getSettings(), { source: 'trial' });
+    if (r.skip) fail(400, r.skip === 'No active students' ? 'Add or import your students first. Your price is based on the number of active students.' : r.skip + '.');
+    audit(user, `Started activation during free trial: invoice ${r.id} (${naira(r.amount)})`);
+    return { ok: true, invoiceId: r.id, amount: r.amount };
+  });
+  // Super Admin: give a school more trial days (also reopens a school paused because its trial ended)
+  route('POST', '/api/schools/:id/trial', SUPER, ({ user, params, body }) => {
+    const s = school(+params.id) || fail(404, 'School not found.');
+    const days = Math.round(+body.days);
+    if (!(days >= 1 && days <= 90)) fail(400, 'Choose between 1 and 90 days.');
+    if (!(s.status === 'Trial' || (s.status === 'Suspended' && s.suspended_reason === 'trial'))) fail(400, 'Only schools on a free trial can get more trial days.');
+    const from = s.trial_ends && s.trial_ends > today() ? s.trial_ends : today(), ends = addDays(from, days);
+    tx(() => {
+      run("UPDATE schools SET status='Trial', suspended_reason=NULL, trial_ends=? WHERE id=?", ends, s.id);
+      run("DELETE FROM invoices WHERE school_id=? AND source='trial' AND status<>'Paid'", s.id); // the trial-end invoice is no longer due
+      run("DELETE FROM trial_notices WHERE school_id=?", s.id);
+    });
+    audit(user, `Extended free trial for ${s.name} by ${days} days (now ends ${ends})`, null);
+    return { ok: true, trialEnds: ends };
   });
   route('POST', '/api/billing/run', SUPER, async () => ({ ok: true, summary: await runDaily({ force: true }) }));
 
@@ -402,5 +491,5 @@ module.exports = function createBilling(ctx) {
     return { ok: true, paid: true, invoiceId: inv.id };
   });
 
-  return { runDaily, handleWebhook, superBundle, adminBundle, schoolAlert, getSettings, buildInvoice, markPaid, addDays, pricing, volumePct, DEFAULT_SETTINGS };
+  return { runDaily, handleWebhook, superBundle, adminBundle, schoolAlert, getSettings, buildInvoice, markPaid, addDays, pricing, volumePct, trialEndFor, DEFAULT_SETTINGS };
 };

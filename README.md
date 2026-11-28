@@ -98,6 +98,14 @@ So big schools never type student profiles by hand:
 
 Links last 30 days and can be reopened to correct mistakes. Sending a new link to a student cancels the old one.
 
+## Free trial
+
+- Every new school (self sign-up or onboarded by the Super Admin) gets a **30-day free trial**. The length is set in **Super Admin → Billing → Billing automation**.
+- School Admins see a countdown banner and a **Free trial** card on the Billing page with **Activate now** (creates the first invoice so they can pay early and become Active straight away).
+- Reminder emails go out **7 days** and **1 day** before the end.
+- **On the last day** the first invoice is created automatically and the school is **suspended**: teachers and students can't sign in; School Admins can still sign in to the Billing page to pay. **As soon as the payment is confirmed the school becomes Active.**
+- The Super Admin can **Extend trial** (+14 days) from the Schools list, even after it has ended; this restores access and cancels the unpaid trial invoice.
+
 ## Billing (SaaS)
 
 Schools pay their plan price for each active student, **once per term** or **once per session** (their choice).

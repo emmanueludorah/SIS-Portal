@@ -184,6 +184,10 @@ ensureCols('schools', [['suspended_reason', 'TEXT']]);
 // pricing: 'term' = one invoice per term, 'session' = one invoice for the rest of the session (discounted)
 ensureCols('schools', [['billing_cycle', "TEXT NOT NULL DEFAULT 'term'"]]);
 ensureCols('invoices', [['cycle', 'TEXT'], ['gross', 'INTEGER'], ['discounts', 'TEXT'], ['covers', 'TEXT']]);
+// free trial: last day of the trial (YYYY-MM-DD); invoices.source='trial' marks the first invoice made when a trial ends
+ensureCols('schools', [['trial_ends', 'TEXT']]);
+ensureCols('invoices', [['source', 'TEXT']]);
+db.exec('CREATE TABLE IF NOT EXISTS trial_notices(school_id INTEGER NOT NULL, kind TEXT NOT NULL, sent TEXT NOT NULL, PRIMARY KEY(school_id, kind))');
 // link older invoices to their term so a term is never billed twice
 run(`UPDATE invoices SET term_id=(SELECT t.id FROM terms t WHERE t.school_id=invoices.school_id AND t.name || ', ' || t.session = invoices.term)
   WHERE term_id IS NULL AND term IS NOT NULL`);
