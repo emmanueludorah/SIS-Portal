@@ -737,4 +737,63 @@ describe('SIS full-stack integration', () => {
     assert.deepEqual([st(b.id).class_name, st(a.id).status], ['JSS 1A', 'Active']);
     assert.deepEqual(dbm.all('SELECT id, status FROM terms WHERE school_id=? ORDER BY id', sch), termsBefore);
   });
+  it('lets parents complete imported profiles through a private link', async () => {
+    const admin = await loginAs('admin@greenfield.sch');
+    let pl = await req('GET', '/api/profile-links', undefined, admin);
+    assert.equal(pl.status, 200);
+    const ife = pl.json.students.find(s => s.name === 'Ifeoma Nwankwo'); // imported earlier, so details are missing
+    assert.ok(ife && !ife.complete && ife.missing.includes('Photo') && ife.link === null);
+
+    const sent = await req('POST', '/api/profile-links/send', { ids: [ife.id], channel: 'sms' }, admin);
+    assert.equal(sent.status, 200);
+    assert.equal(sent.json.created, 1);
+    assert.equal(sent.json.sms, 1);
+    const sms = dbm.one("SELECT * FROM outbox WHERE channel='sms' AND to_addr='08031112222' ORDER BY id DESC LIMIT 1");
+    const token = /\?p=([\w-]+)/.exec(sms.body)[1];
+    assert.equal(sent.json.links[0].url.endsWith(token), true);
+
+    // the parent opens the link without signing in
+    const open = await req('GET', `/api/profile-link?t=${token}`);
+    assert.equal(open.status, 200);
+    assert.equal(open.json.student.name, 'Ifeoma Nwankwo');
+    assert.equal(open.json.guardian.phone, '08031112222');
+    assert.equal((await req('GET', '/api/profile-link?t=not-a-real-token')).status, 404);
+
+    // missing answers are reported field by field
+    const bad = await req('POST', '/api/profile-link', { t: token, gender: 'Female', consent: false });
+    assert.equal(bad.status, 400);
+    for (const k of ['photo', 'dob', 'address', 'gRel', 'emergPhone', 'bloodGroup', 'consent']) assert.ok(bad.json.fields[k], 'error for ' + k);
+
+    const good = {
+      t: token, photo: 'data:image/jpeg;base64,/9j/4AAQSkZJRgABAQEASABIAAD/', gender: 'Female', dob: '2013-02-14', nationality: 'Nigerian', stateOrigin: 'Enugu', lga: 'Nsukka',
+      address: '4 Unity Close, Ikeja', medical: { bloodGroup: 'O+', genotype: 'AA', allergies: 'None', conditions: '', specialNeeds: '' },
+      guardian: { name: 'Mrs. Chinwe Nwankwo', rel: 'Mother', phone: '0803 111 2222', altPhone: '', email: 'nwankwo@example.com', occupation: 'Nurse', address: '', emergName: 'Mr. Obi Nwankwo', emergPhone: '08051239999' },
+      note: 'Her middle name is Adaora.', consent: true
+    };
+    const ok = await req('POST', '/api/profile-link', good);
+    assert.equal(ok.status, 200);
+    const st = dbm.one('SELECT * FROM students WHERE id=?', ife.id);
+    assert.deepEqual([st.dob, st.state_origin, !!st.photo, !!st.profile_completed], ['2013-02-14', 'Enugu', true, true]);
+    const g = dbm.one('SELECT * FROM guardians WHERE student_id=?', ife.id);
+    assert.deepEqual([g.rel, g.phone, g.emerg_phone, g.address], ['Mother', '08031112222', '08051239999', '4 Unity Close, Ikeja']);
+
+    pl = await req('GET', '/api/profile-links', undefined, admin);
+    const after = pl.json.students.find(s => s.id === ife.id);
+    assert.equal(after.complete, true, JSON.stringify(after.missing));
+    assert.ok(after.link.submitted);
+    const upd = pl.json.updates.find(u => u.student_id === ife.id);
+    assert.equal(upd.note, 'Her middle name is Adaora.');
+    assert.ok(upd.changes.some(c => c.field === 'State of origin' && c.to === 'Enugu'));
+    assert.ok(!upd.changes.some(c => c.field === 'Date of birth')); // unchanged fields are not listed
+
+    // a new link replaces the old one; only the newest works
+    const again = await req('POST', '/api/profile-links/send', { ids: [ife.id], channel: 'none', onlyIncomplete: false }, admin);
+    assert.equal(again.json.created, 1);
+    assert.equal((await req('GET', `/api/profile-link?t=${token}`)).status, 404);
+    // only complete students are skipped when sending to "missing details"
+    const bulk = await req('POST', '/api/profile-links/send', { cls: 'JSS 1A', channel: 'none', onlyIncomplete: true }, admin);
+    assert.ok(!bulk.json.links.some(l => l.id === ife.id));
+    // other roles cannot send links
+    assert.equal((await req('POST', '/api/profile-links/send', { channel: 'none' }, await loginAs('teacher@greenfield.sch'))).status, 403);
+  });
 });

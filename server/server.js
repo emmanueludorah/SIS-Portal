@@ -1088,6 +1088,9 @@ route('POST', '/api/gate/scan', ['admin'], ({ user, body }) => {
 /* ---------- report cards, promotion, bulk import (see server/academics.js) ---------- */
 const academics = require('./academics')({ route, fail, one, all, run, tx, nowIso, today, str, school, activeTerm, termLabel, settingsOf, gradeOf, audit, isPhone, isEmail, nextAdm, subjectsOf, ADMIN });
 
+/* ---------- parent profile links (see server/parentlinks.js) ---------- */
+const parentLinks = require('./parentlinks')({ route, fail, one, all, run, tx, nowIso, today, str, school, audit, isPhone, isEmail, sendMessage, PUBLIC_URL, ADMIN });
+
 /* ======================= background jobs ======================= */
 function jobs() {
   try {

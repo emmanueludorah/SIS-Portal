@@ -80,6 +80,17 @@ Graduated and withdrawn students keep their records but their ID cards are deact
 
 Admin → **Students → Import from Excel**: download the template (`public/student-import-template.xlsx`, or CSV), fill one student per row and upload it. Every row is checked first (missing names, invalid phone numbers, unknown classes, duplicates, used admission numbers) and you import only the rows that are ready. Phone numbers that lost their leading 0 in Excel and DD/MM/YYYY dates are handled automatically. Re-uploading the same file does not create duplicates.
 
+## Parent profile links
+
+So big schools never type student profiles by hand:
+
+1. Import the student list from Excel (names, class, parent phone are enough).
+2. Admin → **Students → Parent links**: send each parent a private link by **SMS**, **email**, or create the links and download them as a spreadsheet to share on **WhatsApp**. Filter by class and send only to students with missing details.
+3. The parent opens the link on their phone (no account needed), sees their child's name and class already filled in, takes or uploads a photo and fills in date of birth, address, state of origin, blood group, genotype, their own details and an emergency contact.
+4. The profile updates immediately. The school sees who has completed, who opened the link and who hasn't, plus a list of recent updates with exactly what changed and any note from the parent (e.g. a name correction).
+
+Links last 30 days and can be reopened to correct mistakes. Sending a new link to a student cancels the old one.
+
 ## Billing (SaaS)
 
 Schools are billed **once per term**: plan price × active students.

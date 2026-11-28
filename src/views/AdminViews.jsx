@@ -20,6 +20,7 @@ import { GateView } from './GateView';
 import { ReportCardSheet, SchoolLogo, downloadReportCardHtml } from '../components/ReportCardSheet';
 import { ReportCardsPanel } from './ReportCardsPanel';
 import { StudentImportModal } from './StudentImportModal';
+import { ParentLinksModal } from './ParentLinksModal';
 import { SchoolCalendar } from '../components/SchoolCalendar';
 
 export const ADMIN_NAV = [
@@ -40,6 +41,7 @@ export function AdminViews({ screen, data, onNav, onReload, onToast }) {
   const [busy, setBusy] = useState(false);
   const [linkModal, setLinkModal] = useState(null);
   const [importOpen, setImportOpen] = useState(false);
+  const [linksOpen, setLinksOpen] = useState(false);
 
   // students
   const [stq, setStq] = useState('');
@@ -855,11 +857,13 @@ export function AdminViews({ screen, data, onNav, onReload, onToast }) {
           sub={`${activeStu.length} active students`}
           actions={
             <div className="flex gap-2 flex-wrap">
+              <Button variant="secondary" onClick={() => setLinksOpen(true)}>Parent links</Button>
               <Button variant="secondary" onClick={() => setImportOpen(true)}>Import from Excel</Button>
               <Button onClick={() => openAddStudent()}>Register student</Button>
             </div>
           }
         />
+        <ParentLinksModal open={linksOpen} onClose={() => setLinksOpen(false)} classes={data.classes.map(c => c.name)} onReload={onReload} onToast={onToast} />
         <StudentImportModal open={importOpen} onClose={() => setImportOpen(false)} classes={data.classes.map(c => c.name)} onReload={onReload} onToast={onToast} />
         <Card>
           <div className="flex gap-4 flex-wrap items-end">
