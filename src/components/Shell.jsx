@@ -38,7 +38,7 @@ const NAV_ICONS = {
 
 export function Shell({
   role, user, schoolLogo, navItems, screen, events = [], eventsUnread = 0, onMarkEventsSeen,
-  updates = [], updatesUnread = 0, onMarkUpdatesSeen, supportRecent = [], supportUnread = 0, onNav, onSignOut, children
+  updates = [], updatesUnread = 0, onMarkUpdatesSeen, supportRecent = [], supportUnread = 0, onOpenSupport, onNav, onSignOut, children
 }) {
   const [menuOpen, setMenuOpen] = useState(false);
   const [bellOpen, setBellOpen] = useState(false);
@@ -149,7 +149,7 @@ export function Shell({
                     </button>
                   </div>
                   {supportRecent.length ? supportRecent.map(t => (
-                    <button key={t.id} type="button" onClick={() => { setBellOpen(false); onNav('support'); }}
+                    <button key={t.id} type="button" onClick={() => { setBellOpen(false); if (onOpenSupport) onOpenSupport(t.id); else onNav('support'); }}
                       className="text-left p-2 rounded-lg hover:bg-sis-bg border border-transparent hover:border-sis-border bg-transparent flex gap-2 items-start">
                       <span className="mt-1.5 w-2 h-2 rounded-full bg-[#D92D20] flex-none" aria-label="New" />
                       <span className="min-w-0">

@@ -59,7 +59,7 @@ function resizeLogoImage(file, cb) {
   reader.readAsDataURL(file);
 }
 
-export function AuthViews({ auth, setAuth, tokenInfo, clearTokenInfo, devLinks, authConfig, topError, onSignedIn, onToast }) {
+export function AuthViews({ auth, setAuth, tokenInfo, clearTokenInfo, devLinks, authConfig, topError, onSignedIn, onBackHome, onToast }) {
   const [em, setEm] = useState('');
   const [pw, setPw] = useState('');
   const [pw2, setPw2] = useState('');
@@ -314,16 +314,27 @@ export function AuthViews({ auth, setAuth, tokenInfo, clearTokenInfo, devLinks, 
 
       <div className="flex flex-col items-center justify-center gap-4 px-6 py-8 bg-sis-bg">
         <div className={`bg-white border border-sis-border rounded-xl w-full ${auth === 'signup' ? 'max-w-125' : 'max-w-110'} p-8 max-md:p-5 flex flex-col gap-4 shadow-[0_1px_3px_rgba(15,42,92,0.07)]`}>
-          <div className="flex gap-3 items-center">
-            <span className="font-bold text-[22px] text-sis-blue">SIS</span>
-            <div>
-              <strong className="block">
-                {auth === 'invite' ? 'Welcome' : auth === 'signup' ? 'Register your school' : 'Welcome back'}
-              </strong>
-              <div className="text-[12px] text-[#4B5A6D]">
-                {tokenInfo?.school || 'School Information System'}
+          <div className="flex justify-between items-center gap-3">
+            <div className="flex gap-3 items-center">
+              <span className="font-bold text-[22px] text-sis-blue">SIS</span>
+              <div>
+                <strong className="block">
+                  {auth === 'invite' ? 'Welcome' : auth === 'signup' ? 'Register your school' : 'Welcome back'}
+                </strong>
+                <div className="text-[12px] text-[#4B5A6D]">
+                  {tokenInfo?.school || 'School Information System'}
+                </div>
               </div>
             </div>
+            {onBackHome ? (
+              <button
+                type="button"
+                onClick={onBackHome}
+                className="text-[12px] font-semibold text-[#2D9CDB] hover:underline bg-transparent border-0 p-0 cursor-pointer"
+              >
+                ← Back to home
+              </button>
+            ) : null}
           </div>
 
           {auth === 'forgot' ? (

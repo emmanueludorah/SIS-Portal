@@ -100,7 +100,7 @@ function Thread({ id, side, onClose, onChanged, onToast }) {
                 <div key={m.id} className={`flex ${mine ? 'justify-end' : 'justify-start'}`}>
                   <div className={`max-w-[85%] rounded-2xl px-4 py-3 text-[14px] ${mine ? 'bg-sis-blue text-white rounded-br-sm' : 'bg-sis-bg border border-sis-border rounded-bl-sm'}`}>
                     <div className={`text-[11px] font-semibold mb-1 ${mine ? 'text-white/85' : 'text-[#4B5A6D]'}`}>{mine ? 'You' : m.author} · {fmtWhen(m.created)}</div>
-                    <div className="whitespace-pre-line break-words">{m.body}</div>
+                    <div className="whitespace-pre-line wrap-break-words">{m.body}</div>
                     {m.attachment ? (
                       <a href={m.attachment} target="_blank" rel="noreferrer" className="block mt-2">
                         <img src={m.attachment} alt="Attached screenshot" className="max-h-48 rounded-lg border border-white/30" />
@@ -135,25 +135,32 @@ function Thread({ id, side, onClose, onChanged, onToast }) {
 }
 
 /* ---------------- School Admin ---------------- */
-export function SchoolSupport({ onReload, onToast }) {
+export function SchoolSupport({ data, openTicketId, onClearOpenTicket, onReload, onToast }) {
   const [list, setList] = useState(null);
   const [cats, setCats] = useState([]);
   const [f, setF] = useState({ category: 'Problem / bug', subject: '', body: '', attachment: '' });
   const [errs, setErrs] = useState({});
   const [busy, setBusy] = useState(false);
   const [openId, setOpenId] = useState(null);
+  const recentKey = (data?.supportRecent || []).map(x => `${x.id}:${x.at}`).join(',');
 
   const load = async () => {
     try { const r = await api('GET', '/api/support'); setList(r.tickets); setCats(r.categories); } catch (e) { onToast(e.message); }
   };
-  useEffect(() => { load(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { load(); }, [data?.supportUnread, recentKey]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    if (openTicketId) {
+      setOpenId(openTicketId);
+      onClearOpenTicket?.();
+    }
+  }, [openTicketId]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const send = async () => {
     setBusy(true); setErrs({});
     try {
       await api('POST', '/api/support', { ...f, attachment: f.attachment || undefined });
       setF({ category: f.category, subject: '', body: '', attachment: '' });
-      await load();
+      await Promise.all([load(), onReload ? onReload() : Promise.resolve()]);
       onToast('Message sent. The SIS team will reply here, and you will get an email.');
     } catch (e) { setErrs(e.fields || {}); onToast(e.message); } finally { setBusy(false); }
   };
@@ -208,34 +215,80 @@ export function SchoolSupport({ onReload, onToast }) {
 }
 
 /* ---------------- Super Admin: support inbox ---------------- */
-export function SuperSupport({ onReload, onToast }) {
+export function SuperSupport({ data, openTicketId, onClearOpenTicket, onReload, onToast }) {
   const [list, setList] = useState(null);
+  const [inquiries, setInquiries] = useState([]);
   const [counts, setCounts] = useState(null);
   const [filter, setFilter] = useState('Open');
   const [openId, setOpenId] = useState(null);
+  const recentKey = (data?.supportRecent || []).map(x => `${x.id}:${x.at}`).join(',');
 
   const load = async (st = filter) => {
-    try { const r = await api('GET', `/api/support${st === 'All' ? '' : `?status=${st}`}`); setList(r.tickets); setCounts(r.counts); } catch (e) { onToast(e.message); }
+    try {
+      const apiStatus = st === 'Inquiries' ? 'All' : st;
+      const r = await api('GET', `/api/support${apiStatus === 'All' ? '' : `?status=${apiStatus}`}`);
+      setList(r.tickets);
+      setInquiries(r.inquiries || []);
+      setCounts(r.counts);
+    } catch (e) { onToast(e.message); }
   };
-  useEffect(() => { load(filter); }, [filter]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { load(filter); }, [filter, data?.supportUnread, recentKey]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    if (openTicketId) {
+      setOpenId(openTicketId);
+      onClearOpenTicket?.();
+    }
+  }, [openTicketId]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const toggleInquiry = async row => {
+    try {
+      await api('POST', `/api/contact/${row.id}/status`, { status: row.status === 'Resolved' ? 'Open' : 'Resolved' });
+      await load(filter);
+      onToast(row.status === 'Resolved' ? 'Inquiry reopened.' : 'Inquiry marked resolved.');
+    } catch (e) { onToast(e.message); }
+  };
 
   return (
     <>
-      <PageHead title="Support" sub="Messages and reports from School Admins" />
+      <PageHead title="Support" sub="Messages from School Admins and website contact inquiries" />
       {counts ? (
-        <div className="grid grid-cols-3 max-md:grid-cols-1 gap-4">
+        <div className="grid grid-cols-4 max-md:grid-cols-2 gap-4">
           <StatCard label="Waiting for you" value={counts.open} sub="Open" />
           <StatCard label="Answered" value={counts.answered} sub="Waiting for the school" />
           <StatCard label="Resolved" value={counts.resolved} />
+          <StatCard label="Contact form" value={counts.inquiries || 0} sub="Open inquiries" />
         </div>
       ) : null}
       <Card>
         <div className="flex gap-2 flex-wrap" role="tablist" aria-label="Filter messages">
-          {['Open', 'Answered', 'Resolved', 'All'].map(x => (
-            <Button key={x} size="sm" variant={filter === x ? 'primary' : 'secondary'} onClick={() => setFilter(x)} aria-pressed={filter === x}>{x}</Button>
+          {['Open', 'Answered', 'Resolved', 'All', 'Inquiries'].map(x => (
+            <Button key={x} size="sm" variant={filter === x ? 'primary' : 'secondary'} onClick={() => setFilter(x)} aria-pressed={filter === x}>
+              {x === 'Inquiries' ? `Website inquiries (${inquiries.length})` : x}
+            </Button>
           ))}
         </div>
-        {!list ? <Skeleton rows={4} /> : !list.length ? (
+        {filter === 'Inquiries' ? (
+          !inquiries.length ? (
+            <EmptyBox title="No contact inquiries yet" msg="Messages submitted from the public landing page Contact form appear here." />
+          ) : (
+            <DataTable heads={['Sender', 'School & Email', 'Message', 'Status', 'Received', '']}>
+              {inquiries.map(q => (
+                <tr key={q.id}>
+                  <td><strong>{q.name}</strong>{q.phone ? <div className="text-[12px] text-[#4B5A6D]">{q.phone}</div> : null}</td>
+                  <td><div>{q.school_name || '—'}</div><div className="text-[12px] text-[#4B5A6D]">{q.email}</div></td>
+                  <td className="max-w-90 whitespace-pre-wrap text-[13px]">{q.message}</td>
+                  <td><Chip label={q.status} /></td>
+                  <td>{fmtWhen(q.created)}</td>
+                  <td>
+                    <Button size="sm" variant="secondary" onClick={() => toggleInquiry(q)}>
+                      {q.status === 'Resolved' ? 'Reopen' : 'Resolve'}
+                    </Button>
+                  </td>
+                </tr>
+              ))}
+            </DataTable>
+          )
+        ) : !list ? <Skeleton rows={4} /> : !list.length ? (
           <EmptyBox title={filter === 'Open' ? 'Nothing waiting for you' : 'No messages'} msg="New messages from School Admins appear here. You also get an email for each one." />
         ) : (
           <DataTable heads={['School', 'Subject', 'Type', 'Status', 'Last update', '']}>

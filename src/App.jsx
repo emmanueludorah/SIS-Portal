@@ -4,6 +4,7 @@ import { HOME_SCREEN } from './lib/format';
 import { Shell } from './components/Shell';
 import { Toast } from './components/ui';
 import { AuthViews, SplashView } from './views/AuthViews';
+import { LandingPage } from './views/LandingPage';
 import { SUPER_NAV, SuperViews } from './views/SuperViews';
 import { ADMIN_NAV, AdminViews } from './views/AdminViews';
 import { TEACHER_NAV, TeacherViews } from './views/TeacherViews';
@@ -33,6 +34,7 @@ export function App() {
   const [toastMsg, setToastMsg] = useState('');
   const [examSession, setExamSession] = useState(null);
   const [examDone, setExamDone] = useState(null);
+  const [supportTicketId, setSupportTicketId] = useState(null);
   const toastTimer = useRef(null);
 
   const showToast = useCallback(msg => {
@@ -157,8 +159,16 @@ export function App() {
         return;
       }
 
-      setView('auth');
-      setAuth(expired ? 'expired' : 'signin');
+      const h = window.location.hash;
+      if (expired) {
+        setView('auth');
+        setAuth('expired');
+      } else if (h === '#signin' || h === '#signup') {
+        setView('auth');
+        setAuth(h === '#signup' ? 'signup' : 'signin');
+      } else {
+        setView('landing');
+      }
     }
     boot();
     return () => {
@@ -209,6 +219,7 @@ export function App() {
   const signOut = async () => {
     setExamSession(null);
     setExamDone(null);
+    setSupportTicketId(null);
     try {
       await api('POST', '/api/auth/logout');
     } catch { }
@@ -245,6 +256,19 @@ export function App() {
   let content = null;
   if (view === 'splash' || (view === 'app' && !data)) {
     content = <SplashView />;
+  } else if (view === 'landing') {
+    content = (
+      <LandingPage
+        authConfig={authConfig}
+        onOpenAuth={next => {
+          setAuth(next || 'signin');
+          setView('auth');
+          window.scrollTo(0, 0);
+        }}
+        onSignedIn={enterApp}
+        onToast={showToast}
+      />
+    );
   } else if (view === 'auth') {
     content = (
       <AuthViews
@@ -256,6 +280,11 @@ export function App() {
         authConfig={authConfig}
         topError={topError}
         onSignedIn={enterApp}
+        onBackHome={() => {
+          setView('landing');
+          window.history.replaceState(null, '', window.location.pathname);
+          window.scrollTo(0, 0);
+        }}
         onToast={showToast}
       />
     );
@@ -293,15 +322,16 @@ export function App() {
         onMarkUpdatesSeen={markUpdatesSeen}
         supportRecent={data.supportRecent || []}
         supportUnread={data.supportUnread || 0}
+        onOpenSupport={id => { setSupportTicketId(id); navigate('support'); }}
         onNav={navigate}
         onSignOut={signOut}
       >
         {role === 'super' && activeScreen === 'support' ? (
-          <SuperSupport onReload={reload} onToast={showToast} />
+          <SuperSupport data={data} openTicketId={supportTicketId} onClearOpenTicket={() => setSupportTicketId(null)} onReload={reload} onToast={showToast} />
         ) : role === 'super' && activeScreen === 'updates' ? (
           <SuperUpdates data={data} onReload={reload} onToast={showToast} />
         ) : role === 'admin' && activeScreen === 'support' ? (
-          <SchoolSupport onReload={reload} onToast={showToast} />
+          <SchoolSupport data={data} openTicketId={supportTicketId} onClearOpenTicket={() => setSupportTicketId(null)} onReload={reload} onToast={showToast} />
         ) : role === 'super' ? (
           <SuperViews screen={activeScreen} data={data} onNav={navigate} onReload={reload} onToast={showToast} />
         ) : role === 'admin' && activeScreen === 'billing' ? (

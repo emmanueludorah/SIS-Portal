@@ -986,5 +986,16 @@ describe('SIS full-stack integration', () => {
     assert.equal((await req('POST', '/api/updates/seen', {}, admin)).status, 200);
     assert.equal((await req('GET', '/api/data', undefined, admin)).json.updatesUnread, 0);
     assert.equal((await req('DELETE', `/api/updates/${u1.json.id}`, undefined, sup)).status, 200);
+
+    // public landing contact inquiry reaches Super Admin support inbox
+    const pub = await req('POST', '/api/public/contact', {
+      name: 'Mrs. Grace Obi', email: 'grace@newacademy.sch', schoolName: 'New Academy', message: 'Interested in Standard plan for 400 students.'
+    });
+    assert.equal(pub.status, 200);
+    const supInbox = await req('GET', '/api/support', undefined, sup);
+    assert.ok(supInbox.json.inquiries.some(q => q.id === pub.json.id && q.status === 'Open'));
+    const resInq = await req('POST', `/api/contact/${pub.json.id}/status`, { status: 'Resolved' }, sup);
+    assert.equal(resInq.status, 200);
+    assert.equal(resInq.json.status, 'Resolved');
   });
 });

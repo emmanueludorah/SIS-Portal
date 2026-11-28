@@ -17,6 +17,7 @@ module.exports = function createSupport(ctx) {
     user_id INTEGER, author TEXT, side TEXT NOT NULL, body TEXT NOT NULL, attachment TEXT, created TEXT NOT NULL)`);
   run('CREATE INDEX IF NOT EXISTS ix_support_school ON support_tickets(school_id, updated)');
   run(`CREATE TABLE IF NOT EXISTS app_updates(id INTEGER PRIMARY KEY, title TEXT NOT NULL, body TEXT NOT NULL, audience TEXT NOT NULL, created TEXT NOT NULL, created_by INTEGER)`);
+  run(`CREATE TABLE IF NOT EXISTS contact_inquiries(id INTEGER PRIMARY KEY, name TEXT NOT NULL, email TEXT NOT NULL, school_name TEXT, phone TEXT, message TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'Open', created TEXT NOT NULL)`);
   if (!all('PRAGMA table_info(users)').some(c => c.name === 'updates_seen_at')) run('ALTER TABLE users ADD COLUMN updates_seen_at TEXT');
 
   const ROLE_AUDIENCES = { admin: ['all', 'admin', 'staff'], teacher: ['all', 'staff', 'teacher'], student: ['all', 'student'], super: Object.keys(AUDIENCES) };
@@ -102,9 +103,38 @@ module.exports = function createSupport(ctx) {
     if (status) { where.push('status=?'); args.push(status); }
     const tickets = all(`SELECT * FROM support_tickets ${where.length ? 'WHERE ' + where.join(' AND ') : ''} ORDER BY updated DESC LIMIT 300`, ...args).map(t => ticketRow(t, side));
     const counts = user.role === 'super'
-      ? { open: one("SELECT COUNT(*) n FROM support_tickets WHERE status='Open'").n, answered: one("SELECT COUNT(*) n FROM support_tickets WHERE status='Answered'").n, resolved: one("SELECT COUNT(*) n FROM support_tickets WHERE status='Resolved'").n }
+      ? {
+          open: one("SELECT COUNT(*) n FROM support_tickets WHERE status='Open'").n,
+          answered: one("SELECT COUNT(*) n FROM support_tickets WHERE status='Answered'").n,
+          resolved: one("SELECT COUNT(*) n FROM support_tickets WHERE status='Resolved'").n,
+          inquiries: one("SELECT COUNT(*) n FROM contact_inquiries WHERE status='Open'").n
+        }
       : null;
-    return { tickets, counts, categories: CATEGORIES };
+    const inquiries = user.role === 'super'
+      ? all('SELECT * FROM contact_inquiries ORDER BY id DESC LIMIT 200')
+      : undefined;
+    return { tickets, counts, categories: CATEGORIES, inquiries };
+  });
+
+  route('POST', '/api/public/contact', null, async ({ body }) => {
+    const name = str(body.name, 120), email = str(body.email, 160).toLowerCase(), schoolName = str(body.schoolName, 140), phone = str(body.phone, 40), message = str(body.message, 4000);
+    const e = {};
+    if (name.length < 2) e.name = 'Enter your name.';
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email)) e.email = 'Enter a valid email address.';
+    if (message.length < 5) e.message = 'Write a short message.';
+    if (Object.keys(e).length) fail(400, 'Please fix the highlighted fields.', { fields: e });
+    const now = nowIso();
+    const id = Number(run("INSERT INTO contact_inquiries(name,email,school_name,phone,message,status,created) VALUES(?,?,?,?,?,'Open',?)", name, email, schoolName || null, phone || null, message, now).lastInsertRowid);
+    await Promise.all(superEmails().map(to => sendMessage('email', to, `Website contact inquiry from ${name}`, `${name} (${email}${schoolName ? `, ${schoolName}` : ''}${phone ? `, ${phone}` : ''}) sent a contact message:\n\n${message}\n\nOpen Support in SIS: ${PUBLIC_URL}/#support`)));
+    return { ok: true, id };
+  });
+
+  route('POST', '/api/contact/:id/status', ['super'], ({ user, params, body }) => {
+    const row = one('SELECT * FROM contact_inquiries WHERE id=?', +params.id) || fail(404, 'Inquiry not found.');
+    const status = body.status === 'Resolved' ? 'Resolved' : 'Open';
+    run('UPDATE contact_inquiries SET status=? WHERE id=?', status, row.id);
+    audit(user, `Marked website contact inquiry #${row.id} as ${status.toLowerCase()}`, null);
+    return { ok: true, status };
   });
 
   route('POST', '/api/support', ['admin'], async ({ user, body }) => {
