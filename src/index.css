@@ -3,16 +3,22 @@
 @theme {
   --font-sans: "Inter", "Montaser Arabic", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
   --font-landing: "Montaser Arabic", "Inter", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
-  --color-sis-blue: #1F5FD6;
-  --color-sis-blue-hover: #174BAA;
-  --color-sis-navy: #0F2A5C;
-  --color-sis-accent: #8DB4FF;
-  --color-sis-bg: #F1F5FC;
-  --color-sis-border: #D9E2F1;
-  --color-sis-th: #E6EEFB;
-  --color-sis-zebra: #F7FAFF;
-  --color-sis-tint: #E3ECFC;
-  --color-sis-bar: #BFD4F7;
+  --color-sis-blue: #0F9DA8;
+  --color-sis-blue-hover: #0C858E;
+  --color-sis-navy: #0B2545;
+  --color-sis-navy-2: #123A66;
+  --color-sis-accent: #5FD3DB;
+  --color-sis-azure: #2D9CDB;
+  --color-sis-azure-hover: #1F7FB8;
+  --color-sis-danger: #DC2626;
+  --color-sis-danger-hover: #B91C1C;
+  --color-sis-danger-tint: #FEF2F2;
+  --color-sis-bg: #F3F7F9;
+  --color-sis-border: #DCE6ED;
+  --color-sis-th: #E6F5F6;
+  --color-sis-zebra: #F8FBFC;
+  --color-sis-tint: #E3F4F5;
+  --color-sis-bar: #B3E0E4;
 }
 
 @layer base {
@@ -20,8 +26,8 @@
     font-family: var(--font-sans);
     font-size: 14px;
     line-height: 22px;
-    background-color: #F1F5FC;
-    color: #0F1B2D;
+    background-color: #F3F7F9;
+    color: #0B2545;
   }
 
   button {
@@ -29,7 +35,7 @@
   }
 
   :focus-visible {
-    outline: 3px solid #3B82F6;
+    outline: 3px solid #2D9CDB;
     outline-offset: 2px;
   }
 }
@@ -89,6 +95,7 @@
     max-width: 100% !important;
     overflow: visible !important;
     box-shadow: none !important;
+    border: 0 !important;
     padding: 0 !important;
     border-radius: 0 !important;
   }

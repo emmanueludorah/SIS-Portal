@@ -197,7 +197,7 @@ export function ExamMonitorView({ examId, role, exams, onBack, onToast }) {
                         kindOverride={r.warns >= 3 ? 'Failed' : 'Pending'}
                       />
                     ) : (
-                      <span className="text-[#4B5A6D] text-[12px]">None</span>
+                      <span className="text-[#4A5C73] text-[12px]">None</span>
                     )}
                   </td>
                   <td>
@@ -214,14 +214,14 @@ export function ExamMonitorView({ examId, role, exams, onBack, onToast }) {
                         style={{ width: `${r.total ? (r.answered / r.total) * 100 : 0}%` }}
                       />
                     </div>
-                    <span className="text-[12px] text-[#4B5A6D]">
+                    <span className="text-[12px] text-[#4A5C73]">
                       {r.answered} / {r.total} answered
                     </span>
                   </td>
                 </tr>
               ))}
             </DataTable>
-            <p className="text-[12px] text-[#4B5A6D]">
+            <p className="text-[12px] text-[#4A5C73]">
               Last updated {fmtStamp(data.at)} (refreshes every 5 s). Teachers cannot see students&apos; answers during the exam.
             </p>
           </Card>
@@ -337,7 +337,7 @@ export function SubmissionsMarking({ exams, selectedId, onSelect, onReload, onTo
           <div className="flex justify-between items-center gap-3 flex-wrap">
             <div>
               <h3 className="text-[16px] font-semibold">{ex.title}</h3>
-              <div className="text-[12px] text-[#4B5A6D]">
+              <div className="text-[12px] text-[#4A5C73]">
                 Objective questions are marked automatically. Theory answers need marking before results can be released.
               </div>
             </div>
@@ -368,7 +368,7 @@ export function SubmissionsMarking({ exams, selectedId, onSelect, onReload, onTo
                 <td>
                   {r.name}
                   {r.warns ? (
-                    <span className="text-[12px] text-[#4B5A6D] ml-1.5">({plural(r.warns, 'warning')})</span>
+                    <span className="text-[12px] text-[#4A5C73] ml-1.5">({plural(r.warns, 'warning')})</span>
                   ) : null}
                 </td>
                 <td className="text-center">{r.objective} / {r.objectiveMax}</td>
@@ -426,7 +426,7 @@ export function SubmissionsMarking({ exams, selectedId, onSelect, onReload, onTo
       >
         {markingRow ? (
           <form onSubmit={saveTheory} noValidate className="flex flex-col gap-4">
-            <p className="text-[12px] text-[#4B5A6D]">
+            <p className="text-[12px] text-[#4A5C73]">
               Objective score: {markingRow.objective} / {markingRow.objectiveMax}.
             </p>
             {data.theoryQs.map((q, qi) => (
@@ -507,7 +507,7 @@ export function ScheduleExamModal({ exam, onClose, onSaved, onToast }) {
     <Modal open={!!exam} onClose={onClose} title={exam ? `Schedule "${exam.title}"` : ''}>
       {exam ? (
         <form onSubmit={submit} noValidate className="flex flex-col gap-4">
-          <p className="text-[12px] text-[#4B5A6D]">
+          <p className="text-[12px] text-[#4A5C73]">
             Students in {exam.cls} will see the exam and its start time.
           </p>
           <Field label="Date" id="sd" error={errs.sd}>
@@ -547,12 +547,12 @@ export function ExamRowActions({ x, onMonitor, onSchedule, onOpenNow, onCloseExa
     return (
       <div className="flex gap-2 flex-wrap">
         <Button variant="secondary" size="sm" onClick={() => onOpenNow(x)}>Open now</Button>
-        <Button variant="ghost" size="sm" onClick={() => onCancel(x)}>Cancel</Button>
+        <Button variant="dangerSoft" size="sm" onClick={() => onCancel(x)}>Cancel</Button>
       </div>
     );
   }
   return x.released ? (
-    <span className="text-[12px] text-[#4B5A6D]">Released · {fmtWhen(x.starts)}</span>
+    <span className="text-[12px] text-[#4A5C73]">Released · {fmtWhen(x.starts)}</span>
   ) : (
     <Button variant="secondary" size="sm" onClick={() => onMark(x.id)}>Mark &amp; release</Button>
   );

@@ -35,14 +35,14 @@ const fmt = n => (n == null ? '—' : Number.isInteger(n) ? String(n) : Number(n
 const shortTerm = l => String(l).split(',')[0];
 
 function GradePill({ grade }) {
-  const tone = grade === 'A' ? 'bg-[#DCFCE7] text-[#166534]' : grade === 'F' ? 'bg-[#FEE2E2] text-[#B42318]' : 'bg-sis-tint text-[#12408F]';
+  const tone = grade === 'A' ? 'bg-[#DCFCE7] text-[#166534]' : grade === 'F' ? 'bg-[#FEE2E2] text-[#B91C1C]' : 'bg-sis-tint text-[#0B2545]';
   return <span className={`inline-block px-2.5 py-0.5 rounded-full text-[11px] font-bold ${tone}`}>{grade}</span>;
 }
 
 function Stat({ label, value, tone = 'text-sis-navy' }) {
   return (
     <div className="bg-white border border-sis-border rounded-lg px-3 py-2 text-center">
-      <div className="text-[11px] text-[#4B5A6D]">{label}</div>
+      <div className="text-[11px] text-[#4A5C73]">{label}</div>
       <div className={`text-[15px] font-extrabold ${tone}`}>{value}</div>
     </div>
   );
@@ -61,7 +61,7 @@ export function ReportCardSheet({ school, student, cls, term, report }) {
   const promo = promotionText(report.promotion);
 
   return (
-    <div className="sis-print-card bg-white border border-sis-border rounded-2xl overflow-hidden shadow-[0_6px_20px_rgba(15,42,92,0.08)]">
+    <div className="sis-print-card bg-white border border-sis-border rounded-2xl overflow-hidden shadow-[0_6px_20px_rgba(11,37,69,0.08)]">
       {/* School header */}
       <div className="bg-linear-to-r from-sis-navy to-sis-blue text-white px-7 py-6 max-sm:px-4 max-sm:py-4 flex items-center justify-between gap-4 flex-wrap border-b-4 border-[#FACC15]">
         <div className="flex items-center gap-4 min-w-0">
@@ -91,16 +91,16 @@ export function ReportCardSheet({ school, student, cls, term, report }) {
             {student?.photo ? (
               <img src={student.photo} alt={student.name} className="w-14 h-16 rounded-lg object-cover border border-sis-border flex-none" />
             ) : (
-              <div className="w-14 h-14 rounded-lg bg-sis-tint text-[#12408F] font-bold text-[15px] flex items-center justify-center flex-none">
+              <div className="w-14 h-14 rounded-lg bg-sis-tint text-[#0B2545] font-bold text-[15px] flex items-center justify-center flex-none">
                 {initials(student?.name || report.name || '')}
               </div>
             )}
             <div className="min-w-0">
               <div className="text-[18px] font-bold text-sis-navy">{student?.name || report.name}</div>
-              <div className="text-[12px] text-[#4B5A6D]">
-                Admission No: <strong className="text-[#0F1B2D]">{student?.id || report.id}</strong>
-                {displayCls ? <> · Class: <strong className="text-[#0F1B2D]">{displayCls}</strong></> : null}
-                {report.formTeacher ? <> · Form teacher: <strong className="text-[#0F1B2D]">{report.formTeacher}</strong></> : null}
+              <div className="text-[12px] text-[#4A5C73]">
+                Admission No: <strong className="text-[#0B2545]">{student?.id || report.id}</strong>
+                {displayCls ? <> · Class: <strong className="text-[#0B2545]">{displayCls}</strong></> : null}
+                {report.formTeacher ? <> · Form teacher: <strong className="text-[#0B2545]">{report.formTeacher}</strong></> : null}
               </div>
             </div>
           </div>
@@ -143,7 +143,7 @@ export function ReportCardSheet({ school, student, cls, term, report }) {
                   <td className={td}>{fmt(r.high)}</td>
                   <td className={td}>{fmt(r.low)}</td>
                   <td className={td}>{ordinal(r.pos)} of {r.of}</td>
-                  <td className="py-2 px-2.5 border-t border-sis-border text-[#4B5A6D] text-left">{r.remark || '—'}</td>
+                  <td className="py-2 px-2.5 border-t border-sis-border text-[#4A5C73] text-left">{r.remark || '—'}</td>
                 </tr>
               ))}
             </tbody>
@@ -155,9 +155,9 @@ export function ReportCardSheet({ school, student, cls, term, report }) {
           <div className="flex flex-col gap-2">
             <div className="flex flex-wrap items-baseline justify-between gap-2">
               <strong className="text-sis-navy text-[14px]">Cumulative result, {String(term).split(', ')[1]} session</strong>
-              <span className="text-[12px] text-[#4B5A6D]">
-                Cumulative average <strong className="text-[#0F1B2D]">{fmt(cum.avg)}%</strong> · Position{' '}
-                <strong className="text-[#0F1B2D]">{ordinal(cum.pos)} of {cum.of}</strong> · Grade <strong className="text-[#0F1B2D]">{cum.grade}</strong>
+              <span className="text-[12px] text-[#4A5C73]">
+                Cumulative average <strong className="text-[#0B2545]">{fmt(cum.avg)}%</strong> · Position{' '}
+                <strong className="text-[#0B2545]">{ordinal(cum.pos)} of {cum.of}</strong> · Grade <strong className="text-[#0B2545]">{cum.grade}</strong>
               </span>
             </div>
             <div className="border border-sis-border rounded-xl overflow-x-auto">
@@ -191,11 +191,11 @@ export function ReportCardSheet({ school, student, cls, term, report }) {
         {/* Comments */}
         <div className="grid grid-cols-2 max-sm:grid-cols-1 gap-3 text-[13px]">
           <div className="border border-sis-border rounded-xl p-3">
-            <div className="text-[11px] font-semibold uppercase tracking-wide text-[#4B5A6D] mb-1">Form teacher&rsquo;s comment</div>
+            <div className="text-[11px] font-semibold uppercase tracking-wide text-[#4A5C73] mb-1">Form teacher&rsquo;s comment</div>
             <div className="min-h-10">{report.comments?.teacher || <span className="text-[#94A3B8]">—</span>}</div>
           </div>
           <div className="border border-sis-border rounded-xl p-3">
-            <div className="text-[11px] font-semibold uppercase tracking-wide text-[#4B5A6D] mb-1">Principal&rsquo;s comment</div>
+            <div className="text-[11px] font-semibold uppercase tracking-wide text-[#4A5C73] mb-1">Principal&rsquo;s comment</div>
             <div className="min-h-10">{report.comments?.principal || <span className="text-[#94A3B8]">—</span>}</div>
           </div>
         </div>
@@ -207,16 +207,16 @@ export function ReportCardSheet({ school, student, cls, term, report }) {
 
         {/* Grading key */}
         <div className="flex flex-wrap gap-2 items-center text-[11px]">
-          <span className="font-semibold text-[#4B5A6D]">Grading key:</span>
+          <span className="font-semibold text-[#4A5C73]">Grading key:</span>
           {grades.map(g => (
-            <span key={g[0]} className="bg-sis-bg border border-sis-border px-2.5 py-0.5 rounded-md text-[#0F1B2D]">
+            <span key={g[0]} className="bg-sis-bg border border-sis-border px-2.5 py-0.5 rounded-md text-[#0B2545]">
               <b>{g[0]}</b>: {g[1]}+ ({g[2]})
             </span>
           ))}
         </div>
 
         {/* Signatures */}
-        <div className="pt-4 border-t border-dashed border-[#C5CDD6] grid grid-cols-3 max-sm:grid-cols-1 gap-6 text-[12px] text-[#4B5A6D]">
+        <div className="pt-4 border-t border-dashed border-[#C5CDD6] grid grid-cols-3 max-sm:grid-cols-1 gap-6 text-[12px] text-[#4A5C73]">
           <div>
             <div className="h-7 border-b border-[#94A3B8] mb-1.5" />
             Form Teacher Signature
@@ -226,7 +226,7 @@ export function ReportCardSheet({ school, student, cls, term, report }) {
             Principal / Head Signature &amp; Stamp
           </div>
           <div>
-            <div className="h-7 border-b border-[#94A3B8] mb-1.5 flex items-end font-semibold text-[#0F1B2D]">
+            <div className="h-7 border-b border-[#94A3B8] mb-1.5 flex items-end font-semibold text-[#0B2545]">
               {new Date().toLocaleDateString('en-GB')}
             </div>
             Date Issued
@@ -260,7 +260,7 @@ export async function downloadReportCardHtml({ school, student, cls, term, repor
 <title>${esc(school?.name || 'School')} — Report Card (${esc(student?.name || report?.name || '')})</title>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" />
 <style>${css}</style></head>
-<body style="background:#F1F5FC;padding:24px;margin:0"><div style="max-width:960px;margin:0 auto">${body}</div></body></html>`;
+<body style="background:#F3F7F9;padding:24px;margin:0"><div style="max-width:960px;margin:0 auto">${body}</div></body></html>`;
   const safe = s => String(s || '').replace(/[^a-zA-Z0-9_-]+/g, '-');
   const a = document.createElement('a');
   a.href = URL.createObjectURL(new Blob([html], { type: 'text/html;charset=utf-8' }));

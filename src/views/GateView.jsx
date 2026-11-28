@@ -187,7 +187,7 @@ export function GateView({ data, onReload, onSignOut, onToast, embedded = false 
               className={`p-5 max-md:p-3.5 text-[20px] max-md:text-[15px] font-bold rounded-xl border-2 transition-colors ${
                 pressed
                   ? 'bg-sis-blue border-sis-blue text-white'
-                  : 'bg-white border-[#C5CDD6] text-[#4B5A6D] hover:bg-[#F0F3F8]'
+                  : 'bg-white border-[#C5CDD6] text-[#4A5C73] hover:bg-[#F0F3F8]'
               }`}
             >
               {m === 'Arrival' ? 'ARRIVAL / ENTRANCE' : 'DEPARTURE / EXIT'}
@@ -199,7 +199,7 @@ export function GateView({ data, onReload, onSignOut, onToast, embedded = false 
       <div className="grid grid-cols-[1fr_340px] max-lg:grid-cols-1 gap-4">
         <section
           aria-live="polite"
-          className="bg-white border border-sis-border rounded-xl p-6 max-md:p-4 min-h-120 max-md:min-h-95 flex flex-col items-center justify-center text-center gap-4 shadow-[0_1px_3px_rgba(15,42,92,0.07)]"
+          className="bg-white border border-sis-border rounded-xl p-6 max-md:p-4 min-h-120 max-md:min-h-95 flex flex-col items-center justify-center text-center gap-4 shadow-[0_1px_3px_rgba(11,37,69,0.07)]"
         >
           {view.type === 'ready' ? (
             <>
@@ -211,7 +211,7 @@ export function GateView({ data, onReload, onSignOut, onToast, embedded = false 
                 <div
                   role="img"
                   aria-label="Camera view"
-                  className="w-[min(520px,100%)] h-75 max-md:h-55 bg-[#E1E7EF] rounded-xl relative flex items-center justify-center text-[#4B5A6D] font-medium"
+                  className="w-[min(520px,100%)] h-75 max-md:h-55 bg-[#E1E7EF] rounded-xl relative flex items-center justify-center text-[#4A5C73] font-medium"
                 >
                   <span aria-hidden="true" className="absolute top-4 left-4 w-14 h-14 border-t-4 border-l-4 border-sis-blue" />
                   <span aria-hidden="true" className="absolute bottom-4 right-4 w-14 h-14 border-b-4 border-r-4 border-sis-blue" />
@@ -219,7 +219,7 @@ export function GateView({ data, onReload, onSignOut, onToast, embedded = false 
                 </div>
               )}
               <div className="text-[32px] max-md:text-[24px] leading-10 font-bold">Scan student ID</div>
-              <p className="text-[#4B5A6D]">Hold the QR code inside the frame or scan with a USB reader</p>
+              <p className="text-[#4A5C73]">Hold the QR code inside the frame or scan with a USB reader</p>
               <form
                 onSubmit={e => {
                   e.preventDefault();
@@ -257,12 +257,12 @@ export function GateView({ data, onReload, onSignOut, onToast, embedded = false 
           ) : view.type === 'success' ? (
             <>
               <div className="flex gap-6 items-center text-left flex-wrap justify-center">
-                <div className="w-45 h-55 rounded-lg bg-sis-tint text-[#12408F] font-bold flex items-center justify-center flex-none">
+                <div className="w-45 h-55 rounded-lg bg-sis-tint text-[#0B2545] font-bold flex items-center justify-center flex-none">
                   {initials(view.s.name)}
                 </div>
                 <div>
                   <div className="text-[32px] max-md:text-[24px] leading-10 font-bold">{view.s.name}</div>
-                  <p className="text-[#4B5A6D]">{view.s.id} · {view.s.cls}</p>
+                  <p className="text-[#4A5C73]">{view.s.id} · {view.s.cls}</p>
                   <div className="flex gap-3 my-3">
                     <Chip label={view.mode} big />
                     <Chip label={view.status} big />
@@ -273,18 +273,18 @@ export function GateView({ data, onReload, onSignOut, onToast, embedded = false 
               <AlertBox kind="ok" title="Attendance saved.">
                 {view.notified ? 'Guardian notification queued.' : 'Guardian notifications are turned off for this event.'}
               </AlertBox>
-              <p className="text-[#4B5A6D]">Returning to scan in {plural(view.left, 'second')}</p>
+              <p className="text-[#4A5C73]">Returning to scan in {plural(view.left, 'second')}</p>
               <div className="h-1.5 bg-[#E1E7EF] rounded overflow-hidden w-65" aria-hidden="true">
                 <div className="h-full bg-sis-blue transition-all duration-1000 ease-linear" style={{ width: `${(view.left / 5) * 100}%` }} />
               </div>
             </>
           ) : view.type === 'dup' ? (
             <>
-              <div className="w-30 h-35 rounded-lg bg-sis-tint text-[#12408F] font-bold flex items-center justify-center">
+              <div className="w-30 h-35 rounded-lg bg-sis-tint text-[#0B2545] font-bold flex items-center justify-center">
                 {initials(view.s.name)}
               </div>
               <div className="text-[28px] font-bold">{view.s.name}</div>
-              <p className="text-[#4B5A6D]">{view.s.id} · {view.s.cls}</p>
+              <p className="text-[#4A5C73]">{view.s.id} · {view.s.cls}</p>
               <Chip label="Already scanned today" big kindOverride="Pending" />
               <AlertBox kind="warn" title="No new record created.">
                 First {view.mode.toLowerCase()} recorded at {view.time}. The repeat scan was logged.
@@ -293,17 +293,17 @@ export function GateView({ data, onReload, onSignOut, onToast, embedded = false 
             </>
           ) : view.type === 'invalid' ? (
             <>
-              <div className="text-[32px] font-bold text-[#B42318]">Card not accepted</div>
+              <div className="text-[32px] font-bold text-[#B91C1C]">Card not accepted</div>
               <AlertBox kind="bad" title={view.reason}>Card ID {view.code}</AlertBox>
               <div className="flex gap-3">
                 <Button onClick={() => setView({ type: 'ready' })}>Scan again</Button>
                 <Button variant="secondary" onClick={openManual}>Manual entry</Button>
               </div>
-              <p className="text-[12px] text-[#4B5A6D]">Report deactivated cards to the School Admin.</p>
+              <p className="text-[12px] text-[#4A5C73]">Report deactivated cards to the School Admin.</p>
             </>
           ) : (
             <>
-              <div className="text-[32px] font-bold text-[#B42318]">Cannot reach the server</div>
+              <div className="text-[32px] font-bold text-[#B91C1C]">Cannot reach the server</div>
               <AlertBox kind="bad" title="Scan was not saved.">Check the connection and try again.</AlertBox>
               <div className="flex gap-3">
                 <Button onClick={() => runScan(lastScanRef.current.code, lastScanRef.current.manual)}>Retry</Button>
@@ -318,19 +318,19 @@ export function GateView({ data, onReload, onSignOut, onToast, embedded = false 
             {(data.recent || []).slice(0, 6).map((r, i) => (
               <div key={i} className="flex justify-between items-center gap-3">
                 <div className="flex gap-2.5 items-center min-w-0">
-                  <div className="w-9 h-9 rounded-lg bg-sis-tint text-[#12408F] text-[12px] font-bold flex items-center justify-center flex-none">
+                  <div className="w-9 h-9 rounded-lg bg-sis-tint text-[#0B2545] text-[12px] font-bold flex items-center justify-center flex-none">
                     {initials(r.name)}
                   </div>
                   <div className="min-w-0">
                     <strong className="block truncate">{r.name}</strong>
-                    <div className="text-[12px] text-[#4B5A6D]">{fmtTime(new Date(r.at))} · {r.mode}</div>
+                    <div className="text-[12px] text-[#4A5C73]">{fmtTime(new Date(r.at))} · {r.mode}</div>
                   </div>
                 </div>
                 <Chip label={r.result} />
               </div>
             ))}
             {!(data.recent && data.recent.length) ? (
-              <div className="text-center p-4 text-[#4B5A6D]">No scans recorded today.</div>
+              <div className="text-center p-4 text-[#4A5C73]">No scans recorded today.</div>
             ) : null}
           </div>
         </Card>
@@ -338,7 +338,7 @@ export function GateView({ data, onReload, onSignOut, onToast, embedded = false 
 
       <div className="flex justify-between items-center flex-wrap gap-3">
         <Button variant="secondary" onClick={openManual}>Manual entry</Button>
-        <span className="text-[12px] text-[#4B5A6D]">
+        <span className="text-[12px] text-[#4A5C73]">
           Today: {counts.arr || 0} arrivals · {counts.dep || 0} departures (window {fmtHM(cfg.arrOpen)}–{fmtHM(cfg.arrClose)}, late after {fmtHM(cfg.lateAfter)})
         </span>
       </div>
@@ -350,7 +350,7 @@ export function GateView({ data, onReload, onSignOut, onToast, embedded = false 
       >
         {manualStep === 1 ? (
           <>
-            <p className="text-[12px] text-[#4B5A6D]">Use for a forgotten or damaged card, or an authorized exception.</p>
+            <p className="text-[12px] text-[#4A5C73]">Use for a forgotten or damaged card, or an authorized exception.</p>
             <Field label="Search student" id="msearch">
               <input
                 id="msearch"
@@ -413,7 +413,7 @@ export function GateView({ data, onReload, onSignOut, onToast, embedded = false 
           </>
         ) : manualStep === 2 ? (
           <>
-            <p className="text-[#4B5A6D]">
+            <p className="text-[#4A5C73]">
               Record <strong>{manualStu ? manualStu.name : manualVals.sid}</strong> as{' '}
               <strong>{manualVals.type.toLowerCase()}</strong> ({manualVals.reason}). This is saved in the audit log with your name.
             </p>

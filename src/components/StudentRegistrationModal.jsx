@@ -310,12 +310,12 @@ export function StudentRegistrationModal({ open, draftStudent, data, onClose, on
                 onClick={() => setStep(idx)}
                 className={`px-3 py-2.5 border-b-[3px] -mb-px whitespace-nowrap text-[13px] flex items-center gap-1.5 transition-colors ${
                   active
-                    ? 'border-b-sis-blue text-[#12408F] font-bold'
-                    : 'border-b-transparent text-[#4B5A6D] font-medium hover:text-[#0F1B2D]'
+                    ? 'border-b-sis-blue text-[#0B2545] font-bold'
+                    : 'border-b-transparent text-[#4A5C73] font-medium hover:text-[#0B2545]'
                 }`}
               >
                 <span>{label}</span>
-                {hasErr ? <span aria-label="has errors" className="w-2 h-2 rounded-full bg-[#D92D20]" /> : null}
+                {hasErr ? <span aria-label="has errors" className="w-2 h-2 rounded-full bg-[#DC2626]" /> : null}
               </button>
             );
           })}
@@ -338,13 +338,13 @@ export function StudentRegistrationModal({ open, draftStudent, data, onClose, on
                   className="w-24 h-28 rounded-lg object-cover border border-sis-border flex-none"
                 />
               ) : (
-                <div className="w-24 h-28 rounded-lg bg-sis-tint text-[#12408F] text-[12px] font-semibold flex items-center justify-center text-center p-2 flex-none">
+                <div className="w-24 h-28 rounded-lg bg-sis-tint text-[#0B2545] text-[12px] font-semibold flex items-center justify-center text-center p-2 flex-none">
                   No photo
                 </div>
               )}
               <div className="flex-1 min-w-55 flex flex-col gap-1.5">
-                <label htmlFor="stu-photo" className="text-[12px] font-semibold text-[#4B5A6D]">
-                  Student Photograph <span className="text-[#B42318]">*</span> (Required by school policy)
+                <label htmlFor="stu-photo" className="text-[12px] font-semibold text-[#4A5C73]">
+                  Student Photograph <span className="text-[#B91C1C]">*</span> (Required by school policy)
                 </label>
                 <input
                   id="stu-photo"
@@ -353,10 +353,10 @@ export function StudentRegistrationModal({ open, draftStudent, data, onClose, on
                   onChange={handlePhotoUpload}
                   className="text-[13px] file:mr-3 file:py-1.5 file:px-3 file:rounded-lg file:border file:border-[#C5CDD6] file:bg-white file:text-[13px] file:font-semibold"
                 />
-                <span className="text-[12px] text-[#4B5A6D]">
+                <span className="text-[12px] text-[#4A5C73]">
                   Also serves as the Passport Photograph document. Resized automatically.
                 </span>
-                {errs.ph ? <span className="text-[12px] text-[#B42318] font-medium">{errs.ph}</span> : null}
+                {errs.ph ? <span className="text-[12px] text-[#B91C1C] font-medium">{errs.ph}</span> : null}
               </div>
             </div>
 
@@ -413,7 +413,7 @@ export function StudentRegistrationModal({ open, draftStudent, data, onClose, on
               <Field label="Admission Status (System-managed)" id="reg-astat">
                 <div className="h-11.5 flex items-center">
                   <Chip label={draftStudent?.status === 'Draft' ? 'Draft' : 'Draft'} kindOverride="Draft" />
-                  <span className="text-[12px] text-[#4B5A6D] ml-2">Becomes Active once registered</span>
+                  <span className="text-[12px] text-[#4A5C73] ml-2">Becomes Active once registered</span>
                 </div>
               </Field>
             </div>
@@ -638,37 +638,37 @@ export function StudentRegistrationModal({ open, draftStudent, data, onClose, on
                   ) : null}
                   <div>
                     <strong className="block">{fullName}</strong>
-                    <span className="text-[12px] text-[#4B5A6D]">{form.gender || '—'} · DOB {form.dob || '—'}</span>
+                    <span className="text-[12px] text-[#4A5C73]">{form.gender || '—'} · DOB {form.dob || '—'}</span>
                   </div>
                 </div>
-                <div className="text-[12px] text-[#4B5A6D]">
+                <div className="text-[12px] text-[#4A5C73]">
                   {form.nationality}{form.stateOrigin ? ` · ${form.stateOrigin}` : ''}{form.lga ? ` (${form.lga})` : ''}
                 </div>
-                <div className="text-[12px] text-[#4B5A6D]">{form.address || '—'}</div>
+                <div className="text-[12px] text-[#4A5C73]">{form.address || '—'}</div>
               </SummaryCard>
 
               <SummaryCard title="Admission Details" onEdit={() => setStep(1)}>
                 <div className="text-[13px]"><strong>{targetClass}</strong> ({form.section}) · {form.boarding}</div>
-                <div className="text-[12px] text-[#4B5A6D]">{form.session} · {form.term}</div>
-                <div className="text-[12px] text-[#4B5A6D]">Type: {form.admissionType} · Date: {form.admissionDate}</div>
-                {form.prevSchool ? <div className="text-[12px] text-[#4B5A6D]">Previous school: {form.prevSchool}</div> : null}
+                <div className="text-[12px] text-[#4A5C73]">{form.session} · {form.term}</div>
+                <div className="text-[12px] text-[#4A5C73]">Type: {form.admissionType} · Date: {form.admissionDate}</div>
+                {form.prevSchool ? <div className="text-[12px] text-[#4A5C73]">Previous school: {form.prevSchool}</div> : null}
               </SummaryCard>
 
               <SummaryCard title="Parent & Guardian" onEdit={() => setStep(2)}>
                 <div className="text-[13px]"><strong>{form.guardian.name || '—'}</strong> ({form.guardian.rel})</div>
-                <div className="text-[12px] text-[#4B5A6D]">{form.guardian.phone || '—'} · {form.guardian.email || '—'}</div>
-                <div className="text-[12px] text-[#4B5A6D]">Emergency: {form.guardian.emergName || '—'} ({form.guardian.emergPhone || '—'})</div>
+                <div className="text-[12px] text-[#4A5C73]">{form.guardian.phone || '—'} · {form.guardian.email || '—'}</div>
+                <div className="text-[12px] text-[#4A5C73]">Emergency: {form.guardian.emergName || '—'} ({form.guardian.emergPhone || '—'})</div>
               </SummaryCard>
 
               <SummaryCard title="Medical & Documents" onEdit={() => setStep(3)}>
-                <div className="text-[12px] text-[#4B5A6D]">
+                <div className="text-[12px] text-[#4A5C73]">
                   Blood: {form.medical.bloodGroup || '—'} · Genotype: {form.medical.genotype || '—'}
                 </div>
-                <div className="text-[12px] text-[#4B5A6D]">
+                <div className="text-[12px] text-[#4A5C73]">
                   Passport: {form.documents.passport || (form.photo ? 'Attached' : 'Missing')} · Birth cert: {form.documents.birthCert || 'Not attached'}
                 </div>
                 {form.admissionType === 'Transfer' ? (
-                  <div className="text-[12px] text-[#4B5A6D]">
+                  <div className="text-[12px] text-[#4A5C73]">
                     Prev result: {form.documents.prevResult || 'Missing'} · Transfer cert: {form.documents.transferCert || 'Missing'}
                   </div>
                 ) : null}
@@ -681,19 +681,19 @@ export function StudentRegistrationModal({ open, draftStudent, data, onClose, on
                 <input type="checkbox" checked={form.confirmation.accurate} onChange={e => setConf('accurate', e.target.checked)} className="mt-1" />
                 <span>I confirm that all information supplied in this registration is accurate and complete.</span>
               </label>
-              {errs.conf_acc ? <span className="text-[12px] text-[#B42318] font-medium">{errs.conf_acc}</span> : null}
+              {errs.conf_acc ? <span className="text-[12px] text-[#B91C1C] font-medium">{errs.conf_acc}</span> : null}
 
               <label className="flex gap-2 items-start cursor-pointer">
                 <input type="checkbox" checked={form.confirmation.rules} onChange={e => setConf('rules', e.target.checked)} className="mt-1" />
                 <span>I agree to the school&apos;s rules, regulations, and code of conduct.</span>
               </label>
-              {errs.conf_rules ? <span className="text-[12px] text-[#B42318] font-medium">{errs.conf_rules}</span> : null}
+              {errs.conf_rules ? <span className="text-[12px] text-[#B91C1C] font-medium">{errs.conf_rules}</span> : null}
 
               <label className="flex gap-2 items-start cursor-pointer">
                 <input type="checkbox" checked={form.confirmation.dataConsent} onChange={e => setConf('dataConsent', e.target.checked)} className="mt-1" />
                 <span>I consent to applicable student data processing for attendance, results, and school communications.</span>
               </label>
-              {errs.conf_data ? <span className="text-[12px] text-[#B42318] font-medium">{errs.conf_data}</span> : null}
+              {errs.conf_data ? <span className="text-[12px] text-[#B91C1C] font-medium">{errs.conf_data}</span> : null}
 
               <Field label="Parent/Guardian Name (Confirmation) *" id="reg-conf-name" error={errs.conf_name}>
                 <div className="flex gap-2">
@@ -754,8 +754,8 @@ function DocumentRow({ id, label, value, error, accept, onFile, onClear }) {
     <div className="flex justify-between items-center gap-3 flex-wrap p-3 rounded-lg border border-sis-border bg-white">
       <div className="min-w-0 flex-1">
         <label htmlFor={id} className="block text-[13px] font-semibold">{label}</label>
-        <div className="text-[12px] text-[#4B5A6D]">{value || 'No file attached'}</div>
-        {error ? <span className="text-[12px] text-[#B42318] font-medium">{error}</span> : null}
+        <div className="text-[12px] text-[#4A5C73]">{value || 'No file attached'}</div>
+        {error ? <span className="text-[12px] text-[#B91C1C] font-medium">{error}</span> : null}
       </div>
       <div className="flex items-center gap-2">
         <input
@@ -768,7 +768,7 @@ function DocumentRow({ id, label, value, error, accept, onFile, onClear }) {
           }}
           className="text-[12px] max-w-50 file:mr-2 file:py-1 file:px-2.5 file:rounded-md file:border file:border-[#C5CDD6] file:bg-white file:text-[12px] file:font-semibold"
         />
-        {value ? <Button variant="ghost" size="sm" onClick={onClear}>Clear</Button> : null}
+        {value ? <Button variant="dangerSoft" size="sm" onClick={onClear}>Clear</Button> : null}
       </div>
     </div>
   );
@@ -778,8 +778,8 @@ function SummaryCard({ title, onEdit, children }) {
   return (
     <div className="p-3.5 rounded-xl border border-sis-border bg-white flex flex-col gap-1.5">
       <div className="flex justify-between items-center gap-2">
-        <strong className="text-[13px] text-[#12408F]">{title}</strong>
-        <button type="button" onClick={onEdit} className="text-[12px] text-sis-blue underline">
+        <strong className="text-[13px] text-[#0B2545]">{title}</strong>
+        <button type="button" onClick={onEdit} className="text-[12px] text-sis-azure hover:text-sis-azure-hover underline">
           Edit
         </button>
       </div>
@@ -808,7 +808,7 @@ export function RegistrationConfirmationModal({ confirmation, schoolName, onClos
           ['Registered At', fmtStamp(confirmation.registeredAt)]
         ]}
       />
-      <div className="p-3 rounded-lg bg-sis-bg border border-sis-border text-[12px] text-[#4B5A6D]">
+      <div className="p-3 rounded-lg bg-sis-bg border border-sis-border text-[12px] text-[#4A5C73]">
         Profile created, assigned to {confirmation.cls}, linked to guardian, enrolled for {confirmation.term}, added to the class attendance register, and enabled for examination and result processing.
       </div>
       <div className="flex justify-end gap-2 flex-wrap no-print">

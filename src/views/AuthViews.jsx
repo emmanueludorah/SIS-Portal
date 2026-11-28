@@ -9,7 +9,7 @@ function GoogleButton({ label, onClick, disabled }) {
       type="button"
       disabled={disabled}
       onClick={onClick}
-      className="w-full min-h-10.5 px-4 rounded-lg border border-[#C5CDD6] bg-white hover:bg-[#F7F9FD] text-[#0F1B2D] font-semibold text-[14px] inline-flex items-center justify-center gap-2.5 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
+      className="w-full min-h-10.5 px-4 rounded-lg border border-[#C5CDD6] bg-white hover:bg-[#F8FBFC] text-[#0B2545] font-semibold text-[14px] inline-flex items-center justify-center gap-2.5 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
     >
       <svg className="w-4.5 h-4.5 flex-none" viewBox="0 0 24 24" aria-hidden="true">
         <path fill="#4285F4" d="M23.49 12.27c0-.79-.07-1.54-.19-2.27H12v4.51h6.47a5.54 5.54 0 0 1-2.4 3.63v3h3.88c2.27-2.09 3.54-5.17 3.54-8.87Z" />
@@ -29,7 +29,7 @@ export function SplashView() {
       aria-label="Loading SIS"
       className="sis-splash min-h-screen bg-sis-navy text-white flex flex-col items-center justify-center gap-4"
     >
-      <div className="w-24 h-24 rounded-3xl bg-white text-sis-blue flex items-center justify-center text-[36px] font-extrabold shadow-[0_12px_32px_rgba(0,0,0,0.2)]">
+      <div className="w-24 h-24 rounded-3xl bg-white text-sis-navy flex items-center justify-center text-[36px] font-extrabold shadow-[0_12px_32px_rgba(0,0,0,0.2)]">
         SIS
       </div>
       <h1 className="text-[24px] font-bold text-white m-0">School Information System</h1>
@@ -276,20 +276,23 @@ export function AuthViews({ auth, setAuth, tokenInfo, clearTokenInfo, devLinks, 
 
   return (
     <div className="min-h-screen grid grid-cols-[1.05fr_1fr] max-md:grid-cols-1">
-      <div className="bg-sis-navy text-white p-12 max-md:p-6 flex flex-col justify-between gap-8 max-md:gap-4 relative overflow-hidden">
-        <div aria-hidden="true" className="absolute rounded-full bg-white/[0.07] w-105 h-105 -right-35 -top-30" />
-        <div aria-hidden="true" className="absolute rounded-full bg-white/[0.07] w-75 h-75 -left-25 -bottom-22.5" />
+      <div className="bg-linear-to-br from-sis-navy via-[#0E3157] to-[#0B4A63] text-white p-12 max-md:p-6 flex flex-col justify-between gap-8 max-md:gap-4 relative overflow-hidden">
+        <div aria-hidden="true" className="absolute rounded-full bg-sis-blue/25 blur-3xl w-105 h-105 -right-35 -top-30" />
+        <div aria-hidden="true" className="absolute rounded-full border border-white/10 w-130 h-130 -right-50 -top-45" />
+        <div aria-hidden="true" className="absolute rounded-full bg-sis-azure/20 blur-3xl w-75 h-75 -left-25 -bottom-22.5" />
+        <div aria-hidden="true" className="absolute rounded-full border border-dashed border-white/12 w-95 h-95 -left-40 -bottom-40" />
 
         <div className="relative z-10 flex items-center gap-3 text-[16px]">
-          <span className="w-10 h-10 rounded-xl bg-white text-sis-blue font-extrabold text-[15px] flex items-center justify-center flex-none">
+          <span className="relative w-10 h-10 rounded-xl bg-white text-sis-navy font-extrabold text-[15px] flex items-center justify-center flex-none shadow-[0_8px_22px_-6px_rgba(15,157,168,0.9)]">
             SIS
+            <span aria-hidden="true" className="absolute -top-1 -right-1 w-3 h-3 rounded-full bg-sis-blue border-2 border-sis-navy" />
           </span>
           <strong>School Information System</strong>
         </div>
 
         <div className="relative z-10">
           <h2 className="text-[34px] max-md:text-[24px] leading-10.5 max-md:leading-7.5 font-bold tracking-[-0.01em] text-white max-w-115 mb-6 max-md:mb-3">
-            Every student, every day, in one place.
+            Every student, every day, in one place<span className="text-sis-accent">.</span>
           </h2>
           <ul className="list-none m-0 p-0 flex flex-col gap-4 max-w-115 max-md:hidden">
             {[
@@ -298,7 +301,7 @@ export function AuthViews({ auth, setAuth, tokenInfo, clearTokenInfo, devLinks, 
               ['3', 'Computer-based tests', 'with built-in integrity checks']
             ].map(([n, b, rest]) => (
               <li key={n} className="flex gap-3 items-start leading-5.5 text-white">
-                <i className="not-italic w-7 h-7 rounded-full bg-sis-navy/40 border border-white/25 flex items-center justify-center font-bold flex-none">
+                <i className="not-italic w-7 h-7 rounded-full bg-sis-blue text-white shadow-[0_0_0_4px_rgba(15,157,168,0.25)] flex items-center justify-center font-bold text-[13px] flex-none">
                   {n}
                 </i>
                 <span><b>{b}</b> {rest}</span>
@@ -313,15 +316,15 @@ export function AuthViews({ auth, setAuth, tokenInfo, clearTokenInfo, devLinks, 
       </div>
 
       <div className="flex flex-col items-center justify-center gap-4 px-6 py-8 bg-sis-bg">
-        <div className={`bg-white border border-sis-border rounded-xl w-full ${auth === 'signup' ? 'max-w-125' : 'max-w-110'} p-8 max-md:p-5 flex flex-col gap-4 shadow-[0_1px_3px_rgba(15,42,92,0.07)]`}>
+        <div className={`bg-white border border-sis-border rounded-xl w-full ${auth === 'signup' ? 'max-w-125' : 'max-w-110'} p-8 max-md:p-5 flex flex-col gap-4 shadow-[0_1px_3px_rgba(11,37,69,0.07)]`}>
           <div className="flex justify-between items-center gap-3">
             <div className="flex gap-3 items-center">
-              <span className="font-bold text-[22px] text-sis-blue">SIS</span>
+              <span className="font-bold text-[22px] text-sis-navy">SIS</span>
               <div>
                 <strong className="block">
                   {auth === 'invite' ? 'Welcome' : auth === 'signup' ? 'Register your school' : 'Welcome back'}
                 </strong>
-                <div className="text-[12px] text-[#4B5A6D]">
+                <div className="text-[12px] text-[#4A5C73]">
                   {tokenInfo?.school || 'School Information System'}
                 </div>
               </div>
@@ -340,7 +343,7 @@ export function AuthViews({ auth, setAuth, tokenInfo, clearTokenInfo, devLinks, 
           {auth === 'forgot' ? (
             <>
               <h1 className="text-[24px] leading-8 font-bold">Forgot your password?</h1>
-              <p className="text-[#4B5A6D]">Enter your email address and we will send a reset link.</p>
+              <p className="text-[#4A5C73]">Enter your email address and we will send a reset link.</p>
               <form onSubmit={handleForgot} noValidate className="flex flex-col gap-4">
                 <Field label="Email address" id="em" error={errs.em}>
                   <input id="em" type="email" autoComplete="username" placeholder="you@gmail.com or name@school.edu" className={inputCls(errs.em)} value={em} onChange={e => setEm(e.target.value)} />
@@ -358,7 +361,7 @@ export function AuthViews({ auth, setAuth, tokenInfo, clearTokenInfo, devLinks, 
               {devLink ? (
                 <AlertBox kind="info" title="Development mode">
                   No email provider is configured, so the email was printed in the server console.{' '}
-                  <a href={devLink} className="text-sis-blue underline">Open the reset link</a>.
+                  <a href={devLink} className="text-sis-azure hover:text-sis-azure-hover underline">Open the reset link</a>.
                 </AlertBox>
               ) : null}
               <Button variant="ghost" onClick={() => goAuth('signin')}>Back to sign in</Button>
@@ -366,7 +369,7 @@ export function AuthViews({ auth, setAuth, tokenInfo, clearTokenInfo, devLinks, 
           ) : auth === 'reset' ? (
             <>
               <h1 className="text-[24px] leading-8 font-bold">Set a new password</h1>
-              <p className="text-[12px] text-[#4B5A6D]">For {tokenInfo?.email || ''}</p>
+              <p className="text-[12px] text-[#4A5C73]">For {tokenInfo?.email || ''}</p>
               {errs.top ? <AlertBox kind="bad" title={errs.top.t}>{errs.top.m}</AlertBox> : null}
               <form onSubmit={handleReset} noValidate className="flex flex-col gap-4">
                 <Field label="New password" id="pw" error={errs.pw}>
@@ -390,7 +393,7 @@ export function AuthViews({ auth, setAuth, tokenInfo, clearTokenInfo, devLinks, 
           ) : auth === 'invite' ? (
             <>
               <h1 className="text-[24px] leading-8 font-bold">Activate your account</h1>
-              <p className="text-[#4B5A6D]">
+              <p className="text-[#4A5C73]">
                 {tokenInfo?.by ? `${tokenInfo.by} invited you` : 'You have been invited'} to join{' '}
                 {tokenInfo?.school} as a <strong>{tokenInfo?.role}</strong>.
               </p>
@@ -410,7 +413,7 @@ export function AuthViews({ auth, setAuth, tokenInfo, clearTokenInfo, devLinks, 
                   <input type="checkbox" checked={terms} onChange={e => setTerms(e.target.checked)} className="mt-1" />
                   <span>I accept the school&apos;s acceptable use and privacy terms.</span>
                 </label>
-                {errs.terms ? <span className="text-[12px] text-[#B42318] font-medium">{errs.terms}</span> : null}
+                {errs.terms ? <span className="text-[12px] text-[#B91C1C] font-medium">{errs.terms}</span> : null}
                 <Button type="submit" disabled={busy}>{busy ? 'Activating…' : 'Activate account'}</Button>
               </form>
             </>
@@ -452,7 +455,7 @@ export function AuthViews({ auth, setAuth, tokenInfo, clearTokenInfo, devLinks, 
             <>
               <div>
                 <h1 className="text-[24px] leading-8 font-bold m-0">Create school account</h1>
-                <p className="text-[#4B5A6D] mt-1 mb-0">
+                <p className="text-[#4A5C73] mt-1 mb-0">
                   Start your {authConfig?.trialDays || 30}-day free trial. No card needed. Sign up with Google or any email address.
                 </p>
               </div>
@@ -460,7 +463,7 @@ export function AuthViews({ auth, setAuth, tokenInfo, clearTokenInfo, devLinks, 
 
               <GoogleButton label="Sign up with Google" onClick={() => openGoogleAuth('signup')} disabled={busy} />
 
-              <div className="flex items-center gap-3 text-[12px] text-[#4B5A6D]" aria-hidden="true">
+              <div className="flex items-center gap-3 text-[12px] text-[#4A5C73]" aria-hidden="true">
                 <span className="flex-1 h-px bg-sis-border" />
                 <span>or register with email</span>
                 <span className="flex-1 h-px bg-sis-border" />
@@ -513,7 +516,7 @@ export function AuthViews({ auth, setAuth, tokenInfo, clearTokenInfo, devLinks, 
                       />
                     </label>
                     {schoolLogo ? (
-                      <button type="button" onClick={() => setSchoolLogo('')} className="text-[12px] text-[#4B5A6D] hover:underline bg-transparent border-0 p-0 cursor-pointer">
+                      <button type="button" onClick={() => setSchoolLogo('')} className="text-[12px] text-[#4A5C73] hover:underline bg-transparent border-0 p-0 cursor-pointer">
                         Remove
                       </button>
                     ) : null}
@@ -570,16 +573,16 @@ export function AuthViews({ auth, setAuth, tokenInfo, clearTokenInfo, devLinks, 
                   <input type="checkbox" checked={terms} onChange={e => setTerms(e.target.checked)} className="mt-1" />
                   <span>I agree to the SIS terms of service and student data privacy policy.</span>
                 </label>
-                {errs.terms ? <span className="text-[12px] text-[#B42318] font-medium">{errs.terms}</span> : null}
+                {errs.terms ? <span className="text-[12px] text-[#B91C1C] font-medium">{errs.terms}</span> : null}
                 <Button type="submit" disabled={busy}>{busy ? 'Creating account…' : 'Create school account'}</Button>
               </form>
 
-              <div className="text-center text-[13px] text-[#4B5A6D] pt-1 border-t border-sis-border">
+              <div className="text-center text-[13px] text-[#4A5C73] pt-1 border-t border-sis-border">
                 Already registered?{' '}
                 <button
                   type="button"
                   onClick={() => goAuth('signin')}
-                  className="text-sis-blue font-semibold hover:underline bg-transparent border-0 p-0 cursor-pointer"
+                  className="text-sis-azure hover:text-sis-azure-hover font-semibold hover:underline bg-transparent border-0 p-0 cursor-pointer"
                 >
                   Sign in
                 </button>
@@ -588,10 +591,10 @@ export function AuthViews({ auth, setAuth, tokenInfo, clearTokenInfo, devLinks, 
           ) : (
             <>
               <h1 className="text-[24px] leading-8 font-bold">Sign in</h1>
-              <p className="text-[#4B5A6D]">Sign in with your Gmail, school email, or Google account.</p>
+              <p className="text-[#4A5C73]">Sign in with your Gmail, school email, or Google account.</p>
               {errs.top ? <AlertBox kind="bad" title={errs.top.t}>{errs.top.m}</AlertBox> : null}
               <GoogleButton label="Continue with Google" onClick={() => openGoogleAuth('signin')} disabled={busy} />
-              <div className="flex items-center gap-3 text-[12px] text-[#4B5A6D]" aria-hidden="true">
+              <div className="flex items-center gap-3 text-[12px] text-[#4A5C73]" aria-hidden="true">
                 <span className="flex-1 h-px bg-sis-border" />
                 <span>or with email</span>
                 <span className="flex-1 h-px bg-sis-border" />
@@ -628,18 +631,18 @@ export function AuthViews({ auth, setAuth, tokenInfo, clearTokenInfo, devLinks, 
                   <button
                     type="button"
                     onClick={() => goAuth('forgot')}
-                    className="text-[14px] font-semibold text-[#B54708] hover:text-[#93370D] hover:underline bg-transparent border-0 p-1 cursor-pointer"
+                    className="text-[14px] font-semibold text-sis-azure hover:text-sis-azure-hover hover:underline bg-transparent border-0 p-1 cursor-pointer"
                   >
                     Forgot password?
                   </button>
                 </div>
               </form>
-              <div className="text-center text-[13px] text-[#4B5A6D] pt-1 border-t border-sis-border">
+              <div className="text-center text-[13px] text-[#4A5C73] pt-1 border-t border-sis-border">
                 New school on SIS?{' '}
                 <button
                   type="button"
                   onClick={() => goAuth('signup')}
-                  className="text-sis-blue font-semibold hover:underline bg-transparent border-0 p-0 cursor-pointer"
+                  className="text-sis-azure hover:text-sis-azure-hover font-semibold hover:underline bg-transparent border-0 p-0 cursor-pointer"
                 >
                   Create a school account
                 </button>
@@ -712,7 +715,7 @@ export function AuthViews({ auth, setAuth, tokenInfo, clearTokenInfo, devLinks, 
                   <input type="checkbox" checked={gForm.terms} onChange={e => setGForm(f => ({ ...f, terms: e.target.checked }))} className="mt-1" />
                   <span>I agree to the SIS terms of service and student data privacy policy.</span>
                 </label>
-                {gErrs.terms ? <span className="text-[12px] text-[#B42318] font-medium">{gErrs.terms}</span> : null}
+                {gErrs.terms ? <span className="text-[12px] text-[#B91C1C] font-medium">{gErrs.terms}</span> : null}
               </>
             ) : null}
             <div className="flex justify-end gap-3 pt-1">
@@ -725,13 +728,13 @@ export function AuthViews({ auth, setAuth, tokenInfo, clearTokenInfo, devLinks, 
         </Modal>
 
         {devLinks && (auth === 'signin' || auth === 'signup') ? (
-          <div className="border border-dashed border-[#C5CDD6] rounded-xl px-4 py-3 bg-white w-full max-w-190 text-[12px] text-[#4B5A6D]">
+          <div className="border border-dashed border-[#C5CDD6] rounded-xl px-4 py-3 bg-white w-full max-w-190 text-[12px] text-[#4A5C73]">
             <strong>Sample data:</strong> password <code className="bg-[#F0F3F8] px-1.5 py-0.5 rounded">demo1234</code> for{' '}
             super@sis.app · admin@greenfield.sch · teacher@greenfield.sch · student@greenfield.sch
           </div>
         ) : null}
 
-        <p className="text-[12px] text-[#4B5A6D] text-center">
+        <p className="text-[12px] text-[#4A5C73] text-center">
           Parents get SMS and email notifications and do not need an account.
         </p>
       </div>

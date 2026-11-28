@@ -72,7 +72,7 @@ export function SchoolCalendar({ events = [], canDelete = false, onDeleteEvent }
             </div>
           }
         >
-          <div className="grid grid-cols-7 gap-1 text-center text-[11px] font-semibold text-[#4B5A6D]">
+          <div className="grid grid-cols-7 gap-1 text-center text-[11px] font-semibold text-[#4A5C73]">
             {WEEKDAYS.map(w => (
               <div key={w} className="py-1">{w}</div>
             ))}
@@ -101,7 +101,7 @@ export function SchoolCalendar({ events = [], canDelete = false, onDeleteEvent }
                 >
                   <span
                     className={`text-[12px] leading-5 font-semibold inline-flex w-6 h-6 items-center justify-center rounded-full ${
-                      isToday ? 'bg-sis-blue text-white' : 'text-[#0F1B2D]'
+                      isToday ? 'bg-sis-blue text-white' : 'text-[#0B2545]'
                     }`}
                   >
                     {dayNum}
@@ -113,13 +113,13 @@ export function SchoolCalendar({ events = [], canDelete = false, onDeleteEvent }
                         e.stopPropagation();
                         setSelectedId(ev.id);
                       }}
-                      className="block w-full truncate text-[10px] font-semibold px-1.5 py-0.5 rounded bg-sis-tint text-[#12408F]"
+                      className="block w-full truncate text-[10px] font-semibold px-1.5 py-0.5 rounded bg-sis-tint text-[#0B2545]"
                     >
                       {ev.title}
                     </span>
                   ))}
                   {dayEvents.length > 2 ? (
-                    <span className="text-[10px] text-[#4B5A6D] font-medium">+{dayEvents.length - 2} more</span>
+                    <span className="text-[10px] text-[#4A5C73] font-medium">+{dayEvents.length - 2} more</span>
                   ) : null}
                 </button>
               );
@@ -134,10 +134,10 @@ export function SchoolCalendar({ events = [], canDelete = false, onDeleteEvent }
                 <h3 className="text-[18px] font-bold text-sis-navy m-0">{selectedEvent.title}</h3>
                 <Chip label={selectedEvent.category || 'General'} kindOverride="Info" />
               </div>
-              <div className="flex flex-col gap-1.5 text-[13px] text-[#4B5A6D]">
+              <div className="flex flex-col gap-1.5 text-[13px] text-[#4A5C73]">
                 <div className="flex items-center gap-2">
                   <CalendarDays className="w-4 h-4 text-sis-blue flex-none" />
-                  <span><strong className="text-[#0F1B2D]">{fmtDay(selectedEvent.eventDate)}</strong></span>
+                  <span><strong className="text-[#0B2545]">{fmtDay(selectedEvent.eventDate)}</strong></span>
                 </div>
                 {selectedEvent.startTime ? (
                   <div className="flex items-center gap-2">
@@ -155,10 +155,10 @@ export function SchoolCalendar({ events = [], canDelete = false, onDeleteEvent }
                   </div>
                 ) : null}
               </div>
-              <div className="bg-sis-zebra border border-sis-border rounded-xl p-3.5 text-[13px] text-[#0F1B2D] whitespace-pre-wrap">
+              <div className="bg-sis-zebra border border-sis-border rounded-xl p-3.5 text-[13px] text-[#0B2545] whitespace-pre-wrap">
                 {selectedEvent.description}
               </div>
-              <div className="flex items-center justify-between text-[12px] text-[#4B5A6D] pt-1 border-t border-sis-border">
+              <div className="flex items-center justify-between text-[12px] text-[#4A5C73] pt-1 border-t border-sis-border">
                 <span>Audience: {selectedEvent.audience || 'All'} · By {selectedEvent.createdBy || 'School Admin'}</span>
                 {canDelete && onDeleteEvent ? (
                   <button
@@ -166,7 +166,7 @@ export function SchoolCalendar({ events = [], canDelete = false, onDeleteEvent }
                     title="Delete event"
                     aria-label={`Delete ${selectedEvent.title}`}
                     onClick={() => onDeleteEvent(selectedEvent)}
-                    className="inline-flex items-center justify-center text-[#D92D20] hover:text-[#B42318] hover:bg-[#FDE3E1] rounded-md p-1.5 bg-transparent border-0 cursor-pointer"
+                    className="inline-flex items-center justify-center w-8 h-8 rounded-lg bg-sis-danger-tint text-sis-danger border border-[#FECACA] hover:bg-sis-danger hover:text-white hover:border-transparent transition-colors cursor-pointer flex-none"
                   >
                     <Trash2 className="w-4 h-4" aria-hidden="true" />
                   </button>
@@ -192,16 +192,16 @@ export function SchoolCalendar({ events = [], canDelete = false, onDeleteEvent }
               >
                 <div className="min-w-0 flex-1">
                   <div className="flex items-center gap-2 flex-wrap">
-                    <strong className="text-[#0F1B2D]">{ev.title}</strong>
+                    <strong className="text-[#0B2545]">{ev.title}</strong>
                     <Chip label={ev.category || 'General'} kindOverride="Info" />
                     {ev.audience && ev.audience !== 'All' ? <Chip label={ev.audience} kindOverride="Scheduled" /> : null}
                   </div>
-                  <div className="text-[12px] text-[#4B5A6D] mt-0.5">
+                  <div className="text-[12px] text-[#4A5C73] mt-0.5">
                     {fmtDay(ev.eventDate)}
                     {ev.startTime ? ` · ${ev.startTime}${ev.endTime ? `–${ev.endTime}` : ''}` : ''}
                     {ev.location ? ` · ${ev.location}` : ''}
                   </div>
-                  <p className="text-[13px] text-[#0F1B2D] mt-1 mb-0 line-clamp-2">{ev.description}</p>
+                  <p className="text-[13px] text-[#0B2545] mt-1 mb-0 line-clamp-2">{ev.description}</p>
                 </div>
                 {canDelete && onDeleteEvent ? (
                   <button
@@ -212,7 +212,7 @@ export function SchoolCalendar({ events = [], canDelete = false, onDeleteEvent }
                       e.stopPropagation();
                       onDeleteEvent(ev);
                     }}
-                    className="inline-flex items-center justify-center text-[#D92D20] hover:text-[#B42318] hover:bg-[#FDE3E1] rounded-md p-1.5 bg-transparent border-0 cursor-pointer flex-none"
+                    className="inline-flex items-center justify-center w-8 h-8 rounded-lg bg-sis-danger-tint text-sis-danger border border-[#FECACA] hover:bg-sis-danger hover:text-white hover:border-transparent transition-colors cursor-pointer flex-none flex-none"
                   >
                     <Trash2 className="w-4 h-4" aria-hidden="true" />
                   </button>

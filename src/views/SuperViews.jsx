@@ -162,7 +162,7 @@ export function SuperViews({ screen, data, onNav, onReload, onToast }) {
                 <tr key={s.id}>
                   <td>
                     <strong>{s.name}</strong>
-                    <div className="text-[12px] text-[#4B5A6D]">{s.admin}</div>
+                    <div className="text-[12px] text-[#4A5C73]">{s.admin}</div>
                   </td>
                   <td>{s.city}</td>
                   <td>{s.plan}</td>
@@ -170,8 +170,8 @@ export function SuperViews({ screen, data, onNav, onReload, onToast }) {
                   <td className="text-center">{s.staff}</td>
                   <td>
                     <Chip label={s.status} />
-                    {s.status === 'Trial' && s.trialEnds ? <div className="text-[11px] text-[#4B5A6D] mt-1">Trial ends {fmtDay(s.trialEnds)}</div> : null}
-                    {s.status === 'Suspended' && s.suspendedReason ? <div className="text-[11px] text-[#4B5A6D] mt-1">{s.suspendedReason === 'trial' ? 'Trial ended, unpaid' : s.suspendedReason === 'billing' ? 'Unpaid invoice' : 'Suspended by you'}</div> : null}
+                    {s.status === 'Trial' && s.trialEnds ? <div className="text-[11px] text-[#4A5C73] mt-1">Trial ends {fmtDay(s.trialEnds)}</div> : null}
+                    {s.status === 'Suspended' && s.suspendedReason ? <div className="text-[11px] text-[#4A5C73] mt-1">{s.suspendedReason === 'trial' ? 'Trial ended, unpaid' : s.suspendedReason === 'billing' ? 'Unpaid invoice' : 'Suspended by you'}</div> : null}
                   </td>
                   <td>
                     <div className="flex gap-2">
@@ -198,7 +198,7 @@ export function SuperViews({ screen, data, onNav, onReload, onToast }) {
                         </Button>
                       ) : null}
                       <Button
-                        variant={sus ? 'ghost' : 'secondary'}
+                        variant={sus ? 'dangerSoft' : 'secondary'}
                         size="sm"
                         onClick={() =>
                           setConfirm({
@@ -223,7 +223,7 @@ export function SuperViews({ screen, data, onNav, onReload, onToast }) {
                         title={`Delete ${s.name}`}
                         aria-label={`Delete ${s.name}`}
                         onClick={() => confirmDeleteSchool(s)}
-                        className="inline-flex items-center justify-center text-[#D92D20] hover:text-[#B42318] hover:bg-[#FDE3E1] rounded-md p-1.5 bg-transparent border-0 cursor-pointer"
+                        className="inline-flex items-center justify-center w-8 h-8 rounded-lg bg-sis-danger-tint text-sis-danger border border-[#FECACA] hover:bg-sis-danger hover:text-white hover:border-transparent transition-colors cursor-pointer flex-none"
                       >
                         <Trash2 className="w-4 h-4" aria-hidden="true" />
                       </button>
@@ -256,7 +256,7 @@ export function SuperViews({ screen, data, onNav, onReload, onToast }) {
         </Modal>
 
         <Modal open={onboardOpen} onClose={() => setOnboardOpen(false)} title="Onboard a school">
-          <p className="text-[12px] text-[#4B5A6D]">
+          <p className="text-[12px] text-[#4A5C73]">
             The school starts on a {data.billingSettings?.trialDays || 30}-day free trial. Its School Admin receives an invitation email to activate the account.
           </p>
           <form onSubmit={submitOnboard} noValidate className="flex flex-col gap-4">
@@ -329,7 +329,7 @@ export function SuperViews({ screen, data, onNav, onReload, onToast }) {
                   <tr key={u.id}>
                     <td>
                       <strong>{u.name}</strong>
-                      <div className="text-[12px] text-[#4B5A6D]">{u.email}</div>
+                      <div className="text-[12px] text-[#4A5C73]">{u.email}</div>
                     </td>
                     <td>{ROLE_LABEL[u.role]}</td>
                     <td>{u.school || 'Platform'}</td>
@@ -358,7 +358,7 @@ export function SuperViews({ screen, data, onNav, onReload, onToast }) {
                         </Button>
                         {u.role === 'super' ? null : (
                           <Button
-                            variant={sus ? 'ghost' : 'secondary'}
+                            variant={sus ? 'dangerSoft' : 'secondary'}
                             size="sm"
                             onClick={() =>
                               setConfirm({
@@ -386,7 +386,7 @@ export function SuperViews({ screen, data, onNav, onReload, onToast }) {
           </Card>
         ) : (
           <Card>
-            <p className="text-[12px] text-[#4B5A6D]">
+            <p className="text-[12px] text-[#4A5C73]">
               Roles are fixed in this version and enforced by the server. Parents have no account and are only contacted by SMS and email.
             </p>
             <DataTable heads={['Capability', 'Super Admin', 'School Admin', 'Teacher', 'Student']}>
@@ -439,8 +439,8 @@ export function SuperViews({ screen, data, onNav, onReload, onToast }) {
         />
         <div className="grid grid-cols-4 max-md:grid-cols-2 gap-4">
           <StatCard label="Billed" value={naira(sum(invs))} sub={plural(invs.length, 'invoice')} />
-          <StatCard label="Outstanding" value={naira(sum(unpaid))} sub={`${unpaid.length} unpaid`} />
-          <StatCard label="Overdue" value={invs.filter(i => i.status === 'Overdue').length} sub="Reminders available" />
+          <StatCard label="Outstanding" tone={unpaid.length ? 'danger' : undefined} value={naira(sum(unpaid))} sub={`${unpaid.length} unpaid`} />
+          <StatCard label="Overdue" tone={invs.some(i => i.status === 'Overdue') ? 'danger' : undefined} value={invs.filter(i => i.status === 'Overdue').length} sub="Reminders available" />
           <StatCard label="Collected" value={naira(sum(invs.filter(i => i.status === 'Paid')))} sub="All time" />
         </div>
 
@@ -471,14 +471,14 @@ export function SuperViews({ screen, data, onNav, onReload, onToast }) {
               <tr key={i.id}>
                 <td>{i.id}</td>
                 <td>{i.school}</td>
-                <td>{i.term}{i.carried ? <span className="block text-[11px] text-[#4B5A6D]">+{i.carried} late</span> : null}</td>
+                <td>{i.term}{i.carried ? <span className="block text-[11px] text-[#4A5C73]">+{i.carried} late</span> : null}</td>
                 <td className="text-center">{naira(i.amount)}</td>
                 <td>{fmtDay(i.due)}</td>
                 <td><Chip label={i.status} /></td>
                 <td>
                   {i.status === 'Paid' ? (
                     <div className="flex gap-2 items-center">
-                      <span className="text-[12px] text-[#4B5A6D]">Settled{i.paid_via ? ` · ${i.paid_via}` : ''}</span>
+                      <span className="text-[12px] text-[#4A5C73]">Settled{i.paid_via ? ` · ${i.paid_via}` : ''}</span>
                       <Button variant="ghost" size="sm" onClick={() => setViewInv(i.id)}>View</Button>
                     </div>
                   ) : (
@@ -595,7 +595,7 @@ export function SuperViews({ screen, data, onNav, onReload, onToast }) {
             ))}
           </DataTable>
           {rows.length > 300 ? (
-            <p className="text-[12px] text-[#4B5A6D]">Showing 300 of {rows.length}. Export CSV for the full list.</p>
+            <p className="text-[12px] text-[#4A5C73]">Showing 300 of {rows.length}. Export CSV for the full list.</p>
           ) : null}
         </Card>
       </>
@@ -670,7 +670,7 @@ export function SuperViews({ screen, data, onNav, onReload, onToast }) {
       {bad.length ? (
         <AlertBox kind="warn" title={`${bad.map(s => s[0]).join(', ')} ${bad.length > 1 ? 'are' : 'is'} ${bad[0][1].toLowerCase()}`}>
           Attendance records are unaffected.{' '}
-          <button type="button" onClick={() => onNav('health')} className="text-sis-blue underline">
+          <button type="button" onClick={() => onNav('health')} className="text-sis-azure hover:text-sis-azure-hover underline">
             View service health
           </button>
         </AlertBox>
@@ -707,7 +707,7 @@ export function SuperViews({ screen, data, onNav, onReload, onToast }) {
             {data.audit.slice(0, 6).map(a => (
               <div key={a.id}>
                 <strong className="block">{a.msg}</strong>
-                <div className="text-[12px] text-[#4B5A6D]">{fmtStamp(a.at)} · {a.who}</div>
+                <div className="text-[12px] text-[#4A5C73]">{fmtStamp(a.at)} · {a.who}</div>
               </div>
             ))}
             {!data.audit.length ? <EmptyBox title="No activity yet" /> : null}

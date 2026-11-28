@@ -135,9 +135,9 @@ export function ReportCardsPanel({ data, role = 'admin', onToast, withHeader = f
         ) : (
           <>
             <div className="flex justify-between items-center flex-wrap gap-3">
-              <p className="text-[13px] text-[#4B5A6D]">
-                {rows.length} students · Class average <strong className="text-[#0F1B2D]">{fmt(rows[0].classAvg)}%</strong>
-                {top ? <> · Top: <strong className="text-[#0F1B2D]">{top}</strong></> : null}
+              <p className="text-[13px] text-[#4A5C73]">
+                {rows.length} students · Class average <strong className="text-[#0B2545]">{fmt(rows[0].classAvg)}%</strong>
+                {top ? <> · Top: <strong className="text-[#0B2545]">{top}</strong></> : null}
               </p>
               <div className="flex gap-2">
                 <Button
@@ -165,10 +165,10 @@ export function ReportCardsPanel({ data, role = 'admin', onToast, withHeader = f
               {rows.map(s => (
                 <tr key={s.id}>
                   <td className="text-center"><strong>{ordinal(s.pos)}</strong></td>
-                  <td><strong>{s.name}</strong><div className="text-[12px] text-[#4B5A6D]">{s.id}</div></td>
+                  <td><strong>{s.name}</strong><div className="text-[12px] text-[#4A5C73]">{s.id}</div></td>
                   <td className="text-center">{fmt(s.avg)}%</td>
                   <td className="text-center"><Chip label={s.grade} kindOverride={s.grade === 'A' ? 'Published' : s.grade === 'F' ? 'Failed' : 'Info'} /></td>
-                  {hasCum ? <td className="text-center">{s.cum ? <>{fmt(s.cum.avg)}%<div className="text-[11px] text-[#4B5A6D]">{ordinal(s.cum.pos)}</div></> : '—'}</td> : null}
+                  {hasCum ? <td className="text-center">{s.cum ? <>{fmt(s.cum.avg)}%<div className="text-[11px] text-[#4A5C73]">{ordinal(s.cum.pos)}</div></> : '—'}</td> : null}
                   <td className="min-w-55">
                     <input aria-label={`Form teacher comment for ${s.name}`} className={inputCls(false)} maxLength={500} value={val(s, 'teacher')} placeholder={s.suggested.teacher} onChange={e => setVal(s.id, 'teacher', e.target.value)} />
                   </td>
@@ -176,7 +176,7 @@ export function ReportCardsPanel({ data, role = 'admin', onToast, withHeader = f
                     {isAdmin ? (
                       <input aria-label={`Principal comment for ${s.name}`} className={inputCls(false)} maxLength={500} value={val(s, 'principal')} placeholder={s.suggested.principal} onChange={e => setVal(s.id, 'principal', e.target.value)} />
                     ) : (
-                      <span className="text-[13px] text-[#4B5A6D]">{s.comments.principal || '—'}</span>
+                      <span className="text-[13px] text-[#4A5C73]">{s.comments.principal || '—'}</span>
                     )}
                   </td>
                   <td><Button variant="secondary" size="sm" onClick={() => setPreview(s)}>Preview</Button></td>
@@ -205,7 +205,7 @@ export function ReportCardsPanel({ data, role = 'admin', onToast, withHeader = f
         {printAll && rows ? (
           <>
             <div className="flex justify-between items-center gap-3 flex-wrap no-print">
-              <p className="text-[13px] text-[#4B5A6D]">{rows.length} report cards, one per page. Choose “Save as PDF” in the print dialog to make a PDF.</p>
+              <p className="text-[13px] text-[#4A5C73]">{rows.length} report cards, one per page. Choose “Save as PDF” in the print dialog to make a PDF.</p>
               <div className="flex gap-2">
                 <Button variant="secondary" onClick={() => setPrintAll(false)}>Close</Button>
                 <Button onClick={() => window.print()}>Print all / Save PDF</Button>

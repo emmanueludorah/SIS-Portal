@@ -42,9 +42,9 @@ function AttachButton({ value, onChange, onToast }) {
       {value ? (
         <span className="flex items-center gap-2">
           <img src={value} alt="Attached screenshot" className="h-10 w-14 object-cover rounded border border-sis-border" />
-          <Button variant="ghost" size="sm" onClick={() => onChange('')}>Remove</Button>
+          <Button variant="dangerSoft" size="sm" onClick={() => onChange('')}>Remove</Button>
         </span>
-      ) : <span className="text-[12px] text-[#4B5A6D]">Optional</span>}
+      ) : <span className="text-[12px] text-[#4A5C73]">Optional</span>}
     </div>
   );
 }
@@ -87,7 +87,7 @@ function Thread({ id, side, onClose, onChanged, onToast }) {
     <Modal open={!!id} onClose={onClose} title={t ? t.subject : 'Support'} maxWidth="max-w-200">
       {!d ? <Skeleton rows={4} /> : (
         <div className="flex flex-col gap-4">
-          <div className="flex flex-wrap gap-x-4 gap-y-1 items-center text-[13px] text-[#4B5A6D]">
+          <div className="flex flex-wrap gap-x-4 gap-y-1 items-center text-[13px] text-[#4A5C73]">
             <Chip label={t.status} />
             <span>{t.category}</span>
             {side === 'support' ? <span>{t.school} · {t.by} ({t.byEmail})</span> : null}
@@ -99,7 +99,7 @@ function Thread({ id, side, onClose, onChanged, onToast }) {
               return (
                 <div key={m.id} className={`flex ${mine ? 'justify-end' : 'justify-start'}`}>
                   <div className={`max-w-[85%] rounded-2xl px-4 py-3 text-[14px] ${mine ? 'bg-sis-blue text-white rounded-br-sm' : 'bg-sis-bg border border-sis-border rounded-bl-sm'}`}>
-                    <div className={`text-[11px] font-semibold mb-1 ${mine ? 'text-white/85' : 'text-[#4B5A6D]'}`}>{mine ? 'You' : m.author} · {fmtWhen(m.created)}</div>
+                    <div className={`text-[11px] font-semibold mb-1 ${mine ? 'text-white/85' : 'text-[#4A5C73]'}`}>{mine ? 'You' : m.author} · {fmtWhen(m.created)}</div>
                     <div className="whitespace-pre-line wrap-break-words">{m.body}</div>
                     {m.attachment ? (
                       <a href={m.attachment} target="_blank" rel="noreferrer" className="block mt-2">
@@ -195,10 +195,10 @@ export function SchoolSupport({ data, openTicketId, onClearOpenTicket, onReload,
               <tr key={t.id}>
                 <td>
                   <span className="flex items-center gap-2">
-                    {t.unread ? <span className="w-2 h-2 rounded-full bg-[#D92D20] flex-none" aria-label="New reply" /> : null}
+                    {t.unread ? <span className="w-2 h-2 rounded-full bg-[#DC2626] flex-none" aria-label="New reply" /> : null}
                     <strong>{t.subject}</strong>
                   </span>
-                  <div className="text-[12px] text-[#4B5A6D] truncate max-w-90">{t.lastFrom === 'support' ? 'SIS Support: ' : 'You: '}{t.preview}</div>
+                  <div className="text-[12px] text-[#4A5C73] truncate max-w-90">{t.lastFrom === 'support' ? 'SIS Support: ' : 'You: '}{t.preview}</div>
                 </td>
                 <td>{t.category}</td>
                 <td><Chip label={t.unread ? 'New reply' : t.status} kindOverride={t.unread ? 'Info' : undefined} /></td>
@@ -274,8 +274,8 @@ export function SuperSupport({ data, openTicketId, onClearOpenTicket, onReload, 
             <DataTable heads={['Sender', 'School & Email', 'Message', 'Status', 'Received', '']}>
               {inquiries.map(q => (
                 <tr key={q.id}>
-                  <td><strong>{q.name}</strong>{q.phone ? <div className="text-[12px] text-[#4B5A6D]">{q.phone}</div> : null}</td>
-                  <td><div>{q.school_name || '—'}</div><div className="text-[12px] text-[#4B5A6D]">{q.email}</div></td>
+                  <td><strong>{q.name}</strong>{q.phone ? <div className="text-[12px] text-[#4A5C73]">{q.phone}</div> : null}</td>
+                  <td><div>{q.school_name || '—'}</div><div className="text-[12px] text-[#4A5C73]">{q.email}</div></td>
                   <td className="max-w-90 whitespace-pre-wrap text-[13px]">{q.message}</td>
                   <td><Chip label={q.status} /></td>
                   <td>{fmtWhen(q.created)}</td>
@@ -294,17 +294,17 @@ export function SuperSupport({ data, openTicketId, onClearOpenTicket, onReload, 
           <DataTable heads={['School', 'Subject', 'Type', 'Status', 'Last update', '']}>
             {list.map(t => (
               <tr key={t.id}>
-                <td><strong>{t.school}</strong><div className="text-[12px] text-[#4B5A6D]">{t.by}</div></td>
+                <td><strong>{t.school}</strong><div className="text-[12px] text-[#4A5C73]">{t.by}</div></td>
                 <td>
                   <span className="flex items-center gap-2">
-                    {t.unread ? <span className="w-2 h-2 rounded-full bg-[#D92D20] flex-none" aria-label="Unread" /> : null}
+                    {t.unread ? <span className="w-2 h-2 rounded-full bg-[#DC2626] flex-none" aria-label="Unread" /> : null}
                     <span className={t.unread ? 'font-bold' : ''}>{t.subject}</span>
                   </span>
-                  <div className="text-[12px] text-[#4B5A6D] truncate max-w-80">{t.preview}</div>
+                  <div className="text-[12px] text-[#4A5C73] truncate max-w-80">{t.preview}</div>
                 </td>
                 <td>{t.category}</td>
                 <td><Chip label={t.status} /></td>
-                <td>{fmtWhen(t.updated)}<div className="text-[11px] text-[#4B5A6D]">{plural(t.messages, 'message')}</div></td>
+                <td>{fmtWhen(t.updated)}<div className="text-[11px] text-[#4A5C73]">{plural(t.messages, 'message')}</div></td>
                 <td><Button size="sm" variant="secondary" onClick={() => setOpenId(t.id)}>Open</Button></td>
               </tr>
             ))}
@@ -362,7 +362,7 @@ export function SuperUpdates({ data, onReload, onToast }) {
                   <strong className="text-[15px]">{u.title}</strong>
                   <span className="flex items-center gap-2">
                     <Chip label={label(u.audience)} kindOverride="Info" />
-                    <Button size="sm" variant="ghost" onClick={() => setDel(u)}>Delete</Button>
+                    <Button size="sm" variant="dangerSoft" onClick={() => setDel(u)}>Delete</Button>
                   </span>
                 </div>
                 <p className="text-[14px] text-[#334155] whitespace-pre-line">{u.body}</p>

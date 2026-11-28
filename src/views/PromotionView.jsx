@@ -111,7 +111,7 @@ export function PromotionView({ onReload, onToast }) {
           </div>
 
           <Card title="1. Where each class goes">
-            <p className="text-[13px] text-[#4B5A6D]">SIS suggests the next class. Change any of them. Classes that don't exist yet are created automatically.</p>
+            <p className="text-[13px] text-[#4A5C73]">SIS suggests the next class. Change any of them. Classes that don't exist yet are created automatically.</p>
             <DataTable heads={['Current class', { label: 'Students', num: true }, 'Next session class']}>
               {d.classes.map(c => (
                 <tr key={c.name}>
@@ -156,10 +156,10 @@ export function PromotionView({ onReload, onToast }) {
                   const o = outcome(s);
                   return (
                     <tr key={s.id}>
-                      <td><strong>{s.name}</strong><div className="text-[12px] text-[#4B5A6D]">{s.id}</div></td>
+                      <td><strong>{s.name}</strong><div className="text-[12px] text-[#4A5C73]">{s.id}</div></td>
                       <td>{s.cls}</td>
                       <td className="text-center">{s.avg == null ? '—' : `${s.avg}%`}</td>
-                      <td>{s.avg == null ? <span className="text-[12px] text-[#4B5A6D]">No results</span> : <Chip label={s.recommend === 'repeat' ? 'Repeat' : 'Promote'} />}</td>
+                      <td>{s.avg == null ? <span className="text-[12px] text-[#4A5C73]">No results</span> : <Chip label={s.recommend === 'repeat' ? 'Repeat' : 'Promote'} />}</td>
                       <td className="min-w-36">
                         <select aria-label={`Decision for ${s.name}`} className={inputCls(false)} value={decisionOf(s)} onChange={e => setDecisions(x => ({ ...x, [s.id]: e.target.value }))}>
                           {DECISIONS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
@@ -189,7 +189,7 @@ export function PromotionView({ onReload, onToast }) {
                 Promote students
               </Button>
             </div>
-            <p className="text-[13px] text-[#4B5A6D]">Graduated and withdrawn students keep their records and results, but their ID cards are deactivated and they are no longer billed.</p>
+            <p className="text-[13px] text-[#4A5C73]">Graduated and withdrawn students keep their records and results, but their ID cards are deactivated and they are no longer billed.</p>
           </Card>
         </>
       )}
