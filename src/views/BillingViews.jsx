@@ -65,7 +65,7 @@ export function InvoiceModal({ invoiceId, onClose, onToast }) {
                 <td>{l.label}</td>
                 <td className="text-center">{l.qty ?? '—'}</td>
                 <td className="text-center">{l.unit ? naira(l.unit) : '—'}</td>
-                <td className="text-center">{naira(l.amount)}</td>
+                <td className={`text-center ${l.amount < 0 ? 'text-[#166534]' : ''}`}>{l.amount < 0 ? `−${naira(-l.amount)}` : naira(l.amount)}</td>
               </tr>
             ))}
             <tr>
@@ -134,6 +134,8 @@ export function SchoolBilling({ data, onReload, onToast }) {
         <StatCard label="Paid" value={naira(invs.filter(i => i.status === 'Paid').reduce((a, i) => a + i.amount, 0))} sub="All time" />
       </div>
 
+      {data.pricing ? <PricingCard pricing={data.pricing} onReload={onReload} onToast={onToast} /> : null}
+
       <Card title="Invoices">
         <DataTable
           heads={['Invoice', 'Term', { label: 'Students', num: true }, { label: 'Amount', num: true }, 'Due', 'Status', 'Actions']}
@@ -165,7 +167,8 @@ export function SchoolBilling({ data, onReload, onToast }) {
 
       <Card title="How billing works">
         <ul className="list-disc pl-5 text-[14px] flex flex-col gap-1.5">
-          <li>Your school is billed once per term: your plan price for each active student.</li>
+          <li>Your school pays your plan price for each active student, once per term or once per session (with a discount).</li>
+          <li>Larger schools get a volume discount automatically.</li>
           <li>Students added after a term's invoice is made are added to the next term's invoice as late additions.</li>
           <li>Reminders are emailed before and after the due date.</li>
           <li>
@@ -206,7 +209,7 @@ export function SchoolBilling({ data, onReload, onToast }) {
 const describeOffset = n => (n < 0 ? `${-n} day${n === -1 ? '' : 's'} before` : n === 0 ? 'on the due date' : `${n} day${n === 1 ? '' : 's'} after`);
 
 export function BillingSettingsCard({ settings, paystackEnabled, onReload, onToast }) {
-  const [f, setF] = useState(() => ({ ...settings, reminders: settings.reminders.join(', ') }));
+  const [f, setF] = useState(() => ({ ...settings, reminders: settings.reminders.join(', '), volumeTiers: (settings.volumeTiers || []).map(t => [String(t[0]), String(t[1])]) }));
   const [errs, setErrs] = useState({});
   const [saving, setSaving] = useState(false);
   const [running, setRunning] = useState(false);
@@ -217,7 +220,10 @@ export function BillingSettingsCard({ settings, paystackEnabled, onReload, onToa
     setErrs({});
     try {
       const reminders = String(f.reminders).split(/[,\s]+/).filter(Boolean).map(Number);
-      await api('PUT', '/api/billing/settings', { dueDays: +f.dueDays, graceDays: +f.graceDays, reminders, graceAction: f.graceAction });
+      await api('PUT', '/api/billing/settings', {
+        dueDays: +f.dueDays, graceDays: +f.graceDays, reminders, graceAction: f.graceAction,
+        volumeTiers: f.volumeTiers.filter(t => t[0] !== '' && t[1] !== '').map(t => [+t[0], +t[1]]), yearlyDiscount: +f.yearlyDiscount
+      });
       await onReload();
       onToast('Billing settings saved.');
     } catch (e) {
@@ -279,6 +285,27 @@ export function BillingSettingsCard({ settings, paystackEnabled, onReload, onToa
           </select>
         </Field>
       </div>
+      <div className="border-t border-sis-border pt-4 flex flex-col gap-3">
+        <strong className="text-sis-navy text-[14px]">Discounts</strong>
+        <p className="text-[13px] text-[#4B5A6D]">Volume discount: the whole invoice gets the % of the highest tier the school reaches.</p>
+        {f.volumeTiers.map((t, i) => (
+          <div key={i} className="flex items-center gap-2 text-[14px]">
+            <span>From</span>
+            <div className="w-28"><input aria-label="Students" type="number" min="1" className={inputCls(errs.volumeTiers)} value={t[0]} onChange={e => set('volumeTiers', f.volumeTiers.map((x, j) => (j === i ? [e.target.value, x[1]] : x)))} /></div>
+            <span>students:</span>
+            <div className="w-20"><input aria-label="Discount percent" type="number" min="0" max="50" className={inputCls(errs.volumeTiers)} value={t[1]} onChange={e => set('volumeTiers', f.volumeTiers.map((x, j) => (j === i ? [x[0], e.target.value] : x)))} /></div>
+            <span>% off</span>
+            <Button variant="ghost" size="sm" onClick={() => set('volumeTiers', f.volumeTiers.filter((_, j) => j !== i))}>Remove</Button>
+          </div>
+        ))}
+        {errs.volumeTiers ? <p className="text-[13px] text-[#B42318]">{errs.volumeTiers}</p> : null}
+        {f.volumeTiers.length < 6 ? <div><Button variant="secondary" size="sm" onClick={() => set('volumeTiers', [...f.volumeTiers, ['', '']])}>Add tier</Button></div> : null}
+        <div className="max-w-80">
+          <Field label="Discount for paying per session (%)" id="b-yr" error={errs.yearlyDiscount} help="Schools choose this on their Billing page">
+            <input id="b-yr" type="number" min="0" max="50" className={inputCls(errs.yearlyDiscount)} value={f.yearlyDiscount} onChange={e => set('yearlyDiscount', e.target.value)} />
+          </Field>
+        </div>
+      </div>
       {f.graceAction === 'suspend' ? (
         <p className="text-[13px] text-[#4B5A6D]">
           Suspended schools' teachers and students cannot sign in. School Admins can still sign in to pay, and access comes back automatically once the payment is confirmed.
@@ -291,6 +318,62 @@ export function BillingSettingsCard({ settings, paystackEnabled, onReload, onToa
       <div>
         <Button onClick={save} disabled={saving}>{saving ? 'Saving…' : 'Save billing settings'}</Button>
       </div>
+    </Card>
+  );
+}
+
+/* School Admin: current price, volume discount, and the choice between paying per term or per session */
+function PricingCard({ pricing: p, onReload, onToast }) {
+  const [busy, setBusy] = useState(false);
+  const choose = async cycle => {
+    if (cycle === p.cycle) return;
+    setBusy(true);
+    try {
+      await api('PUT', '/api/billing/cycle', { cycle });
+      await onReload();
+      onToast(cycle === 'session' ? 'You will be billed once per session from your next invoice.' : 'You will be billed once per term from your next invoice.');
+    } catch (e) {
+      onToast(e.message);
+    } finally {
+      setBusy(false);
+    }
+  };
+  const Option = ({ cycle, title, price, sub, badge }) => (
+    <button
+      type="button"
+      disabled={busy}
+      onClick={() => choose(cycle)}
+      aria-pressed={p.cycle === cycle}
+      className={`text-left rounded-xl border-2 p-4 flex flex-col gap-1 transition ${p.cycle === cycle ? 'border-sis-blue bg-sis-tint/50' : 'border-sis-border bg-white hover:border-[#9DB6E8]'}`}
+    >
+      <span className="flex items-center justify-between gap-2">
+        <strong className="text-[14px] text-sis-navy">{title}</strong>
+        {p.cycle === cycle ? <Chip label="Current" kindOverride="Active" /> : badge ? <Chip label={badge} kindOverride="Ready" /> : null}
+      </span>
+      <span className="text-[22px] font-extrabold text-[#0F1B2D]">{naira(price)}</span>
+      <span className="text-[12px] text-[#4B5A6D]">{sub}</span>
+    </button>
+  );
+  return (
+    <Card title="Your price">
+      <p className="text-[14px]">
+        <strong>{p.plan}</strong> plan · {naira(p.unit)} per student per term · <strong>{p.students.toLocaleString('en-NG')}</strong> active students
+        {p.volumePct ? <> · <span className="text-[#166534] font-semibold">{p.volumePct}% volume discount</span></> : null}
+      </p>
+      <div className="grid grid-cols-2 max-sm:grid-cols-1 gap-3">
+        <Option cycle="term" title="Pay per term" price={p.perTerm} sub="Billed at the start of every term" />
+        <Option
+          cycle="session"
+          title="Pay per session"
+          price={p.perSession}
+          sub={p.terms > 1 ? `${p.terms} terms in one payment · save ${naira(p.saving)}` : 'Only one term left this session; the discount applies from next session'}
+          badge={p.yearlyDiscount && p.terms > 1 ? `Save ${p.yearlyDiscount}%` : null}
+        />
+      </div>
+      <p className="text-[12px] text-[#4B5A6D]">
+        A change applies from your next invoice.
+        {p.nextTier ? ` Reach ${p.nextTier.students.toLocaleString('en-NG')} active students for a ${p.nextTier.pct}% volume discount.` : ''}
+      </p>
     </Card>
   );
 }

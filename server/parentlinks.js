@@ -16,7 +16,7 @@ const FIELD_LABELS = {
 };
 
 module.exports = function createParentLinks(ctx) {
-  const { route, fail, one, all, run, tx, nowIso, today, str, school, audit, isPhone, isEmail, sendMessage, PUBLIC_URL, ADMIN } = ctx;
+  const { route, fail, one, all, run, tx, nowIso, today, str, school, audit, isPhone, isEmail, sendMessage, PUBLIC_URL, ADMIN, storage } = ctx;
 
   run(`CREATE TABLE IF NOT EXISTS profile_links(token_hash TEXT PRIMARY KEY, student_id TEXT NOT NULL REFERENCES students(id) ON DELETE CASCADE,
     school_id INTEGER NOT NULL, created TEXT NOT NULL, expires TEXT NOT NULL, sent_via TEXT, sent_to TEXT, opened TEXT, submitted TEXT, revoked INTEGER NOT NULL DEFAULT 0)`);
@@ -160,7 +160,7 @@ module.exports = function createParentLinks(ctx) {
         occupation: str(gIn.occupation, 100), address: str(gIn.address, 300), emergName: str(gIn.emergName, 120), emergPhone: str(gIn.emergPhone, 20).replace(/[\s-]/g, '') },
       m: { bloodGroup: str(mIn.bloodGroup, 10), genotype: str(mIn.genotype, 10), allergies: str(mIn.allergies, 300), conditions: str(mIn.conditions, 300), specialNeeds: str(mIn.specialNeeds, 300) }
     };
-    if (v.photo.length > 600000) e.photo = 'The photo is too large. Please choose a smaller one.';
+    if (v.photo.length > 2800000) e.photo = 'The photo is too large. Please choose a smaller one.';
     if (!v.photo && !s.photo) e.photo = "Please add a clear photo of your child's face.";
     if (!v.gender) e.gender = 'Choose Male or Female.';
     if (!/^\d{4}-\d{2}-\d{2}$/.test(v.dob) || isNaN(Date.parse(v.dob)) || v.dob > today() || v.dob < '1995-01-01') e.dob = 'Enter a valid date of birth.';
@@ -177,10 +177,12 @@ module.exports = function createParentLinks(ctx) {
     if (!GENO.includes(v.m.genotype)) e.genotype = "Choose a genotype (or \"I don't know\").";
     if (body.consent !== true) e.consent = 'Please confirm the details are correct and agree to the school storing them.';
     if (Object.keys(e).length) fail(400, 'Please check the highlighted fields.', { fields: e });
+    const newPhoto = v.photo ? storage.accept(v.photo, 'students', s.photo || '', { strict: false }) : s.photo || '';
+    if (v.photo && newPhoto === (s.photo || '') && !s.photo) fail(400, 'Please check the highlighted fields.', { fields: { photo: 'This photo could not be read. Please choose a JPG or PNG photo.' } });
 
     // record what changed, for the school's review list
     const pairs = [
-      ['Photo', s.photo ? 'on file' : '', v.photo ? (v.photo === s.photo ? (s.photo ? 'on file' : '') : 'new photo') : s.photo ? 'on file' : ''],
+      ['Photo', s.photo ? 'on file' : '', newPhoto && newPhoto !== s.photo ? 'new photo' : s.photo ? 'on file' : ''],
       ['Gender', s.gender || '', v.gender], ['Date of birth', s.dob || '', v.dob], ['Nationality', s.nationality || '', v.nationality], ['State of origin', s.state_origin || '', v.stateOrigin],
       ['LGA', s.lga || '', v.lga], ['Home address', s.address || '', v.address],
       ['Blood group', med0.bloodGroup || '', v.m.bloodGroup], ['Genotype', med0.genotype || '', v.m.genotype], ['Allergies', med0.allergies || '', v.m.allergies],
@@ -193,7 +195,7 @@ module.exports = function createParentLinks(ctx) {
     const at = nowIso();
     tx(() => {
       run('UPDATE students SET gender=?, dob=?, photo=?, nationality=?, state_origin=?, lga=?, address=?, medical=?, profile_completed=? WHERE id=?',
-        v.gender, v.dob, v.photo || s.photo, v.nationality, v.stateOrigin, v.lga, v.address, JSON.stringify(Object.assign({}, med0, v.m)), at, s.id);
+        v.gender, v.dob, newPhoto, v.nationality, v.stateOrigin, v.lga, v.address, JSON.stringify(Object.assign({}, med0, v.m)), at, s.id);
       if (one('SELECT 1 FROM guardians WHERE student_id=?', s.id)) {
         run('UPDATE guardians SET name=?, rel=?, phone=?, alt_phone=?, email=?, occupation=?, address=?, emerg_name=?, emerg_phone=? WHERE student_id=?',
           v.g.name, v.g.rel, v.g.phone, v.g.altPhone, v.g.email, v.g.occupation, v.g.address || v.address, v.g.emergName, v.g.emergPhone, s.id);

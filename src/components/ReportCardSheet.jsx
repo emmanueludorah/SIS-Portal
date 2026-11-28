@@ -241,7 +241,16 @@ export function ReportCardSheet({ school, student, cls, term, report }) {
    It renders the same component and copies the app's stylesheet into the file. */
 export async function downloadReportCardHtml({ school, student, cls, term, report }) {
   const { renderToStaticMarkup } = await import('react-dom/server');
-  const body = renderToStaticMarkup(<ReportCardSheet school={school} student={student} cls={cls} term={term} report={report} />);
+  let body = renderToStaticMarkup(<ReportCardSheet school={school} student={student} cls={cls} term={term} report={report} />);
+  // photos and logos are files on the server: put them inside the download so it works offline
+  const srcs = [...new Set([...body.matchAll(/src="(\/uploads\/[^"]+)"/g)].map(m => m[1]))];
+  for (const u of srcs) {
+    try {
+      const blob = await (await fetch(u, { credentials: 'same-origin' })).blob();
+      const dataUrl = await new Promise((res, rej) => { const fr = new FileReader(); fr.onload = () => res(fr.result); fr.onerror = rej; fr.readAsDataURL(blob); });
+      body = body.split(`src="${u}"`).join(`src="${dataUrl}"`);
+    } catch { /* leave the link as it is */ }
+  }
   let css = '';
   for (const sheet of Array.from(document.styleSheets)) {
     try { css += Array.from(sheet.cssRules).map(r => r.cssText).join('\n'); } catch { /* cross-origin sheet */ }

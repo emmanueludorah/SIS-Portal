@@ -4,7 +4,7 @@ const http = require('node:http');
 const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
-const { one, all, run, tx, hashPw, checkPw, seed, ymd, hhmm, pad, EARLY_CHILDHOOD, PRIMARY, JUNIOR, SENIOR, SS_COMMON, SS_SCIENCE, SS_ARTS, SS_COMMERCIAL, subjectsOf, PLANS, DEFAULT_SETTINGS } = require('./db');
+const { DB_FILE, db, one, all, run, tx, hashPw, checkPw, seed, ymd, hhmm, pad, EARLY_CHILDHOOD, PRIMARY, JUNIOR, SENIOR, SS_COMMON, SS_SCIENCE, SS_ARTS, SS_COMMERCIAL, subjectsOf, PLANS, DEFAULT_SETTINGS } = require('./db');
 
 const PORT = process.env.PORT !== undefined ? +process.env.PORT : 5173;
 const HOST = process.env.HOST || '127.0.0.1';
@@ -26,6 +26,8 @@ if (seed()) console.log('Database created and seeded with sample data.');
 /* ======================= helpers ======================= */
 class HttpError extends Error { constructor(status, msg, extra) { super(msg); this.status = status; this.extra = extra; } }
 const fail = (status, msg, extra) => { throw new HttpError(status, msg, extra); };
+// photos and logos are stored as files (see server/storage.js); back up this folder together with the database
+const storage = require('./storage')({ dir: process.env.UPLOAD_DIR || path.join(path.dirname(DB_FILE), 'uploads'), fail });
 const nowIso = () => new Date().toISOString();
 const today = () => ymd(new Date());
 const minsOf = s => { const m = /^(\d{1,2}):(\d{2})$/.exec(s || ''); return m ? +m[1] * 60 + +m[2] : NaN; };
@@ -145,7 +147,7 @@ function createSchoolAndAdmin({ schoolName, city, plan, logo, name, email, pwHas
   const cleanEmail = str(email, 160).toLowerCase();
   const cleanCity = str(city, 80) || '—';
   const cleanPlan = PLANS.some(p => p[0] === plan) ? plan : 'Standard';
-  const cleanLogo = typeof logo === 'string' && logo.startsWith('data:image/') ? logo.slice(0, 500000) : '';
+  const cleanLogo = storage.accept(logo, 'logos', '', { strict: false });
   if (sname.length < 2) fail(400, 'Enter your school name.', { field: 'schoolName' });
   if (uname.length < 2) fail(400, 'Enter your full name.', { field: 'name' });
   if (!isEmail(cleanEmail)) fail(400, 'Enter a valid email address.', { field: 'em' });
@@ -501,7 +503,7 @@ function saveStudentRegistration(user, body, existingId = null) {
   const isDraft = !!body.draft;
   const firstName = str(body.firstName, 80), middleName = str(body.middleName, 80), surname = str(body.surname, 80);
   const fullName = [firstName, middleName, surname].filter(Boolean).join(' ') || str(body.name, 160);
-  const gender = str(body.gender, 20), dob = str(body.dob, 20), photo = typeof body.photo === 'string' && body.photo.startsWith('data:image/') ? body.photo.slice(0, 500000) : '';
+  const gender = str(body.gender, 20), dob = str(body.dob, 20), photo = storage.accept(typeof body.photo === 'string' ? body.photo : '', 'students');
   const nationality = str(body.nationality, 80), stateOrigin = str(body.stateOrigin, 80), lga = str(body.lga, 80), address = str(body.address, 300);
 
   const admissionType = str(body.admissionType, 30) || 'New';
@@ -814,13 +816,13 @@ route('PUT', '/api/settings/school', ADMIN, ({ user, body }) => {
   if (!isEmail(body.email)) e.sem = 'Enter a valid email address.';
   if (phone && !isPhone(phone)) e.sph = 'Enter a valid Nigerian phone number.';
   if (Object.keys(e).length) fail(400, 'Please fix the highlighted fields.', { fields: e });
-  const logo = body.logo === '' ? '' : (typeof body.logo === 'string' && body.logo.startsWith('data:image/') ? body.logo.slice(0, 500000) : (school(user.school_id).logo || ''));
+  const logo = body.logo === undefined ? (school(user.school_id).logo || '') : storage.accept(body.logo, 'logos', school(user.school_id).logo || '');
   run('UPDATE schools SET name=?, motto=?, email=?, phone=?, address=?, logo=? WHERE id=?', str(body.name), str(body.motto), str(body.email).toLowerCase(), phone, str(body.address, 300), logo, user.school_id);
   if (body.requireBirthCert !== undefined) saveSettings(user.school_id, { requireBirthCert: !!body.requireBirthCert });
   audit(user, 'Updated school profile'); return { ok: true };
 });
 route('PUT', '/api/settings/logo', ADMIN, ({ user, body }) => {
-  const logo = body.logo === '' ? '' : (typeof body.logo === 'string' && body.logo.startsWith('data:image/') ? body.logo.slice(0, 500000) : fail(400, 'Upload a valid image file.'));
+  const logo = body.logo === '' ? '' : typeof body.logo === 'string' && (body.logo.startsWith('data:') || storage.exists(body.logo)) ? storage.accept(body.logo, 'logos') : fail(400, 'Upload a valid image file.');
   run('UPDATE schools SET logo=? WHERE id=?', logo, user.school_id);
   audit(user, logo ? 'Updated school logo' : 'Removed school logo');
   return { ok: true, logo };
@@ -1089,7 +1091,7 @@ route('POST', '/api/gate/scan', ['admin'], ({ user, body }) => {
 const academics = require('./academics')({ route, fail, one, all, run, tx, nowIso, today, str, school, activeTerm, termLabel, settingsOf, gradeOf, audit, isPhone, isEmail, nextAdm, subjectsOf, ADMIN });
 
 /* ---------- parent profile links (see server/parentlinks.js) ---------- */
-const parentLinks = require('./parentlinks')({ route, fail, one, all, run, tx, nowIso, today, str, school, audit, isPhone, isEmail, sendMessage, PUBLIC_URL, ADMIN });
+const parentLinks = require('./parentlinks')({ route, fail, one, all, run, tx, nowIso, today, str, school, audit, isPhone, isEmail, sendMessage, PUBLIC_URL, ADMIN, storage });
 
 /* ======================= background jobs ======================= */
 function jobs() {
@@ -1134,6 +1136,7 @@ function serveStatic(req, res, pathname) {
 }
 const server = http.createServer(async (req, res) => {
   const url = new URL(req.url, 'http://x'), pathname = url.pathname;
+  if (pathname.startsWith('/uploads/')) return storage.serve(req, res, pathname);
   if (!pathname.startsWith('/api/')) return serveStatic(req, res, pathname);
   if (pathname === '/api/paystack/webhook' && req.method === 'POST') {
     try { const status = billing.handleWebhook(await readRaw(req), req.headers); return sendJson(res, status, status === 200 ? { ok: true } : { error: 'Rejected.' }); }
@@ -1157,6 +1160,8 @@ server.listen(PORT, HOST, () => {
   console.log(`SIS running at ${PUBLIC_URL}  (notifications: ${WEBHOOK ? 'webhook ' + WEBHOOK : 'printed to this console'})`);
   if (DEV_MODE) console.log('DEV MODE is ON: reset/invite links show in the UI and Google sign-in is simulated. Never use dev mode on a live server.');
 });
+storage.migrate({ all, run, db }); // older installs kept images inside the database
 server.billing = billing; // used by the tests
+server.storage = storage;
 server.academics = academics;
 module.exports = server;

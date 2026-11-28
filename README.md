@@ -52,7 +52,14 @@ On first run, `data/sis.db` is created and seeded with sample data automatically
 - `NOTIFY_WEBHOOK_URL` — Optional HTTP endpoint that receives `{ channel, to, subject, body }` JSON `POST` requests for SMS/email delivery. When unset, messages are printed to the server console and reset/invite links are shown in development mode.
 - `DEV_MODE` — Set to `1` to turn on dev mode (see above). Off by default.
 - `NODE_ENV` — Set to `production` on live servers. This also forces dev mode off.
+- `UPLOAD_DIR` — Folder for uploaded photos and logos. Default: `data/uploads` next to the database.
 - `PAYSTACK_SECRET_KEY` — Your Paystack secret key (`sk_live_...` or `sk_test_...`). Turns on online invoice payments for schools.
+
+## Photos and logos
+
+Student photos and school logos are saved as image files in `data/uploads/` (or `UPLOAD_DIR`), not inside the database. That keeps the database small and pages fast. Files are named by a fingerprint of their content, so the names can't be guessed and they can be cached by browsers. Older databases are converted automatically the first time the new version starts.
+
+**Backups:** back up the `data/uploads/` folder together with `data/sis.db`.
 
 ## Report cards
 
@@ -93,7 +100,7 @@ Links last 30 days and can be reopened to correct mistakes. Sending a new link t
 
 ## Billing (SaaS)
 
-Schools are billed **once per term**: plan price × active students.
+Schools pay their plan price for each active student, **once per term** or **once per session** (their choice).
 
 | Plan | Price per student / term |
 |---|---|
@@ -101,6 +108,9 @@ Schools are billed **once per term**: plan price × active students.
 | Standard | ₦1,500 |
 | Premium | ₦1,800 |
 
+- **Volume discount:** the whole invoice gets the discount of the highest tier the school reaches (default: 500+ students 5%, 1,000+ 10%, 2,000+ 15%).
+- **Pay per session:** a school can choose on its Billing page to pay for the rest of the session in one invoice, with a discount (default 10%). The page shows both prices and the saving. The change applies from the next invoice.
+- Tiers and the per-session discount are set in **Super Admin → Billing → Billing automation → Discounts**.
 - **Generate term invoices** (Super Admin → Billing) bills every *Active* school for its current term. Trial and suspended schools are skipped, and a term is never billed twice.
 - Every billed student is recorded on the invoice. Students who become active **after** a term's invoice is generated are added to the **next** term's invoice as *Late additions from <previous term>*.
 - A daily check (also available as **Run checks now**) does the rest automatically:
