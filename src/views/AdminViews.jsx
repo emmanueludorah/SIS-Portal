@@ -18,13 +18,15 @@ import {
 } from '../components/StudentRegistrationModal';
 import { GateView } from './GateView';
 import { ReportCardSheet, SchoolLogo, downloadReportCardHtml } from '../components/ReportCardSheet';
+import { ReportCardsPanel } from './ReportCardsPanel';
+import { StudentImportModal } from './StudentImportModal';
 import { SchoolCalendar } from '../components/SchoolCalendar';
 
 export const ADMIN_NAV = [
   ['dashboard', 'Dashboard'], ['students', 'Students'], ['staff', 'Staff'],
   ['classes', 'Classes & subjects'], ['results', 'Results'], ['cbt', 'CBT'],
   ['idcards', 'ID cards'], ['attendance', 'Attendance'], ['gate', 'Gate scanner'],
-  ['events', 'Calendar & events'], ['notifications', 'Notifications'], ['reports', 'Reports'], ['billing', 'Billing'], ['settings', 'Settings']
+  ['events', 'Calendar & events'], ['notifications', 'Notifications'], ['reports', 'Reports'], ['promotion', 'Promotion'], ['billing', 'Billing'], ['settings', 'Settings']
 ];
 
 export function AdminViews({ screen, data, onNav, onReload, onToast }) {
@@ -37,6 +39,7 @@ export function AdminViews({ screen, data, onNav, onReload, onToast }) {
   const [confirm, setConfirm] = useState(null);
   const [busy, setBusy] = useState(false);
   const [linkModal, setLinkModal] = useState(null);
+  const [importOpen, setImportOpen] = useState(false);
 
   // students
   const [stq, setStq] = useState('');
@@ -773,7 +776,7 @@ export function AdminViews({ screen, data, onNav, onReload, onToast }) {
                 <ReportCardSheet
                   school={data.school}
                   student={profileStu}
-                  cls={profileStu.cls}
+                  cls={resModal.cls || profileStu.cls}
                   term={resModal.term}
                   report={resModal}
                 />
@@ -784,7 +787,7 @@ export function AdminViews({ screen, data, onNav, onReload, onToast }) {
                     onClick={() => downloadReportCardHtml({
                       school: data.school,
                       student: profileStu,
-                      cls: profileStu.cls,
+                      cls: resModal.cls || profileStu.cls,
                       term: resModal.term,
                       report: resModal
                     })}
@@ -847,7 +850,17 @@ export function AdminViews({ screen, data, onNav, onReload, onToast }) {
 
     return (
       <>
-        <PageHead title="Students" sub={`${data.students.length} enrolled students`} actions={<Button onClick={() => openAddStudent()}>Register student</Button>} />
+        <PageHead
+          title="Students"
+          sub={`${activeStu.length} active students`}
+          actions={
+            <div className="flex gap-2 flex-wrap">
+              <Button variant="secondary" onClick={() => setImportOpen(true)}>Import from Excel</Button>
+              <Button onClick={() => openAddStudent()}>Register student</Button>
+            </div>
+          }
+        />
+        <StudentImportModal open={importOpen} onClose={() => setImportOpen(false)} classes={data.classes.map(c => c.name)} onReload={onReload} onToast={onToast} />
         <Card>
           <div className="flex gap-4 flex-wrap items-end">
             <div className="min-w-65 max-md:w-full">
@@ -1442,20 +1455,6 @@ export function AdminViews({ screen, data, onNav, onReload, onToast }) {
       }
     };
 
-    const effectiveRcTerm = rcTerm || data.resultTerms[0] || '';
-    const loadReportCards = async () => {
-      if (!effectiveRcTerm || !rcCls) return;
-      setRcLoading(true);
-      try {
-        const r = await api('GET', `/api/reportcards?term=${enc(effectiveRcTerm)}&cls=${enc(rcCls)}`);
-        setRcData({ term: effectiveRcTerm, cls: rcCls, students: r.students });
-      } catch (e) {
-        onToast(e.message);
-      } finally {
-        setRcLoading(false);
-      }
-    };
-
     const submitReturn = async e => {
       e.preventDefault();
       setBusy(true);
@@ -1572,64 +1571,7 @@ export function AdminViews({ screen, data, onNav, onReload, onToast }) {
             </Card>
           </>
         ) : (
-          <Card>
-            <div className="flex gap-4 flex-wrap items-end">
-              <div className="min-w-50">
-                <Field label="Term" id="rct">
-                  <select id="rct" className={inputCls(false)} value={effectiveRcTerm} onChange={e => setRcTerm(e.target.value)}>
-                    {data.resultTerms.length ? data.resultTerms.map(t => <option key={t} value={t}>{t}</option>) : <option value="">No published terms</option>}
-                  </select>
-                </Field>
-              </div>
-              <div className="min-w-50">
-                <Field label="Class" id="rc">
-                  <select id="rc" className={inputCls(false)} value={rcCls} onChange={e => setRcCls(e.target.value)}>
-                    {data.classes.map(c => <option key={c.id} value={c.name}>{c.name}</option>)}
-                  </select>
-                </Field>
-              </div>
-              <Button onClick={loadReportCards} disabled={!data.resultTerms.length || rcLoading}>
-                Load report cards
-              </Button>
-            </div>
-
-            {!data.resultTerms.length ? (
-              <EmptyBox title="No published results yet" msg="Approve and publish results in the Approval queue first." />
-            ) : rcLoading ? (
-              <Skeleton rows={5} />
-            ) : !rcData ? (
-              <EmptyBox title="Select a term and class" msg="Click Load report cards to view published student summaries." action={<Button onClick={loadReportCards}>Load report cards</Button>} />
-            ) : !rcData.students.length ? (
-              <EmptyBox title={`No published results for ${rcData.cls} in ${rcData.term}`} msg="Approve and publish results for this class in the Approval queue." />
-            ) : (
-              <>
-                <div className="flex justify-between items-center flex-wrap gap-3">
-                  <strong>{rcData.cls} · {rcData.term} ({rcData.students.length} students)</strong>
-                  <Button
-                    variant="secondary"
-                    size="sm"
-                    onClick={() => downloadCsv(
-                      `report-cards-${rcData.cls}.csv`,
-                      [['Admission No', 'Name', 'Average (%)', 'Position', 'Grade']].concat(rcData.students.map(s => [s.id, s.name, s.avg, `${ordinal(s.pos)} of ${s.of}`, s.grade]))
-                    )}
-                  >
-                    Export CSV
-                  </Button>
-                </div>
-                <DataTable heads={['Student', 'Position', 'Average', 'Grade', 'Action']}>
-                  {rcData.students.map(s => (
-                    <tr key={s.id}>
-                      <td><strong>{s.name}</strong><div className="text-[12px] text-[#4B5A6D]">{s.id}</div></td>
-                      <td>{ordinal(s.pos)} of {s.of}</td>
-                      <td>{s.avg}%</td>
-                      <td><Chip label={s.grade} kindOverride={s.grade === 'A' ? 'Published' : 'Info'} /></td>
-                      <td><Button variant="secondary" size="sm" onClick={() => setRcPreview(s)}>Preview</Button></td>
-                    </tr>
-                  ))}
-                </DataTable>
-              </>
-            )}
-          </Card>
+          <ReportCardsPanel data={data} role="admin" onToast={onToast} />
         )}
 
         <Modal open={!!sheetPreview} onClose={() => setSheetPreview(null)} maxWidth="max-w-195" title={sheetPreview ? `${sheetPreview.cls} · ${sheetPreview.subject}` : ''}>
@@ -1670,35 +1612,6 @@ export function AdminViews({ screen, data, onNav, onReload, onToast }) {
           </form>
         </Modal>
 
-        <Modal open={!!rcPreview} onClose={() => setRcPreview(null)} maxWidth="max-w-220" title={rcPreview ? `Report card · ${rcPreview.name}` : ''}>
-          {rcPreview ? (
-            <>
-              <ReportCardSheet
-                school={data.school}
-                student={stuById(rcPreview.id) || { id: rcPreview.id, name: rcPreview.name, cls: rcData.cls }}
-                cls={rcData.cls}
-                term={rcData.term}
-                report={rcPreview}
-              />
-              <div className="flex justify-end gap-3 flex-wrap no-print">
-                <Button variant="secondary" onClick={() => setRcPreview(null)}>Close</Button>
-                <Button
-                  variant="secondary"
-                  onClick={() => downloadReportCardHtml({
-                    school: data.school,
-                    student: stuById(rcPreview.id) || { id: rcPreview.id, name: rcPreview.name, cls: rcData.cls },
-                    cls: rcData.cls,
-                    term: rcData.term,
-                    report: rcPreview
-                  })}
-                >
-                  Download result
-                </Button>
-                <Button onClick={() => window.print()}>Print / Save PDF</Button>
-              </div>
-            </>
-          ) : null}
-        </Modal>
         <ConfirmModal open={!!confirm} {...(confirm || {})} busy={busy} onCancel={() => setConfirm(null)} onConfirm={confirm?.run} />
       </>
     );

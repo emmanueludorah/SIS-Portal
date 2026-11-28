@@ -617,4 +617,124 @@ describe('SIS full-stack integration', () => {
       delete process.env.PAYSTACK_SECRET_KEY;
     }
   });
+  it('builds report cards with class position, subject stats, cumulative results and comments', async () => {
+    const adminCookie = await loginAs('admin@greenfield.sch');
+    const teacherCookie = await loginAs('teacher@greenfield.sch'); // form teacher of JSS 2A
+    const term = 'Term 1, 2026/2027';
+
+    const cls = await req('GET', `/api/reportcards/classes?term=${encodeURIComponent(term)}`, undefined, adminCookie);
+    assert.equal(cls.status, 200);
+    assert.ok(cls.json.classes.includes('JSS 2A'));
+    const rc = await req('GET', `/api/reportcards?term=${encodeURIComponent(term)}&cls=JSS%202A`, undefined, adminCookie);
+    assert.equal(rc.status, 200);
+    const list = rc.json.students;
+    assert.ok(list.length >= 5);
+    // positions are consistent with averages (ties share a position)
+    for (let i = 1; i < list.length; i++) assert.ok(list[i - 1].avg >= list[i].avg && list[i - 1].pos <= list[i].pos, 'sorted by position');
+    assert.equal(list[0].pos, 1);
+    const row = list[0].rows[0];
+    for (const k of ['classAvg', 'high', 'low', 'pos', 'of', 'grade']) assert.ok(row[k] !== undefined, 'subject row has ' + k);
+    assert.ok(row.high >= row.classAvg && row.classAvg >= row.low);
+    assert.ok(list[0].classAvg > 0);
+    assert.ok(list[0].suggested.principal.length > 5);
+
+    // comments: admin writes both; the form teacher writes only the teacher comment
+    const sid = list[0].id;
+    assert.equal((await req('PUT', '/api/reportcards/comments', { term, cls: 'JSS 2A', comments: [{ id: sid, teacher: 'Neat and hardworking.', principal: 'Excellent result.' }] }, adminCookie)).status, 200);
+    assert.equal((await req('PUT', '/api/reportcards/comments', { term, cls: 'JSS 2A', comments: [{ id: sid, teacher: 'A pleasure to teach.', principal: 'Hacked' }] }, teacherCookie)).status, 200);
+    const rc2 = await req('GET', `/api/reportcards?term=${encodeURIComponent(term)}&cls=JSS%202A`, undefined, teacherCookie);
+    const mine = rc2.json.students.find(s => s.id === sid);
+    assert.equal(mine.comments.teacher, 'A pleasure to teach.');
+    assert.equal(mine.comments.principal, 'Excellent result.');
+    // a teacher cannot open a class they are not form teacher of
+    assert.equal((await req('GET', `/api/reportcards?term=${encodeURIComponent(term)}&cls=SS%202A`, undefined, teacherCookie)).status, 403);
+
+    // cumulative: Term 3 of last session has Terms 1-3 of that session
+    const past = await req('GET', `/api/reportcards?term=${encodeURIComponent('Term 3, 2025/2026')}&cls=JSS%201A`, undefined, adminCookie);
+    assert.equal(past.status, 200);
+    const p0 = past.json.students[0];
+    assert.equal(p0.cum.terms.length, 3);
+    assert.ok(p0.cum.avg > 0 && p0.cum.pos >= 1);
+
+    // the student portal shows each term in the class the student was in at the time
+    const studentCookie = await loginAs('student@greenfield.sch');
+    const sd = await req('GET', '/api/data', undefined, studentCookie);
+    const t3 = sd.json.results.find(r => r.term === 'Term 3, 2025/2026');
+    const t1 = sd.json.results.find(r => r.term === term);
+    assert.equal(t3.cls, 'JSS 1A');
+    assert.equal(t1.cls, 'JSS 2A');
+  });
+
+  it('imports students from a spreadsheet with row-by-row checks', async () => {
+    const adminCookie = await loginAs('admin@greenfield.sch');
+    const rows = [
+      { _row: 2, firstName: 'Ifeoma', surname: 'Nwankwo', gender: 'F', dob: '2013-02-14', cls: 'JSS 1A', guardianName: 'Mrs. Nwankwo', guardianPhone: '8031112222', guardianEmail: 'nwankwo@example.com' },
+      { _row: 3, firstName: 'Musa', surname: 'Bello', gender: 'male', cls: 'JSS 4Z', guardianName: 'Mr. Bello', guardianPhone: '08051112222' },
+      { _row: 4, firstName: 'Bad', surname: 'Phone', gender: 'M', cls: 'JSS 1A', guardianName: 'X', guardianPhone: '12345' },
+      { _row: 5, firstName: '', surname: 'Nofirst', gender: 'X', cls: '', guardianName: '', guardianPhone: '' },
+      { _row: 6, firstName: 'Ifeoma', surname: 'Nwankwo', gender: 'F', dob: '2013-02-14', cls: 'JSS 1A', guardianName: 'Mrs. Nwankwo', guardianPhone: '08031112222' },
+      { _row: 7, firstName: 'Taken', surname: 'Number', gender: 'M', cls: 'JSS 1A', guardianName: 'Y', guardianPhone: '08031112223', admissionNo: 'SIS/24/001' }
+    ];
+    const dry = await req('POST', '/api/students/import', { rows, dryRun: true, createClasses: false }, adminCookie);
+    assert.equal(dry.status, 200);
+    assert.equal(dry.json.valid, 1);
+    const err = n => dry.json.results.find(r => r.row === n).errors.join(' | ');
+    assert.ok(err(3).includes('does not exist'));
+    assert.ok(err(4).includes('Nigerian number'));
+    assert.ok(err(5).includes('First name') && err(5).includes('Gender') && err(5).includes('Class'));
+    assert.ok(err(6).includes('twice'));
+    assert.ok(err(7).includes('already used'));
+
+    const before = (await req('GET', '/api/data', undefined, adminCookie)).json.students.length;
+    const imp = await req('POST', '/api/students/import', { rows, createClasses: true }, adminCookie);
+    assert.equal(imp.status, 200);
+    assert.equal(imp.json.created, 2);
+    assert.deepEqual(imp.json.newClasses, ['JSS 4Z']);
+    const after = await req('GET', '/api/data', undefined, adminCookie);
+    assert.equal(after.json.students.length, before + 2);
+    const ife = after.json.students.find(s => s.name === 'Ifeoma Nwankwo');
+    assert.equal(ife.status, 'Active');
+    assert.equal(ife.guardian ? ife.guardian.phone : dbm.one('SELECT phone FROM guardians WHERE student_id=?', ife.id).phone, '08031112222');
+    assert.ok(after.json.classes.some(c => c.name === 'JSS 4Z'));
+    // importing the same file again does not create duplicates
+    const again = await req('POST', '/api/students/import', { rows: rows.slice(0, 2), dryRun: true }, adminCookie);
+    assert.equal(again.json.valid, 0);
+    assert.ok(again.json.results[0].errors[0].startsWith('Already registered'));
+  });
+
+  it('promotes students at the end of the session, with repeat/graduate decisions and undo', async () => {
+    const login = await req('POST', '/api/auth/login', { email: 'admin@billingtest.sch', password: 'Billing123' });
+    const admin = login.cookie.split(';')[0];
+    const pv = await req('GET', '/api/promotion', undefined, admin);
+    assert.equal(pv.status, 200);
+    assert.equal(pv.json.session, '2026/2027');
+    assert.equal(pv.json.nextSession, '2027/2028');
+    const jss1 = pv.json.classes.find(c => c.name === 'JSS 1A');
+    assert.equal(jss1.target, 'JSS 2A');
+    const studs = pv.json.students;
+    const [a, b, c] = ['Ada', 'Bayo', 'Chika'].map(n => studs.find(s => s.name.startsWith(n)));
+    const termsBefore = dbm.all('SELECT id, status FROM terms WHERE school_id=(SELECT school_id FROM students WHERE id=?) ORDER BY id', a.id);
+
+    const done = await req('POST', '/api/promotion', { classTargets: { 'JSS 1A': 'JSS 2A' }, decisions: { [c.id]: 'repeat', [a.id]: 'graduate' }, nextSessionStart: '2027-09-13' }, admin);
+    assert.equal(done.status, 200);
+    assert.equal(done.json.promoted, 1);
+    assert.equal(done.json.repeated, 1);
+    assert.equal(done.json.graduated, 1);
+    assert.deepEqual(done.json.newClasses, ['JSS 2A']);
+    const st = id => dbm.one('SELECT class_name, status FROM students WHERE id=?', id);
+    assert.deepEqual([st(b.id).class_name, st(b.id).status], ['JSS 2A', 'Active']);
+    assert.equal(st(c.id).class_name, 'JSS 1A');
+    assert.equal(st(a.id).status, 'Graduated');
+    const sch = dbm.one('SELECT school_id FROM students WHERE id=?', a.id).school_id;
+    const active = dbm.one("SELECT * FROM terms WHERE school_id=? AND status='Active'", sch);
+    assert.deepEqual([active.session, active.name, active.starts], ['2027/2028', 'Term 1', '2027-09-13']);
+    // cannot promote twice in a row
+    assert.equal((await req('POST', '/api/promotion', { classTargets: {}, decisions: {} }, admin)).status, 409);
+
+    // undo puts everything back exactly
+    const undo = await req('POST', '/api/promotion/undo', {}, admin);
+    assert.equal(undo.status, 200);
+    assert.deepEqual([st(b.id).class_name, st(a.id).status], ['JSS 1A', 'Active']);
+    assert.deepEqual(dbm.all('SELECT id, status FROM terms WHERE school_id=? ORDER BY id', sch), termsBefore);
+  });
 });

@@ -14,6 +14,7 @@ export const TEACHER_NAV = [
   ['overview', 'Overview'],
   ['classes', 'My classes'],
   ['scores', 'Score entry'],
+  ['comments', 'Report comments'],
   ['cbt', 'CBT exams'],
   ['events', 'Calendar & events'],
   ['attendance', 'Class attendance'],

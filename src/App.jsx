@@ -9,6 +9,8 @@ import { ADMIN_NAV, AdminViews } from './views/AdminViews';
 import { TEACHER_NAV, TeacherViews } from './views/TeacherViews';
 import { LiveExamRunner, STUDENT_NAV, StudentViews } from './views/StudentViews';
 import { BillingBanner, SchoolBilling } from './views/BillingViews';
+import { PromotionView } from './views/PromotionView';
+import { ReportCardsPanel } from './views/ReportCardsPanel';
 
 const NAV_BY_ROLE = {
   super: SUPER_NAV,
@@ -285,6 +287,10 @@ export function App() {
           <SuperViews screen={activeScreen} data={data} onNav={navigate} onReload={reload} onToast={showToast} />
         ) : role === 'admin' && activeScreen === 'billing' ? (
           <SchoolBilling data={data} onReload={reload} onToast={showToast} />
+        ) : role === 'admin' && activeScreen === 'promotion' ? (
+          <PromotionView onReload={reload} onToast={showToast} />
+        ) : role === 'teacher' && activeScreen === 'comments' ? (
+          <ReportCardsPanel data={data} role="teacher" onToast={showToast} withHeader />
         ) : role === 'admin' ? (
           <>
             <BillingBanner alert={data.billingAlert} onOpenBilling={() => navigate('billing')} />

@@ -331,26 +331,7 @@ function examRow(x) {
 }
 const questionRow = q => ({ id: q.id, subject: q.subject, topic: q.topic, type: q.type, text: q.text, options: J(q.options, null), answer: q.answer });
 
-/* term results (published only): sheets for terms in the terms table, plus imported past results */
-function termLabels(sid) {
-  const fromSheets = all("SELECT DISTINCT t.name, t.session, t.id FROM sheets sh JOIN terms t ON t.id=sh.term_id WHERE sh.school_id=? AND sh.status='Published' ORDER BY t.id DESC", sid).map(termLabel);
-  const past = all('SELECT DISTINCT p.term FROM past_results p JOIN students s ON s.id=p.student_id WHERE s.school_id=?', sid).map(r => r.term)
-    .sort((a, b) => b.slice(-9).localeCompare(a.slice(-9)) || b.localeCompare(a));
-  return [...new Set(fromSheets.concat(past))];
-}
-function termResults(sid, label, cls) {
-  const studs = all('SELECT id, name FROM students WHERE school_id=? AND class_name=?', sid, cls), ids = new Set(studs.map(s => s.id));
-  const grades = settingsOf(school(sid)).grades, rows = [];
-  const t = all('SELECT * FROM terms WHERE school_id=?', sid).find(x => termLabel(x) === label);
-  if (t) all("SELECT sc.*, sh.subject FROM scores sc JOIN sheets sh ON sh.id=sc.sheet_id WHERE sh.term_id=? AND sh.status='Published'", t.id)
-    .forEach(r => { if (ids.has(r.student_id)) rows.push({ sid: r.student_id, subject: r.subject, ca: (r.ca1 || 0) + (r.ca2 || 0) + (r.test || 0) + (r.assign || 0), exam: r.exam || 0, remark: r.remark || '' }); });
-  all('SELECT * FROM past_results WHERE term=?', label).forEach(r => { if (ids.has(r.student_id)) rows.push({ sid: r.student_id, subject: r.subject, ca: r.ca, exam: r.exam, remark: r.remark || '' }); });
-  const bySubj = {}; rows.forEach(r => { r.total = r.ca + r.exam; r.grade = gradeOf(r.total, grades); (bySubj[r.subject] = bySubj[r.subject] || []).push(r); });
-  Object.values(bySubj).forEach(list => list.forEach(r => { r.pos = 1 + list.filter(o => o.total > r.total).length; r.of = list.length; }));
-  const out = studs.map(s => { const mine = rows.filter(r => r.sid === s.id), total = mine.reduce((a, r) => a + r.total, 0); return { id: s.id, name: s.name, rows: mine, total, max: mine.length * 100, avg: mine.length ? Math.round(total / mine.length) : null }; }).filter(s => s.rows.length);
-  out.forEach(s => { s.pos = 1 + out.filter(o => o.avg > s.avg).length; s.of = out.length; s.grade = gradeOf(s.avg, grades); });
-  return out;
-}
+/* term results and report cards live in server/academics.js */
 
 function ensureSheets(u) {
   const term = activeTerm(u.school_id); if (!term) return;
@@ -399,7 +380,7 @@ route('GET', '/api/data', ['super', 'admin', 'teacher', 'student', 'gate'], ({ u
   if (u.role === 'student') {
     const me = studentsOf(s.id, 'AND s.id=?', u.student_id)[0]; if (!me) fail(404, 'Student record not found.');
     const days = all('SELECT * FROM attendance WHERE student_id=? ORDER BY date DESC LIMIT 10', me.id);
-    const results = termLabels(s.id).map(l => { const r = termResults(s.id, l, me.cls).find(x => x.id === me.id); return r ? Object.assign({ term: l, current: term && l === termLabel(term) }, r) : null; }).filter(Boolean);
+    const results = academics.resultsForStudent(s.id, me.id).map(r => Object.assign({ current: !!term && r.term === termLabel(term) }, r));
     const exams = isSecondaryCls(me.cls)
       ? all("SELECT * FROM exams WHERE school_id=? AND class_name=? AND status<>'Draft' ORDER BY starts", s.id, me.cls).map(x => {
           const e = examRow(x), a = one('SELECT id,status,submitted,objective,objective_max,theory,theory_max,ref,auto FROM attempts WHERE exam_id=? AND student_id=?', x.id, me.id);
@@ -418,7 +399,8 @@ route('GET', '/api/data', ['super', 'admin', 'teacher', 'student', 'gate'], ({ u
       students: studentsOf(s.id, `AND s.class_name IN (${myClasses.map(() => '?').join(',') || "''"})`, ...myClasses).map(x => ({ id: x.id, name: x.name, cls: x.cls, status: x.status })),
       att: todayAttendance(s.id), sheets: all('SELECT * FROM sheets WHERE teacher_id=? AND term_id=? ORDER BY class_name, subject', u.id, term ? term.id : -1).map(sh => sheetRow(sh, true)),
       exams: all('SELECT * FROM exams WHERE teacher_id=? ORDER BY id DESC', u.id).map(examRow), questions: all('SELECT * FROM questions WHERE school_id=? ORDER BY id', s.id).map(questionRow),
-      events: eventsFor(s.id, 'teacher'), eventsUnread: unreadEventsCount(s.id, u)
+      events: eventsFor(s.id, 'teacher'), eventsUnread: unreadEventsCount(s.id, u),
+      formClasses: all('SELECT name FROM classes WHERE school_id=? AND form_teacher_id=? ORDER BY name', s.id, u.id).map(c => c.name), resultTerms: academics.termLabels(s.id)
     });
   }
   // admin
@@ -432,7 +414,7 @@ route('GET', '/api/data', ['super', 'admin', 'teacher', 'student', 'gate'], ({ u
     notifs: all('SELECT n.*, s.name student FROM notifications n LEFT JOIN students s ON s.id=n.student_id WHERE n.school_id=? ORDER BY n.id DESC LIMIT 300', s.id),
     exceptions: all('SELECT * FROM exceptions WHERE school_id=? ORDER BY at DESC LIMIT 100', s.id),
     exams: all('SELECT * FROM exams WHERE school_id=? ORDER BY id DESC', s.id).map(examRow), questions: all('SELECT * FROM questions WHERE school_id=? ORDER BY id', s.id).map(questionRow),
-    terms: all('SELECT * FROM terms WHERE school_id=? ORDER BY id', s.id), resultTerms: termLabels(s.id),
+    terms: all('SELECT * FROM terms WHERE school_id=? ORDER BY id', s.id), resultTerms: academics.termLabels(s.id),
     recent: recentScans(s.id),
     counts: one("SELECT SUM(arr IS NOT NULL) arr, SUM(dep IS NOT NULL) dep FROM attendance WHERE school_id=? AND date=?", s.id, today()),
     events: eventsFor(s.id, 'admin'),
@@ -819,8 +801,7 @@ route('POST', '/api/sheets/:id/return', ADMIN, ({ user, params, body }) => {
   return { ok: true };
 });
 route('POST', '/api/sheets/:id/publish', ADMIN, ({ user, params }) => { const s = ownSheet(user, params.id); if (s.status !== 'Approved') fail(400, 'Approve the results before publishing.'); run("UPDATE sheets SET status='Published' WHERE id=?", s.id); audit(user, `Published results: ${s.class_name} ${s.subject}`); return { ok: true }; });
-route('GET', '/api/students/:id/results', ['admin'], ({ user, params }) => { const s = ownStudent(user, params.id); return { results: termLabels(user.school_id).map(l => { const r = termResults(user.school_id, l, s.class_name).find(x => x.id === s.id); return r ? Object.assign({ term: l }, r) : null; }).filter(Boolean), days: all('SELECT * FROM attendance WHERE student_id=? ORDER BY date DESC LIMIT 10', s.id) }; });
-route('GET', '/api/reportcards', ['admin'], ({ user, query }) => ({ students: termResults(user.school_id, str(query.term), str(query.cls)) }));
+route('GET', '/api/students/:id/results', ['admin'], ({ user, params }) => { const s = ownStudent(user, params.id); return { results: academics.resultsForStudent(user.school_id, s.id), days: all('SELECT * FROM attendance WHERE student_id=? ORDER BY date DESC LIMIT 10', s.id) }; });
 route('PUT', '/api/settings/grading', ADMIN, ({ user, body }) => {
   const g = settingsOf(school(user.school_id)).grades.map(x => x.slice()), mins = body.grades || {}; let prev = 101; const e = {};
   g.forEach(x => { if (x[0] === 'F') return; const v = +mins[x[0]]; if (!Number.isFinite(v) || v >= prev || v < 1) e['g_' + x[0]] = 'Must be lower than the grade above.'; else x[1] = v; prev = v; });
@@ -1104,6 +1085,9 @@ route('POST', '/api/gate/scan', ['admin'], ({ user, body }) => {
   return { type: 'success', student: st, mode, status: 'Departed', time: t, at: nowIso(), notified: !!nid };
 });
 
+/* ---------- report cards, promotion, bulk import (see server/academics.js) ---------- */
+const academics = require('./academics')({ route, fail, one, all, run, tx, nowIso, today, str, school, activeTerm, termLabel, settingsOf, gradeOf, audit, isPhone, isEmail, nextAdm, subjectsOf, ADMIN });
+
 /* ======================= background jobs ======================= */
 function jobs() {
   try {
@@ -1124,7 +1108,7 @@ function jobs() {
 setInterval(jobs, 60000).unref(); setTimeout(jobs, 3000).unref();
 
 /* ======================= http server ======================= */
-const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.png': 'image/png', '.ico': 'image/x-icon', '.json': 'application/json', '.webmanifest': 'application/manifest+json' };
+const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.png': 'image/png', '.ico': 'image/x-icon', '.json': 'application/json', '.webmanifest': 'application/manifest+json', '.xlsx': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', '.csv': 'text/csv; charset=utf-8' };
 const SEC_HEADERS = { 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'same-origin', 'X-Frame-Options': 'DENY',
   'Content-Security-Policy': "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data: blob:; media-src 'self' blob:; connect-src 'self'; frame-ancestors 'none'" };
 function sendJson(res, status, obj) { const b = JSON.stringify(obj); res.writeHead(status, Object.assign({ 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' }, SEC_HEADERS)); res.end(b); }
@@ -1171,4 +1155,5 @@ server.listen(PORT, HOST, () => {
   if (DEV_MODE) console.log('DEV MODE is ON: reset/invite links show in the UI and Google sign-in is simulated. Never use dev mode on a live server.');
 });
 server.billing = billing; // used by the tests
+server.academics = academics;
 module.exports = server;

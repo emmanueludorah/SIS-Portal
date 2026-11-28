@@ -24,7 +24,8 @@ export const CH = {
   'Own school': ['info', 'circle'], 'In progress': ['info', 'circle'],
   'Not arrived': ['neutral', 'sq'], Draft: ['neutral', 'sq'], Manual: ['neutral', 'sq'],
   'Not issued': ['neutral', 'sq'], Closed: ['neutral', 'sq'], 'Not started': ['neutral', 'sq'],
-  Resolved: ['neutral', 'sq']
+  Resolved: ['neutral', 'sq'], Graduated: ['info', 'circle'], Withdrawn: ['neutral', 'sq'], Imported: ['info', 'circle'],
+  Promote: ['ok', 'circle'], Repeat: ['warn', 'tri'], Graduate: ['info', 'circle'], Withdraw: ['neutral', 'sq'], Error: ['bad', 'sq']
 };
 
 const CHIP_TONE = {

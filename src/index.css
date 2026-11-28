@@ -62,6 +62,14 @@
   .no-print {
     display: none !important;
   }
+  .sis-page-break {
+    break-after: page;
+    page-break-after: always;
+  }
+  .sis-page-break:last-child {
+    break-after: auto;
+    page-break-after: auto;
+  }
   body {
     background: #fff !important;
   }
