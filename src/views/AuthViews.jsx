@@ -442,7 +442,7 @@ export function AuthViews({ auth, setAuth, tokenInfo, clearTokenInfo, devLinks, 
               <div>
                 <h1 className="text-[24px] leading-8 font-bold m-0">Create school account</h1>
                 <p className="text-[#4B5A6D] mt-1 mb-0">
-                  No school domain needed — sign up with Google or any personal Gmail / email address.
+                  Start your {authConfig?.trialDays || 30}-day free trial. No card needed. Sign up with Google or any email address.
                 </p>
               </div>
               {errs.top ? <AlertBox kind="bad" title={errs.top.t}>{errs.top.m}</AlertBox> : null}

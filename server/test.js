@@ -860,4 +860,72 @@ describe('SIS full-stack integration', () => {
     await req('PUT', '/api/billing/cycle', { cycle: 'term' }, admin);
     await req('PUT', '/api/billing/settings', { ...settings, volumeTiers: [[500, 5], [1000, 10], [2000, 15]], yearlyDiscount: 10 }, sup);
   });
+  it('gives new schools a 30-day free trial, pauses access when it ends, and activates on payment', async () => {
+    const sup = await loginAs('super@sis.app');
+    const billing = server.billing, today = dbm.ymd(new Date());
+    const onboard = async (name, email, plan) => {
+      const ob = await req('POST', '/api/schools', { name, email, city: 'Abuja', plan }, sup);
+      assert.equal(ob.status, 200);
+      const tok = new URL(ob.json.devLink).searchParams.get('t');
+      assert.equal((await req('POST', '/api/auth/invite', { token: tok, password: 'Trial12345', terms: true })).status, 200);
+      const cookie = (await req('POST', '/api/auth/login', { email, password: 'Trial12345' })).cookie.split(';')[0];
+      return { cookie, sch: dbm.one('SELECT * FROM schools WHERE name=?', name) };
+    };
+    const kid = (n, ph) => ({ firstName: n, surname: 'Pupil', gender: 'F', cls: 'JSS 1A', guardianName: 'Parent', guardianPhone: ph });
+    const mails = (to, like) => dbm.all("SELECT * FROM outbox WHERE channel='email' AND to_addr=? AND subject LIKE ?", to, like).length;
+
+    // a new school starts a 30-day trial and sees a countdown
+    const { cookie: admin, sch } = await onboard('Trial Academy', 'admin@trialacademy.sch', 'Basic');
+    assert.deepEqual([sch.status, sch.trial_ends], ['Trial', billing.addDays(today, 30)]);
+    let ad = await req('GET', '/api/data', undefined, admin);
+    assert.equal(ad.json.trial.daysLeft, 30);
+    assert.equal(ad.json.billingAlert.trial, true);
+    assert.equal((await req('POST', '/api/students/import', { rows: [kid('Amara', '08032220001'), kid('Bisi', '08032220002')] }, admin)).json.created, 2);
+
+    // reminders 7 days and 1 day before the end (each sent once)
+    await billing.runDaily({ date: billing.addDays(sch.trial_ends, -7), force: true });
+    await billing.runDaily({ date: billing.addDays(sch.trial_ends, -6), force: true });
+    assert.equal(mails('admin@trialacademy.sch', '%free trial ends in 7 days%'), 1);
+    await billing.runDaily({ date: billing.addDays(sch.trial_ends, -1), force: true });
+    assert.equal(mails('admin@trialacademy.sch', '%free trial ends in 1 day%'), 1);
+
+    // day 30: access pauses and the first invoice is created, due that day
+    const sum = await billing.runDaily({ date: sch.trial_ends, force: true });
+    assert.ok(sum.trialsEnded >= 1);
+    const s1 = dbm.one('SELECT status, suspended_reason FROM schools WHERE id=?', sch.id);
+    assert.deepEqual([s1.status, s1.suspended_reason], ['Suspended', 'trial']);
+    const inv = dbm.one("SELECT * FROM invoices WHERE school_id=? AND source='trial'", sch.id);
+    assert.deepEqual([inv.amount, inv.due, inv.status], [1800, sch.trial_ends, 'Due']);
+    assert.equal(mails('admin@trialacademy.sch', '%free trial has ended%'), 1);
+
+    // the School Admin can still sign in, but only to pay
+    const locked = (await req('POST', '/api/auth/login', { email: 'admin@trialacademy.sch', password: 'Trial12345' })).cookie.split(';')[0];
+    ad = await req('GET', '/api/data', undefined, locked);
+    assert.deepEqual([ad.json.billingLocked, ad.json.lockReason], [true, 'trial']);
+    assert.equal((await req('POST', '/api/students/import', { rows: [kid('Chi', '08032220003')] }, locked)).status, 403);
+
+    // paying makes the school Active again
+    assert.equal((await req('POST', `/api/billing/invoices/${inv.id}/simulate`, {}, locked)).status, 200);
+    const s2 = dbm.one('SELECT status, suspended_reason FROM schools WHERE id=?', sch.id);
+    assert.deepEqual([s2.status, s2.suspended_reason], ['Active', null]);
+
+    // a school can pay during the trial to become Active straight away
+    const early = await onboard('Early Bird School', 'admin@earlybird.sch', 'Standard');
+    assert.equal((await req('POST', '/api/billing/activate', {}, early.cookie)).status, 400); // no students yet
+    await req('POST', '/api/students/import', { rows: [kid('Dayo', '08032220004')] }, early.cookie);
+    const act = await req('POST', '/api/billing/activate', {}, early.cookie);
+    assert.deepEqual([act.status, act.json.amount], [200, 1500]);
+    assert.equal((await req('POST', `/api/billing/invoices/${act.json.invoiceId}/simulate`, {}, early.cookie)).status, 200);
+    assert.equal(dbm.one('SELECT status FROM schools WHERE id=?', early.sch.id).status, 'Active');
+
+    // the Super Admin can give more days, even after the trial has ended
+    const slow = await onboard('Slow Start School', 'admin@slowstart.sch', 'Basic');
+    await billing.runDaily({ date: slow.sch.trial_ends, force: true });
+    assert.equal(dbm.one('SELECT status FROM schools WHERE id=?', slow.sch.id).status, 'Suspended');
+    const ext = await req('POST', `/api/schools/${slow.sch.id}/trial`, { days: 14 }, sup);
+    assert.equal(ext.status, 200);
+    const s3 = dbm.one('SELECT * FROM schools WHERE id=?', slow.sch.id);
+    assert.deepEqual([s3.status, s3.trial_ends], ['Trial', billing.addDays(slow.sch.trial_ends, 14)]);
+    assert.equal((await req('POST', `/api/schools/${early.sch.id}/trial`, { days: 14 }, sup)).status, 400); // already active
+  });
 });

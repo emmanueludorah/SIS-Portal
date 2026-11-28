@@ -166,10 +166,35 @@ export function SuperViews({ screen, data, onNav, onReload, onToast }) {
                   <td>{s.plan}</td>
                   <td className="text-center">{s.students.toLocaleString()}</td>
                   <td className="text-center">{s.staff}</td>
-                  <td><Chip label={s.status} /></td>
+                  <td>
+                    <Chip label={s.status} />
+                    {s.status === 'Trial' && s.trialEnds ? <div className="text-[11px] text-[#4B5A6D] mt-1">Trial ends {fmtDay(s.trialEnds)}</div> : null}
+                    {s.status === 'Suspended' && s.suspendedReason ? <div className="text-[11px] text-[#4B5A6D] mt-1">{s.suspendedReason === 'trial' ? 'Trial ended, unpaid' : s.suspendedReason === 'billing' ? 'Unpaid invoice' : 'Suspended by you'}</div> : null}
+                  </td>
                   <td>
                     <div className="flex gap-2">
                       <Button variant="secondary" size="sm" onClick={() => setViewSchool(s)}>View</Button>
+                      {s.status === 'Trial' || s.suspendedReason === 'trial' ? (
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          onClick={() =>
+                            setConfirm({
+                              title: `Give ${s.name} 14 more trial days?`,
+                              msg: s.suspendedReason === 'trial' ? 'Access is restored now and the unpaid trial invoice is cancelled.' : `The trial will end 14 days after ${fmtDay(s.trialEnds)}.`,
+                              label: 'Extend trial',
+                              tone: 'primary',
+                              run: () => runConfirm(async () => {
+                                const r = await api('POST', `/api/schools/${s.id}/trial`, { days: 14 });
+                                await onReload();
+                                onToast(`${s.name}'s trial now ends ${fmtDay(r.trialEnds)}.`);
+                              })
+                            })
+                          }
+                        >
+                          Extend trial
+                        </Button>
+                      ) : null}
                       <Button
                         variant={sus ? 'ghost' : 'secondary'}
                         size="sm"
@@ -230,7 +255,7 @@ export function SuperViews({ screen, data, onNav, onReload, onToast }) {
 
         <Modal open={onboardOpen} onClose={() => setOnboardOpen(false)} title="Onboard a school">
           <p className="text-[12px] text-[#4B5A6D]">
-            The school starts on a trial. Its School Admin receives an invitation email to activate the account.
+            The school starts on a {data.billingSettings?.trialDays || 30}-day free trial. Its School Admin receives an invitation email to activate the account.
           </p>
           <form onSubmit={submitOnboard} noValidate className="flex flex-col gap-4">
             <Field label="School name" id="sn" error={obErrs.sn}>

@@ -18,12 +18,12 @@ export function BillingBanner({ alert, onOpenBilling }) {
   if (!alert) return null;
   return (
     <div className="mb-4">
-      <AlertBox kind={alert.level === 'bad' ? 'bad' : 'warn'} title={alert.title}>
+      <AlertBox kind={alert.level === 'bad' ? 'bad' : alert.level === 'info' ? 'info' : 'warn'} title={alert.title}>
         <div className="flex flex-wrap items-center gap-3 justify-between">
           <span>{alert.message}</span>
           {onOpenBilling ? (
             <Button size="sm" onClick={onOpenBilling}>
-              Pay {naira(alert.amount)}
+              {alert.action || `Pay ${naira(alert.amount)}`}
             </Button>
           ) : null}
         </div>
@@ -121,9 +121,17 @@ export function SchoolBilling({ data, onReload, onToast }) {
       <PageHead title="Billing" sub={`${data.school?.name || 'Your school'} · ${data.school?.plan || ''} plan`} />
 
       {data.billingLocked ? (
-        <AlertBox kind="bad" title="Your school's access is paused">
-          An SIS invoice is unpaid past its grace period, so teachers and students cannot sign in for now. Pay the invoice below and access is restored automatically as soon as the payment is confirmed.
-        </AlertBox>
+        data.lockReason === 'trial' ? (
+          <AlertBox kind="bad" title="Your free trial has ended">
+            Teachers and students cannot sign in until your first invoice is paid. All your data is safe. Pay below and your school becomes active again as soon as the payment is confirmed.
+          </AlertBox>
+        ) : (
+          <AlertBox kind="bad" title="Your school's access is paused">
+            An SIS invoice is unpaid past its grace period, so teachers and students cannot sign in for now. Pay the invoice below and access is restored automatically as soon as the payment is confirmed.
+          </AlertBox>
+        )
+      ) : data.trial ? (
+        <TrialCard trial={data.trial} pricing={data.pricing} hasInvoice={unpaid.length > 0} onReload={onReload} onToast={onToast} />
       ) : (
         <BillingBanner alert={data.billingAlert} />
       )}
@@ -222,7 +230,7 @@ export function BillingSettingsCard({ settings, paystackEnabled, onReload, onToa
       const reminders = String(f.reminders).split(/[,\s]+/).filter(Boolean).map(Number);
       await api('PUT', '/api/billing/settings', {
         dueDays: +f.dueDays, graceDays: +f.graceDays, reminders, graceAction: f.graceAction,
-        volumeTiers: f.volumeTiers.filter(t => t[0] !== '' && t[1] !== '').map(t => [+t[0], +t[1]]), yearlyDiscount: +f.yearlyDiscount
+        volumeTiers: f.volumeTiers.filter(t => t[0] !== '' && t[1] !== '').map(t => [+t[0], +t[1]]), yearlyDiscount: +f.yearlyDiscount, trialDays: +f.trialDays
       });
       await onReload();
       onToast('Billing settings saved.');
@@ -300,7 +308,10 @@ export function BillingSettingsCard({ settings, paystackEnabled, onReload, onToa
         ))}
         {errs.volumeTiers ? <p className="text-[13px] text-[#B42318]">{errs.volumeTiers}</p> : null}
         {f.volumeTiers.length < 6 ? <div><Button variant="secondary" size="sm" onClick={() => set('volumeTiers', [...f.volumeTiers, ['', '']])}>Add tier</Button></div> : null}
-        <div className="max-w-80">
+        <div className="grid grid-cols-2 max-md:grid-cols-1 gap-4">
+          <Field label="Free trial for new schools (days)" id="b-trial" error={errs.trialDays} help="Access pauses automatically when it ends, until the first payment">
+            <input id="b-trial" type="number" min="1" max="90" className={inputCls(errs.trialDays)} value={f.trialDays} onChange={e => set('trialDays', e.target.value)} />
+          </Field>
           <Field label="Discount for paying per session (%)" id="b-yr" error={errs.yearlyDiscount} help="Schools choose this on their Billing page">
             <input id="b-yr" type="number" min="0" max="50" className={inputCls(errs.yearlyDiscount)} value={f.yearlyDiscount} onChange={e => set('yearlyDiscount', e.target.value)} />
           </Field>
@@ -373,6 +384,46 @@ function PricingCard({ pricing: p, onReload, onToast }) {
       <p className="text-[12px] text-[#4B5A6D]">
         A change applies from your next invoice.
         {p.nextTier ? ` Reach ${p.nextTier.students.toLocaleString('en-NG')} active students for a ${p.nextTier.pct}% volume discount.` : ''}
+      </p>
+    </Card>
+  );
+}
+
+/* School Admin during the free trial: countdown and early activation */
+function TrialCard({ trial, pricing, hasInvoice, onReload, onToast }) {
+  const [busy, setBusy] = useState(false);
+  const left = trial.daysLeft;
+  const pct = Math.max(0, Math.min(100, Math.round(((trial.days - left) / trial.days) * 100)));
+  const activate = async () => {
+    setBusy(true);
+    try {
+      const r = await api('POST', '/api/billing/activate');
+      await onReload();
+      onToast(`Invoice ${r.invoiceId} created (${naira(r.amount)}). Click Pay now below to activate your school.`);
+    } catch (e) {
+      onToast(e.message);
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <Card title="Free trial">
+      <div className="flex flex-wrap items-end justify-between gap-4">
+        <div>
+          <div className="text-[28px] font-extrabold text-sis-navy leading-8">{left === 0 ? 'Ends today' : `${left} day${left === 1 ? '' : 's'} left`}</div>
+          <div className="text-[13px] text-[#4B5A6D] mt-1">Your {trial.days}-day free trial ends on {fmtDay(trial.endsOn)}.</div>
+        </div>
+        {hasInvoice ? (
+          <span className="text-[13px] text-[#4B5A6D]">Pay the invoice below to activate your school.</span>
+        ) : (
+          <Button onClick={activate} disabled={busy}>{busy ? 'Preparing…' : 'Activate now'}</Button>
+        )}
+      </div>
+      <div className="h-2 rounded-full bg-sis-tint overflow-hidden" role="progressbar" aria-valuenow={pct} aria-valuemin={0} aria-valuemax={100} aria-label="Trial used">
+        <div className={`h-full ${left <= 7 ? 'bg-[#D97706]' : 'bg-sis-blue'}`} style={{ width: `${pct}%` }} />
+      </div>
+      <p className="text-[13px] text-[#4B5A6D]">
+        When the trial ends, teachers and students can't sign in until your first payment{pricing?.students ? ` (${naira(pricing.cycle === 'session' ? pricing.perSession : pricing.perTerm)} for ${pricing.students} students)` : ''}. Your data is kept safe. Pay any time before then to continue without interruption.
       </p>
     </Card>
   );

@@ -96,7 +96,7 @@ async function emailLink(user, kind, byUser) {
 function parseCookies(h) { const o = {}; (h || '').split(';').forEach(p => { const i = p.indexOf('='); if (i > 0) o[p.slice(0, i).trim()] = decodeURIComponent(p.slice(i + 1).trim()); }); return o; }
 const setCookie = (res, v, maxAge) => res.setHeader('Set-Cookie', `sis_sid=${v}; Path=/; HttpOnly; SameSite=Lax${COOKIE_SECURE ? '; Secure' : ''}; Max-Age=${maxAge}`);
 // A school suspended automatically for an unpaid invoice keeps one door open: its School Admins can sign in to pay.
-const billingAccessOnly = (u, sc) => !!sc && sc.status === 'Suspended' && sc.suspended_reason === 'billing' && u.role === 'admin';
+const billingAccessOnly = (u, sc) => !!sc && sc.status === 'Suspended' && ['billing', 'trial'].includes(sc.suspended_reason) && u.role === 'admin';
 const BILLING_LOCK_ROUTES = /^\/api\/(auth\/|data$|billing\/|invoices\/[^/]+$)/;
 function loadSession(req) {
   const t = parseCookies(req.headers.cookie).sis_sid; if (!t) return { none: true };
@@ -117,7 +117,7 @@ function loadSession(req) {
   return { user: u, token: t, billingLock };
 }
 const publicUser = u => { const s = u.school_id ? school(u.school_id) : null; return { id: u.id, name: u.name, email: u.email, role: u.role, studentId: u.student_id, school: s ? { id: s.id, name: s.name, short: s.short, status: s.status, logo: s.logo || '' } : null }; };
-const suspendedHint = sid => school(sid).suspended_reason === 'billing' ? 'Your school has an unpaid SIS invoice. Ask your School Admin to sign in and pay it to restore access.' : 'Contact SIS support or your school office.';
+const suspendedHint = sid => { const r = school(sid).suspended_reason; return r === 'billing' ? 'Your school has an unpaid SIS invoice. Ask your School Admin to sign in and pay it to restore access.' : r === 'trial' ? "Your school's free trial has ended. Ask your School Admin to sign in and pay to continue." : 'Contact SIS support or your school office.'; };
 const loginFails = new Map(); // unknown-email attempt counter, so responses do not reveal which emails exist
 
 /* ======================= router ======================= */
@@ -129,6 +129,7 @@ const own = (row, u) => { if (!row || row.school_id !== u.school_id) fail(404, '
 route('GET', '/api/auth/config', null, () => ({
   devLinks: DEV_LINKS,
   devGoogle: DEV_MODE && !GOOGLE_CLIENT_ID,
+  trialDays: billing.getSettings().trialDays,
   googleOAuthEnabled: Boolean(GOOGLE_CLIENT_ID && GOOGLE_CLIENT_SECRET),
   googleClientId: GOOGLE_CLIENT_ID,
   plans: PLANS
@@ -160,6 +161,7 @@ function createSchoolAndAdmin({ schoolName, city, plan, logo, name, email, pwHas
     [['Term 1', 'Active'], ['Term 2', 'Scheduled'], ['Term 3', 'Scheduled']].forEach(t =>
       run("INSERT INTO terms(school_id,session,name,status) VALUES(?,'2026/2027',?,?)", sid, t[0], t[1])
     );
+    run('UPDATE schools SET trial_ends=? WHERE id=?', billing.trialEndFor(), sid); // free trial starts today
     return Number(run(
       "INSERT INTO users(school_id,name,email,role,status,pw_hash,auth_provider,created) VALUES(?,?,?,'admin','Active',?,?,?)",
       sid, uname, cleanEmail, pwHash || null, authProvider || 'email', nowIso()
@@ -363,7 +365,8 @@ route('GET', '/api/data', ['super', 'admin', 'teacher', 'student', 'gate'], ({ u
   if (u.role === 'super') {
     const schools = all('SELECT * FROM schools ORDER BY id').map(s => Object.assign(schoolInfo(s), {
       students: one("SELECT COUNT(*) n FROM students WHERE school_id=? AND status='Active'", s.id).n, staff: one("SELECT COUNT(*) n FROM users WHERE school_id=? AND role IN ('admin','teacher','gate') AND status<>'Suspended'", s.id).n,
-      admin: (one("SELECT email FROM users WHERE school_id=? AND role='admin' ORDER BY id LIMIT 1", s.id) || {}).email || '—' }));
+      admin: (one("SELECT email FROM users WHERE school_id=? AND role='admin' ORDER BY id LIMIT 1", s.id) || {}).email || '—',
+      trialEnds: s.trial_ends || null, suspendedReason: s.suspended_reason || null, billingCycle: s.billing_cycle || 'term' }));
     const month = new Date(); month.setDate(1); month.setHours(0, 0, 0, 0);
     const sms = one("SELECT COUNT(*) n, SUM(status='Sent') ok FROM outbox WHERE channel='sms' AND created>=?", month.toISOString());
     return Object.assign(base, {
@@ -433,6 +436,7 @@ route('POST', '/api/schools', SUPER, async ({ user, body }) => {
   const uid = tx(() => {
     const sid = Number(run("INSERT INTO schools(name,short,city,plan,status,settings,created) VALUES(?,?,?,?,'Trial',?,?)", name, name.split(' ').slice(0, 2).join(' '), str(body.city) || '—', plan, JSON.stringify(DEFAULT_SETTINGS), nowIso()).lastInsertRowid);
     [['Term 1', 'Active'], ['Term 2', 'Scheduled'], ['Term 3', 'Scheduled']].forEach(t => run("INSERT INTO terms(school_id,session,name,status) VALUES(?,'2026/2027',?,?)", sid, t[0], t[1]));
+    run('UPDATE schools SET trial_ends=? WHERE id=?', billing.trialEndFor(), sid); // free trial starts today
     return Number(run("INSERT INTO users(school_id,name,email,role,status,created) VALUES(?,?,?,'admin','Invited',?)", sid, 'School Admin', email, nowIso()).lastInsertRowid);
   });
   audit(user, `Onboarded ${name}; invitation sent to ${email}`, null);
