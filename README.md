@@ -106,6 +106,12 @@ Links last 30 days and can be reopened to correct mistakes. Sending a new link t
 - **On the last day** the first invoice is created automatically and the school is **suspended**: teachers and students can't sign in; School Admins can still sign in to the Billing page to pay. **As soon as the payment is confirmed the school becomes Active.**
 - The Super Admin can **Extend trial** (+14 days) from the Schools list, even after it has ended; this restores access and cancels the unpaid trial invoice.
 
+## Support and app updates
+
+**Support (School Admins ↔ SIS team).** School Admins open **Support** to send a message or report (Problem / bug, Billing, Question, Feature request, Other) with an optional screenshot. The Super Admin gets an email and a red badge, and replies from **Super Admin → Support**. The School Admin gets an email and a badge on the bell. Conversations can be marked resolved and reopened. Teachers and students can't open support conversations. A school paused for an unpaid invoice or an ended trial can still contact support.
+
+**App updates ("What's new").** The Super Admin posts updates from **Super Admin → App updates** and chooses who sees them (everyone, school admins, admins and teachers, teachers, or students). Each user sees a red number on the **notification bell** until they open it. The bell also shows new support replies (School Admins), new messages from schools (Super Admin) and school events (teachers and students).
+
 ## Billing (SaaS)
 
 Schools pay their plan price for each active student, **once per term** or **once per session** (their choice).

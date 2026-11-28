@@ -3,9 +3,9 @@ import {
   Activity, Award, BarChart3, Bell, BookOpen, Building2, CalendarDays,
   CheckCircle2, ClipboardCheck, CreditCard, GraduationCap, IdCard,
   LayoutDashboard, LogOut, Menu, Monitor, PenLine, QrCode, ScrollText,
-  Settings, UserCircle, Users, X, ArrowUpCircle, MessageSquareText
+  Settings, UserCircle, Users, X, ArrowUpCircle, MessageSquareText, LifeBuoy, Megaphone
 } from 'lucide-react';
-import { ROLE_LABEL, fmtDay } from '../lib/format';
+import { ROLE_LABEL, fmtDay, fmtWhen } from '../lib/format';
 
 const NAV_ICONS = {
   overview: LayoutDashboard,
@@ -31,15 +31,24 @@ const NAV_ICONS = {
   approvals: CheckCircle2,
   profile: UserCircle,
   promotion: ArrowUpCircle,
-  comments: MessageSquareText
+  comments: MessageSquareText,
+  support: LifeBuoy,
+  updates: Megaphone
 };
 
-export function Shell({ role, user, schoolLogo, navItems, screen, events = [], eventsUnread = 0, onMarkEventsSeen, onNav, onSignOut, children }) {
+export function Shell({
+  role, user, schoolLogo, navItems, screen, events = [], eventsUnread = 0, onMarkEventsSeen,
+  updates = [], updatesUnread = 0, onMarkUpdatesSeen, supportRecent = [], supportUnread = 0, onNav, onSignOut, children
+}) {
   const [menuOpen, setMenuOpen] = useState(false);
   const [bellOpen, setBellOpen] = useState(false);
   const sub = user?.school ? user.school.name : 'SIS Platform';
   const logo = schoolLogo ?? user?.school?.logo ?? '';
-  const showBell = role === 'student' || role === 'teacher';
+  const showBell = role !== 'gate';
+  const showEvents = role === 'student' || role === 'teacher';
+  const bellCount = (showEvents ? eventsUnread : 0) + updatesUnread + supportUnread;
+  const [unreadSnap, setUnreadSnap] = useState({}); // which updates were unread when the panel opened
+  const [openUpdate, setOpenUpdate] = useState(null);
 
   useEffect(() => {
     setMenuOpen(false);
@@ -59,11 +68,13 @@ export function Shell({ role, user, schoolLogo, navItems, screen, events = [], e
   }, [menuOpen, bellOpen]);
 
   const toggleBell = () => {
-    setBellOpen(prev => {
-      const next = !prev;
-      if (next && eventsUnread > 0 && onMarkEventsSeen) onMarkEventsSeen();
-      return next;
-    });
+    const next = !bellOpen;
+    if (next) {
+      setUnreadSnap(Object.fromEntries(updates.filter(u => u.unread).map(u => [u.id, true])));
+      if (showEvents && eventsUnread > 0 && onMarkEventsSeen) onMarkEventsSeen();
+      if (updatesUnread > 0 && onMarkUpdatesSeen) onMarkUpdatesSeen();
+    }
+    setBellOpen(next);
   };
 
   const recentEvents = events.slice().sort((a, b) => (b.created || '').localeCompare(a.created || '')).slice(0, 5);
@@ -108,15 +119,15 @@ export function Shell({ role, user, schoolLogo, navItems, screen, events = [], e
             <div className="flex items-center flex-none">
               <button
                 type="button"
-                aria-label={`Event notifications${eventsUnread ? ` (${eventsUnread} new)` : ''}`}
+                aria-label={`Notifications${bellCount ? ` (${bellCount} new)` : ''}`}
                 aria-expanded={bellOpen}
                 onClick={toggleBell}
                 className="relative inline-flex items-center justify-center w-9 h-9 rounded-lg border border-white/25 bg-white/10 hover:bg-white/20 text-white transition-colors"
               >
                 <Bell className="w-4 h-4" aria-hidden="true" />
-                {eventsUnread > 0 ? (
+                {bellCount > 0 ? (
                   <span className="absolute -top-1.5 -right-1.5 min-w-4.5 h-4.5 px-1 rounded-full bg-[#D92D20] text-white text-[10px] font-bold flex items-center justify-center leading-none">
-                    {eventsUnread > 9 ? '9+' : eventsUnread}
+                    {bellCount > 9 ? '9+' : bellCount}
                   </span>
                 ) : null}
               </button>
@@ -126,44 +137,75 @@ export function Shell({ role, user, schoolLogo, navItems, screen, events = [], e
           {showBell && bellOpen ? (
             <div
               role="region"
-              aria-label="School event notifications"
-              className="absolute top-full left-0 md:left-2 right-0 md:right-auto md:w-75 mt-2 bg-white text-[#0F1B2D] rounded-xl shadow-[0_12px_32px_rgba(15,27,45,0.22)] border border-sis-border p-3 z-40 flex flex-col gap-2.5"
+              aria-label="Notifications"
+              className="absolute top-full left-0 md:left-2 right-0 md:right-auto md:w-90 mt-2 bg-white text-[#0F1B2D] rounded-xl shadow-[0_12px_32px_rgba(15,27,45,0.22)] border border-sis-border p-3 z-40 flex flex-col gap-3 max-h-[75vh] overflow-auto"
             >
-              <div className="flex items-center justify-between gap-2 pb-1.5 border-b border-sis-border">
-                <strong className="text-[13px] text-sis-navy">School event notifications</strong>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setBellOpen(false);
-                    onNav('events');
-                  }}
-                  className="text-[12px] font-semibold text-sis-blue hover:underline bg-transparent border-0 p-0 cursor-pointer"
-                >
-                  View calendar
-                </button>
-              </div>
-              {recentEvents.length ? (
-                <div className="flex flex-col gap-2 max-h-65 overflow-auto">
-                  {recentEvents.map(ev => (
-                    <button
-                      key={ev.id}
-                      type="button"
-                      onClick={() => {
-                        setBellOpen(false);
-                        onNav('events');
-                      }}
-                      className="text-left p-2 rounded-lg hover:bg-sis-bg border border-transparent hover:border-sis-border transition-colors bg-transparent"
-                    >
+              {(role === 'admin' || role === 'super') ? (
+                <section className="flex flex-col gap-1.5">
+                  <div className="flex items-center justify-between gap-2 pb-1.5 border-b border-sis-border">
+                    <strong className="text-[13px] text-sis-navy">{role === 'super' ? 'Support inbox' : 'Support'}</strong>
+                    <button type="button" onClick={() => { setBellOpen(false); onNav('support'); }} className="text-[12px] font-semibold text-sis-blue hover:underline bg-transparent border-0 p-0 cursor-pointer">
+                      {role === 'super' ? 'Open inbox' : 'Contact support'}
+                    </button>
+                  </div>
+                  {supportRecent.length ? supportRecent.map(t => (
+                    <button key={t.id} type="button" onClick={() => { setBellOpen(false); onNav('support'); }}
+                      className="text-left p-2 rounded-lg hover:bg-sis-bg border border-transparent hover:border-sis-border bg-transparent flex gap-2 items-start">
+                      <span className="mt-1.5 w-2 h-2 rounded-full bg-[#D92D20] flex-none" aria-label="New" />
+                      <span className="min-w-0">
+                        <span className="block text-[13px] font-semibold truncate">{t.title}</span>
+                        <span className="block text-[11px] text-[#4B5A6D]">{fmtWhen(t.at)}</span>
+                      </span>
+                    </button>
+                  )) : <div className="text-[12px] text-[#4B5A6D] py-1">{role === 'super' ? 'No unread messages from schools.' : 'No new replies.'}</div>}
+                </section>
+              ) : null}
+
+              <section className="flex flex-col gap-1.5">
+                <div className="flex items-center justify-between gap-2 pb-1.5 border-b border-sis-border">
+                  <strong className="text-[13px] text-sis-navy">What&rsquo;s new in SIS</strong>
+                  {role === 'super' ? (
+                    <button type="button" onClick={() => { setBellOpen(false); onNav('updates'); }} className="text-[12px] font-semibold text-sis-blue hover:underline bg-transparent border-0 p-0 cursor-pointer">
+                      Post an update
+                    </button>
+                  ) : null}
+                </div>
+                {updates.length ? updates.slice(0, 6).map(u => {
+                  const isNew = !!unreadSnap[u.id];
+                  const expanded = openUpdate === u.id;
+                  return (
+                    <button key={u.id} type="button" onClick={() => setOpenUpdate(expanded ? null : u.id)} aria-expanded={expanded}
+                      className={`text-left p-2 rounded-lg border bg-transparent flex gap-2 items-start ${isNew ? 'border-[#C7D7F7] bg-sis-tint/40' : 'border-transparent hover:bg-sis-bg hover:border-sis-border'}`}>
+                      <span className={`mt-1.5 w-2 h-2 rounded-full flex-none ${isNew ? 'bg-sis-blue' : 'bg-transparent'}`} aria-label={isNew ? 'New' : undefined} />
+                      <span className="min-w-0">
+                        <span className="block text-[13px] font-semibold">{u.title}</span>
+                        <span className={`block text-[12px] text-[#4B5A6D] whitespace-pre-line ${expanded ? '' : 'line-clamp-2'}`}>{u.body}</span>
+                        <span className="block text-[11px] text-[#94A3B8] mt-0.5">{fmtWhen(u.created)}</span>
+                      </span>
+                    </button>
+                  );
+                }) : <div className="text-[12px] text-[#4B5A6D] py-1">No updates yet.</div>}
+              </section>
+
+              {showEvents ? (
+                <section className="flex flex-col gap-1.5">
+                  <div className="flex items-center justify-between gap-2 pb-1.5 border-b border-sis-border">
+                    <strong className="text-[13px] text-sis-navy">School events</strong>
+                    <button type="button" onClick={() => { setBellOpen(false); onNav('events'); }} className="text-[12px] font-semibold text-sis-blue hover:underline bg-transparent border-0 p-0 cursor-pointer">
+                      View calendar
+                    </button>
+                  </div>
+                  {recentEvents.length ? recentEvents.map(ev => (
+                    <button key={ev.id} type="button" onClick={() => { setBellOpen(false); onNav('events'); }}
+                      className="text-left p-2 rounded-lg hover:bg-sis-bg border border-transparent hover:border-sis-border transition-colors bg-transparent">
                       <div className="text-[13px] font-semibold text-[#0F1B2D] truncate">{ev.title}</div>
                       <div className="text-[11px] text-[#4B5A6D]">
                         {fmtDay(ev.eventDate)}{ev.startTime ? ` · ${ev.startTime}` : ''}{ev.location ? ` · ${ev.location}` : ''}
                       </div>
                     </button>
-                  ))}
-                </div>
-              ) : (
-                <div className="text-[12px] text-[#4B5A6D] py-2">No school events posted yet.</div>
-              )}
+                  )) : <div className="text-[12px] text-[#4B5A6D] py-1">No school events posted yet.</div>}
+                </section>
+              ) : null}
             </div>
           ) : null}
         </div>
@@ -233,6 +275,11 @@ export function Shell({ role, user, schoolLogo, navItems, screen, events = [], e
                   <Icon className="w-4 h-4 flex-none opacity-90" aria-hidden="true" />
                   <span className="truncate">{label}</span>
                 </span>
+                {k === 'support' && supportUnread > 0 ? (
+                  <span className="ml-2 min-w-5 h-5 px-1.5 rounded-full bg-[#D92D20] text-white text-[11px] font-bold inline-flex items-center justify-center">
+                    {supportUnread > 9 ? '9+' : supportUnread}
+                  </span>
+                ) : null}
                 {k === 'events' && eventsUnread > 0 ? (
                   <span className="ml-2 min-w-5 h-5 px-1.5 rounded-full bg-[#D92D20] text-white text-[11px] font-bold inline-flex items-center justify-center">
                     {eventsUnread > 9 ? '9+' : eventsUnread}

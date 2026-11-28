@@ -27,6 +27,8 @@ export const SUPER_NAV = [
   ['schools', 'Schools'],
   ['users', 'Users & roles'],
   ['billing', 'Billing'],
+  ['support', 'Support'],
+  ['updates', 'App updates'],
   ['audit', 'Audit logs'],
   ['health', 'Service health']
 ];

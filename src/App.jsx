@@ -10,6 +10,7 @@ import { TEACHER_NAV, TeacherViews } from './views/TeacherViews';
 import { LiveExamRunner, STUDENT_NAV, StudentViews } from './views/StudentViews';
 import { BillingBanner, SchoolBilling } from './views/BillingViews';
 import { PromotionView } from './views/PromotionView';
+import { SchoolSupport, SuperSupport, SuperUpdates } from './views/SupportViews';
 import { ReportCardsPanel } from './views/ReportCardsPanel';
 
 const NAV_BY_ROLE = {
@@ -190,6 +191,13 @@ export function App() {
     } catch { }
   }, [user]);
 
+  const markUpdatesSeen = useCallback(async () => {
+    try {
+      await api('POST', '/api/updates/seen');
+      setData(d => (d ? { ...d, updatesUnread: 0, updates: (d.updates || []).map(u => ({ ...u, unread: false })) } : d));
+    } catch { }
+  }, []);
+
   const navigate = k => {
     setScreen(k);
     if (window.location.hash !== '#' + k) {
@@ -268,8 +276,8 @@ export function App() {
   } else {
     const role = user.role;
     const locked = role === 'admin' && !!data.billingLocked; // school suspended for an unpaid invoice: billing only
-    const navItems = locked ? [['billing', 'Billing']] : NAV_BY_ROLE[role] || [];
-    const activeScreen = locked ? 'billing' : screen || HOME_SCREEN[role];
+    const navItems = locked ? [['billing', 'Billing'], ['support', 'Support']] : NAV_BY_ROLE[role] || [];
+    const activeScreen = locked ? (screen === 'support' ? 'support' : 'billing') : screen || HOME_SCREEN[role];
     content = (
       <Shell
         role={role}
@@ -280,10 +288,21 @@ export function App() {
         events={data.events || []}
         eventsUnread={data.eventsUnread || 0}
         onMarkEventsSeen={markEventsSeen}
+        updates={data.updates || []}
+        updatesUnread={data.updatesUnread || 0}
+        onMarkUpdatesSeen={markUpdatesSeen}
+        supportRecent={data.supportRecent || []}
+        supportUnread={data.supportUnread || 0}
         onNav={navigate}
         onSignOut={signOut}
       >
-        {role === 'super' ? (
+        {role === 'super' && activeScreen === 'support' ? (
+          <SuperSupport onReload={reload} onToast={showToast} />
+        ) : role === 'super' && activeScreen === 'updates' ? (
+          <SuperUpdates data={data} onReload={reload} onToast={showToast} />
+        ) : role === 'admin' && activeScreen === 'support' ? (
+          <SchoolSupport onReload={reload} onToast={showToast} />
+        ) : role === 'super' ? (
           <SuperViews screen={activeScreen} data={data} onNav={navigate} onReload={reload} onToast={showToast} />
         ) : role === 'admin' && activeScreen === 'billing' ? (
           <SchoolBilling data={data} onReload={reload} onToast={showToast} />
