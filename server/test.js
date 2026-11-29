@@ -401,8 +401,8 @@ describe('SIS full-stack integration', () => {
     // School Admin deletes a student who left (including cards/scores)
     const delStu = await req('DELETE', '/api/students/SIS%2F24%2F008', undefined, adminCookie);
     assert.equal(delStu.status, 200);
-    const afterStu = await req('GET', '/api/data', undefined, adminCookie);
-    assert.equal(afterStu.json.students.some(s => s.id === 'SIS/24/008'), false);
+    const afterStu = await req('GET', '/api/students?q=' + encodeURIComponent('SIS/24/008'), undefined, adminCookie);
+    assert.equal(afterStu.json.rows.some(s => s.id === 'SIS/24/008'), false);
 
     // Super Admin deletes a school and all its records cleanly
     const superData = await req('GET', '/api/data', undefined, superCookie);
@@ -751,14 +751,14 @@ describe('SIS full-stack integration', () => {
     assert.ok(err(6).includes('twice'));
     assert.ok(err(7).includes('already used'));
 
-    const before = (await req('GET', '/api/data', undefined, adminCookie)).json.students.length;
+    const before = (await req('GET', '/api/data', undefined, adminCookie)).json.stats.total;
     const imp = await req('POST', '/api/students/import', { rows, createClasses: true }, adminCookie);
     assert.equal(imp.status, 200);
     assert.equal(imp.json.created, 2);
     assert.deepEqual(imp.json.newClasses, ['JSS 4Z']);
     const after = await req('GET', '/api/data', undefined, adminCookie);
-    assert.equal(after.json.students.length, before + 2);
-    const ife = after.json.students.find(s => s.name === 'Ifeoma Nwankwo');
+    assert.equal(after.json.stats.total, before + 2);
+    const ife = (await req('GET', '/api/students?q=Ifeoma', undefined, adminCookie)).json.rows.find(s => s.name === 'Ifeoma Nwankwo');
     assert.equal(ife.status, 'Active');
     assert.equal(ife.guardian ? ife.guardian.phone : dbm.one('SELECT phone FROM guardians WHERE student_id=?', ife.id).phone, '08031112222');
     assert.ok(after.json.classes.some(c => c.name === 'JSS 4Z'));
@@ -1046,5 +1046,50 @@ describe('SIS full-stack integration', () => {
     const resInq = await req('POST', `/api/contact/${pub.json.id}/status`, { status: 'Resolved' }, sup);
     assert.equal(resInq.status, 200);
     assert.equal(resInq.json.status, 'Resolved');
+  });
+
+  it('lists students in pages with search and filters, and opens one student', async () => {
+    const admin = await loginAs('admin@greenfield.sch');
+    const teacher = await loginAs('teacher@greenfield.sch');
+    const data = (await req('GET', '/api/data', undefined, admin)).json;
+    assert.equal(data.students, undefined); // the dashboard no longer downloads every student
+    assert.ok(data.stats.total > 5 && data.stats.active > 0);
+
+    const p1 = (await req('GET', '/api/students?size=5&page=1', undefined, admin)).json;
+    assert.equal(p1.rows.length, 5);
+    assert.equal(p1.total, data.stats.total);
+    assert.equal(p1.pages, Math.ceil(p1.total / 5));
+    const p2 = (await req('GET', '/api/students?size=5&page=2', undefined, admin)).json;
+    assert.equal(p2.page, 2);
+    assert.ok(!p2.rows.some(r => p1.rows.some(x => x.id === r.id))); // no repeats across pages
+    assert.equal((await req('GET', '/api/students?size=5&page=999', undefined, admin)).json.page, p1.pages); // past the end → last page
+
+    const one = p1.rows[0];
+    const found = (await req('GET', '/api/students?q=' + encodeURIComponent(one.name.split(' ')[0]), undefined, admin)).json;
+    assert.ok(found.rows.some(r => r.id === one.id));
+    const byClass = (await req('GET', '/api/students?cls=' + encodeURIComponent(one.cls) + '&size=all', undefined, admin)).json;
+    assert.ok(byClass.rows.length >= 1 && byClass.rows.every(r => r.cls === one.cls));
+    assert.equal((await req('GET', '/api/students?size=all', undefined, admin)).status, 400); // whole school in one go is not allowed
+
+    const cardCounts = data.stats.cards;
+    const active = (await req('GET', '/api/students?card=Active&size=200', undefined, admin)).json;
+    assert.equal(active.total, cardCounts.Active);
+    assert.ok(active.rows.every(r => r.card === 'Active'));
+
+    const ids = (await req('GET', '/api/students?ids=' + encodeURIComponent(p1.rows.slice(0, 3).map(r => r.id).join(',')) + '&size=all&status=All', undefined, admin)).json;
+    assert.equal(ids.rows.length, 3);
+
+    const det = await req('GET', '/api/students/' + encodeURIComponent(one.id), undefined, admin);
+    assert.equal(det.status, 200);
+    assert.equal(det.json.student.id, one.id);
+    assert.ok('guardian' in det.json.student && 'attStatus' in det.json.student);
+    assert.equal((await req('GET', '/api/students/' + encodeURIComponent('NOPE/1'), undefined, admin)).status, 404);
+
+    // gate scanner manual search
+    const srch = (await req('GET', '/api/students/search?q=' + encodeURIComponent(one.id), undefined, admin)).json;
+    assert.ok(srch.rows.some(r => r.id === one.id && r.code));
+
+    // teachers can't list the whole school
+    assert.equal((await req('GET', '/api/students', undefined, teacher)).status, 403);
   });
 });

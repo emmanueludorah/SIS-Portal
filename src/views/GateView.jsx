@@ -121,24 +121,43 @@ export function GateView({ data, onReload, onSignOut, onToast, embedded = false 
     }
   };
 
-  const activeStudents = data.students.filter(s => !s.status || s.status === 'Active');
+  // Gate accounts already have the active students; school admins search the server (fast for big schools)
+  const localStudents = Array.isArray(data.students) ? data.students.filter(s => !s.status || s.status === 'Active') : null;
+  const [remoteStudents, setRemoteStudents] = useState([]);
+  const [remoteSeen, setRemoteSeen] = useState({});
+  const useRemote = !localStudents;
+  useEffect(() => {
+    if (!useRemote || manualStep !== 1) return undefined;
+    let off = false;
+    const t = setTimeout(async () => {
+      try {
+        const r = await api('GET', `/api/students/search?q=${encodeURIComponent(manualSearch.trim())}`);
+        if (off) return;
+        setRemoteStudents(r.rows);
+        setRemoteSeen(m => { const n = { ...m }; r.rows.forEach(x => { n[x.id] = x; }); return n; });
+        setManualVals(v => ({ ...v, sid: r.rows.some(x => x.id === v.sid) ? v.sid : r.rows[0]?.id || '' }));
+      } catch (e) { if (!off) onToast(e.message); }
+    }, manualSearch ? 250 : 0);
+    return () => { off = true; clearTimeout(t); };
+  }, [manualSearch, manualStep, useRemote]); // eslint-disable-line react-hooks/exhaustive-deps
+  const activeStudents = localStudents || remoteStudents;
 
   const openManual = () => {
-    if (!activeStudents.length) { onToast('No active students found.'); return; }
+    if (localStudents && !localStudents.length) { onToast('No active students found.'); return; }
     setManualSearch('');
-    setManualVals({ sid: activeStudents[0].id, type: mode, reason: 'Forgotten card' });
+    setManualVals({ sid: localStudents ? localStudents[0].id : '', type: mode, reason: 'Forgotten card' });
     setManualStep(1);
   };
 
   const cfg = data.school.settings;
   const counts = data.counts || { arr: 0, dep: 0 };
   const manualQuery = manualSearch.trim().toLowerCase();
-  const filteredManualStudents = manualQuery
+  const filteredManualStudents = useRemote ? remoteStudents : manualQuery
     ? activeStudents.filter(s =>
         [s.name, s.id, s.cls, s.code].some(v => String(v || '').toLowerCase().includes(manualQuery))
       )
     : activeStudents;
-  const manualStu = activeStudents.find(s => s.id === manualVals.sid);
+  const manualStu = activeStudents.find(s => s.id === manualVals.sid) || remoteSeen[manualVals.sid];
 
   return (
     <div className={embedded ? 'flex flex-col gap-4' : 'p-6 max-md:p-3 flex flex-col gap-4 max-w-300 mx-auto'}>
@@ -361,6 +380,7 @@ export function GateView({ data, onReload, onSignOut, onToast, embedded = false 
                 onChange={e => {
                   const val = e.target.value;
                   setManualSearch(val);
+                  if (useRemote) return; // the server search runs after a short pause
                   const q = val.trim().toLowerCase();
                   const matches = q
                     ? activeStudents.filter(s =>

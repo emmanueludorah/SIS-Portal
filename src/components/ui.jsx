@@ -238,6 +238,26 @@ export function Tabs({ items, active, onChange }) {
   );
 }
 
+/* "Showing 51–100 of 2,000" with Previous / Next, for lists that load in pages */
+export function Pager({ page, pages, total, size = 50, onPage, busy = false, noun = 'students' }) {
+  if (!total) return null;
+  const from = (page - 1) * size + 1, to = Math.min(total, page * size);
+  return (
+    <div className="flex items-center justify-between gap-3 flex-wrap text-[13px] text-[#4A5C73]">
+      <span aria-live="polite">
+        Showing <b className="text-sis-navy">{from.toLocaleString('en-NG')}–{to.toLocaleString('en-NG')}</b> of <b className="text-sis-navy">{total.toLocaleString('en-NG')}</b> {noun}
+      </span>
+      {pages > 1 ? (
+        <div className="flex items-center gap-2">
+          <Button variant="secondary" size="sm" disabled={busy || page <= 1} onClick={() => onPage(page - 1)}>Previous</Button>
+          <span className="px-1">Page {page} of {pages}</span>
+          <Button variant="secondary" size="sm" disabled={busy || page >= pages} onClick={() => onPage(page + 1)}>Next</Button>
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
 export function EmptyBox({ title, msg, action, denied = false }) {
   return (
     <div className={`text-center p-8 text-[#4A5C73] ${denied ? 'border border-dashed border-[#C5CDD6] rounded-xl' : ''}`}>

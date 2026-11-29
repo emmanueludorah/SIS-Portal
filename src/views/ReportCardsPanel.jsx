@@ -3,6 +3,7 @@ import { api, downloadCsv, enc } from '../lib/api';
 import { ordinal } from '../lib/format';
 import { Button, Card, Chip, DataTable, EmptyBox, Field, Modal, PageHead, Skeleton, inputCls } from '../components/ui';
 import { ReportCardSheet, downloadReportCardHtml } from '../components/ReportCardSheet';
+import { studentsByIds } from '../lib/useStudents';
 
 const fmt = n => (n == null ? '—' : Number.isInteger(n) ? String(n) : Number(n).toFixed(1));
 
@@ -53,7 +54,18 @@ export function ReportCardsPanel({ data, role = 'admin', onToast, withHeader = f
   const setVal = (id, k, v) => setEdits(e => ({ ...e, [id]: { ...(e[id] || {}), [k]: v } }));
   const dirty = Object.keys(edits).length > 0;
   const withEdits = s => ({ ...s, comments: { teacher: val(s, 'teacher'), principal: val(s, 'principal') } });
-  const studentOf = s => (data.students || []).find(x => x.id === s.id) || { id: s.id, name: s.name, cls };
+  // Photo and details for each student on the list (school admins load them from the server)
+  const [roster, setRoster] = useState({});
+  const idsKey = (rows || []).map(r => r.id).join(',');
+  useEffect(() => {
+    if (data.students || !idsKey) return undefined;
+    let off = false;
+    studentsByIds(idsKey.split(','))
+      .then(list => { if (!off) setRoster(Object.fromEntries(list.map(x => [x.id, x]))); })
+      .catch(() => { /* the report still shows names without photos */ });
+    return () => { off = true; };
+  }, [idsKey]); // eslint-disable-line react-hooks/exhaustive-deps
+  const studentOf = s => roster[s.id] || (data.students || []).find(x => x.id === s.id) || { id: s.id, name: s.name, cls };
   const hasCum = rows && rows.some(s => s.cum);
   const top = useMemo(() => (rows && rows.length ? rows.filter(s => s.pos === 1).map(s => s.name).join(', ') : ''), [rows]);
 
