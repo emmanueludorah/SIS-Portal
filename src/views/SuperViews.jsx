@@ -14,6 +14,7 @@ import {
   Field,
   Modal,
   PageHead,
+  Pager,
   Skeleton,
   StatCard,
   Tabs,
@@ -21,6 +22,7 @@ import {
 } from '../components/ui';
 import { LinkModal } from '../components/LinkModal';
 import { BillingSettingsCard, InvoiceModal } from './BillingViews';
+import { fetchAll, usePaged } from '../lib/usePaged';
 
 export const SUPER_NAV = [
   ['overview', 'Overview'],
@@ -43,13 +45,26 @@ export function SuperViews({ screen, data, onNav, onReload, onToast }) {
   const [userTab, setUserTab] = useState('users');
   const [roleFilter, setRoleFilter] = useState('All');
   const [aq, setAq] = useState('');
-  const [asc, setAsc] = useState('All');
   const [health, setHealth] = useState(null);
   const [loadingHealth, setLoadingHealth] = useState(false);
   const [confirm, setConfirm] = useState(null);
   const [busy, setBusy] = useState(false);
   const [linkModal, setLinkModal] = useState(null);
   const [viewInv, setViewInv] = useState(null);
+  const [schPage, setSchPage] = useState(1);
+  const [userQ, setUserQ] = useState('');
+  const [userPage, setUserPage] = useState(1);
+  const [invQ, setInvQ] = useState('');
+  const [invStatus, setInvStatus] = useState('All');
+  const [invPage, setInvPage] = useState(1);
+  const [auditPage, setAuditPage] = useState(1);
+
+  // Lists load from the server 50 at a time, so the dashboard stays fast with hundreds of schools
+  const schoolList = usePaged('/api/super/schools', screen === 'schools' ? { q: sq.trim(), status: sst, page: schPage } : null, data.now);
+  const userList = usePaged('/api/super/users', screen === 'users' && userTab === 'users' ? { q: userQ.trim(), role: roleFilter, page: userPage } : null, data.now);
+  const invList = usePaged('/api/super/invoices', screen === 'billing' ? { q: invQ.trim(), status: invStatus, page: invPage } : null, data.now);
+  const auditList = usePaged('/api/super/audit', screen === 'audit' ? { q: aq.trim(), page: auditPage } : null, data.now);
+  const listState = list => (list.error ? <AlertBox kind="bad" title="Could not load this list">{list.error}</AlertBox> : list.loading && !list.rows.length ? <Skeleton rows={6} /> : null);
 
   const runConfirm = async fn => {
     setBusy(true);
@@ -64,10 +79,8 @@ export function SuperViews({ screen, data, onNav, onReload, onToast }) {
   };
 
   if (screen === 'schools') {
-    const q = sq.toLowerCase();
-    const rows = data.schools.filter(
-      s => (!q || `${s.name} ${s.city}`.toLowerCase().includes(q)) && (sst === 'All' || s.status === sst)
-    );
+    const rows = schoolList.rows;
+    const counts = schoolList.extra.counts || {};
     const submitOnboard = async e => {
       e.preventDefault();
       const err = {};
@@ -129,30 +142,32 @@ export function SuperViews({ screen, data, onNav, onReload, onToast }) {
                   id="sq"
                   type="search"
                   className={inputCls(false)}
-                  placeholder="Name or city"
+                  placeholder="Name, city or email"
                   value={sq}
-                  onChange={e => setSq(e.target.value)}
+                  onChange={e => { setSq(e.target.value); setSchPage(1); }}
                 />
               </Field>
             </div>
             <div className="min-w-50 max-md:w-full">
               <Field label="Status" id="sst">
-                <select id="sst" className={inputCls(false)} value={sst} onChange={e => setSst(e.target.value)}>
+                <select id="sst" className={inputCls(false)} value={sst} onChange={e => { setSst(e.target.value); setSchPage(1); }}>
                   {['All', 'Active', 'Trial', 'Suspended'].map(o => (
-                    <option key={o} value={o}>{o}</option>
+                    <option key={o} value={o}>{o}{o === 'All' ? '' : ` (${(counts[o] || 0).toLocaleString()})`}</option>
                   ))}
                 </select>
               </Field>
             </div>
           </div>
 
+          {listState(schoolList)}
+          {schoolList.loading && !rows.length ? null : (
           <DataTable
             heads={['School', 'City', 'Plan', { label: 'Students', num: true }, { label: 'Staff', num: true }, 'Status', 'Actions']}
             empty={
               <EmptyBox
                 title="No schools match"
                 msg="Try a different name or clear the filters."
-                action={<Button variant="secondary" onClick={() => { setSq(''); setSst('All'); }}>Clear filters</Button>}
+                action={<Button variant="secondary" onClick={() => { setSq(''); setSst('All'); setSchPage(1); }}>Clear filters</Button>}
               />
             }
           >
@@ -233,6 +248,8 @@ export function SuperViews({ screen, data, onNav, onReload, onToast }) {
               );
             })}
           </DataTable>
+          )}
+          <Pager page={schoolList.page} pages={schoolList.pages} total={schoolList.total} onPage={setSchPage} busy={schoolList.loading} noun="schools" />
         </Card>
 
         <Modal open={!!viewSchool} onClose={() => setViewSchool(null)} title={viewSchool?.name}>
@@ -290,8 +307,7 @@ export function SuperViews({ screen, data, onNav, onReload, onToast }) {
   }
 
   if (screen === 'users') {
-    const RL = { 'Super Admin': 'super', 'School Admin': 'admin', Teacher: 'teacher' };
-    const rows = data.users.filter(u => roleFilter === 'All' || u.role === RL[roleFilter]);
+    const rows = userList.rows;
     const caps = [
       ['Manage schools and billing', 'Yes', 'No', 'No', 'No'],
       ['Manage staff and students', 'No', 'Yes', 'No', 'No'],
@@ -310,18 +326,27 @@ export function SuperViews({ screen, data, onNav, onReload, onToast }) {
         <Tabs items={[['users', 'Users'], ['roles', 'Roles & permissions']]} active={userTab} onChange={setUserTab} />
         {userTab === 'users' ? (
           <Card>
-            <div className="min-w-50 max-w-65">
-              <Field label="Role" id="ur">
-                <select id="ur" className={inputCls(false)} value={roleFilter} onChange={e => setRoleFilter(e.target.value)}>
-                  {['All', 'Super Admin', 'School Admin', 'Teacher'].map(o => (
-                    <option key={o} value={o}>{o}</option>
-                  ))}
-                </select>
-              </Field>
+            <div className="flex gap-4 flex-wrap items-end">
+              <div className="min-w-65 max-md:w-full">
+                <Field label="Search users" id="uq">
+                  <input id="uq" type="search" className={inputCls(false)} placeholder="Name, email or school" value={userQ} onChange={e => { setUserQ(e.target.value); setUserPage(1); }} />
+                </Field>
+              </div>
+              <div className="min-w-50 max-md:w-full">
+                <Field label="Role" id="ur">
+                  <select id="ur" className={inputCls(false)} value={roleFilter} onChange={e => { setRoleFilter(e.target.value); setUserPage(1); }}>
+                    {['All', 'Super Admin', 'School Admin', 'Teacher', 'Gate scanner'].map(o => (
+                      <option key={o} value={o}>{o}</option>
+                    ))}
+                  </select>
+                </Field>
+              </div>
             </div>
+            {listState(userList)}
+            {userList.loading && !rows.length ? null : (
             <DataTable
               heads={['Name', 'Role', 'School', 'Status', 'Last sign-in', 'Actions']}
-              empty={<EmptyBox title="No users with this role" action={<Button variant="secondary" onClick={() => setRoleFilter('All')}>Clear filter</Button>} />}
+              empty={<EmptyBox title="No users match" action={<Button variant="secondary" onClick={() => { setRoleFilter('All'); setUserQ(''); setUserPage(1); }}>Clear filters</Button>} />}
             >
               {rows.map(u => {
                 const sus = u.status !== 'Suspended';
@@ -383,6 +408,8 @@ export function SuperViews({ screen, data, onNav, onReload, onToast }) {
                 );
               })}
             </DataTable>
+            )}
+            <Pager page={userList.page} pages={userList.pages} total={userList.total} onPage={setUserPage} busy={userList.loading} noun="users" />
           </Card>
         ) : (
           <Card>
@@ -408,9 +435,8 @@ export function SuperViews({ screen, data, onNav, onReload, onToast }) {
   }
 
   if (screen === 'billing') {
-    const invs = data.invoices;
-    const unpaid = invs.filter(i => i.status !== 'Paid');
-    const sum = list => list.reduce((a, i) => a + i.amount, 0);
+    const invs = invList.rows;
+    const tot = invList.extra.totals || data.billingTotals || { n: 0, billed: 0, outstanding: 0, unpaid: 0, overdue: 0, collected: 0 };
     return (
       <>
         <PageHead
@@ -438,10 +464,10 @@ export function SuperViews({ screen, data, onNav, onReload, onToast }) {
           }
         />
         <div className="grid grid-cols-4 max-md:grid-cols-2 gap-4">
-          <StatCard label="Billed" value={naira(sum(invs))} sub={plural(invs.length, 'invoice')} />
-          <StatCard label="Outstanding" tone={unpaid.length ? 'danger' : undefined} value={naira(sum(unpaid))} sub={`${unpaid.length} unpaid`} />
-          <StatCard label="Overdue" tone={invs.some(i => i.status === 'Overdue') ? 'danger' : undefined} value={invs.filter(i => i.status === 'Overdue').length} sub="Reminders available" />
-          <StatCard label="Collected" value={naira(sum(invs.filter(i => i.status === 'Paid')))} sub="All time" />
+          <StatCard label="Billed" value={naira(tot.billed)} sub={plural(tot.n, 'invoice')} />
+          <StatCard label="Outstanding" tone={tot.unpaid ? 'danger' : undefined} value={naira(tot.outstanding)} sub={`${tot.unpaid} unpaid`} />
+          <StatCard label="Overdue" tone={tot.overdue ? 'danger' : undefined} value={tot.overdue} sub="Reminders available" />
+          <StatCard label="Collected" value={naira(tot.collected)} sub="All time" />
         </div>
 
         <Card
@@ -450,22 +476,41 @@ export function SuperViews({ screen, data, onNav, onReload, onToast }) {
             <Button
               variant="ghost"
               size="sm"
-              onClick={() =>
-                downloadCsv(
-                  'sis-invoices.csv',
-                  [['Invoice', 'School', 'Term', 'Students', 'Late additions', 'Amount (NGN)', 'Due', 'Status', 'Paid on', 'Paid via']].concat(
-                    invs.map(i => [i.id, i.school, i.term, i.students ?? '', i.carried || 0, i.amount, i.due, i.status, i.paid_at ? i.paid_at.slice(0, 10) : '', i.paid_via || ''])
-                  )
-                )
-              }
+              onClick={async () => {
+                try {
+                  const all = await fetchAll('/api/super/invoices', { q: invQ.trim(), status: invStatus });
+                  downloadCsv(
+                    'sis-invoices.csv',
+                    [['Invoice', 'School', 'Term', 'Students', 'Late additions', 'Amount (NGN)', 'Due', 'Status', 'Paid on', 'Paid via']].concat(
+                      all.map(i => [i.id, i.school, i.term, i.students ?? '', i.carried || 0, i.amount, i.due, i.status, i.paid_at ? i.paid_at.slice(0, 10) : '', i.paid_via || ''])
+                    )
+                  );
+                } catch (e) { onToast(e.message); }
+              }}
             >
               Export CSV
             </Button>
           }
         >
+          <div className="flex gap-4 flex-wrap items-end">
+            <div className="min-w-65 max-md:w-full">
+              <Field label="Search invoices" id="iq">
+                <input id="iq" type="search" className={inputCls(false)} placeholder="Invoice number, school or term" value={invQ} onChange={e => { setInvQ(e.target.value); setInvPage(1); }} />
+              </Field>
+            </div>
+            <div className="min-w-50 max-md:w-full">
+              <Field label="Status" id="ist">
+                <select id="ist" className={inputCls(false)} value={invStatus} onChange={e => { setInvStatus(e.target.value); setInvPage(1); }}>
+                  {['All', 'Unpaid', 'Due', 'Overdue', 'Paid'].map(o => <option key={o} value={o}>{o}</option>)}
+                </select>
+              </Field>
+            </div>
+          </div>
+          {listState(invList)}
+          {invList.loading && !invs.length ? null : (
           <DataTable
             heads={['Invoice', 'School', 'Term', { label: 'Amount', num: true }, 'Due', 'Status', 'Actions']}
-            empty={<EmptyBox title="No invoices yet" />}
+            empty={<EmptyBox title={invQ || invStatus !== 'All' ? 'No invoices match' : 'No invoices yet'} />}
           >
             {invs.map(i => (
               <tr key={i.id}>
@@ -521,6 +566,8 @@ export function SuperViews({ screen, data, onNav, onReload, onToast }) {
               </tr>
             ))}
           </DataTable>
+          )}
+          <Pager page={invList.page} pages={invList.pages} total={invList.total} onPage={setInvPage} busy={invList.loading} noun="invoices" />
         </Card>
 
         <BillingSettingsCard settings={data.billingSettings} paystackEnabled={data.paystackEnabled} onReload={onReload} onToast={onToast} />
@@ -544,9 +591,7 @@ export function SuperViews({ screen, data, onNav, onReload, onToast }) {
   }
 
   if (screen === 'audit') {
-    const q = aq.toLowerCase();
-    const schools = ['All'].concat([...new Set(data.audit.map(a => a.school))]);
-    const rows = data.audit.filter(a => (!q || `${a.msg} ${a.who}`.toLowerCase().includes(q)) && (asc === 'All' || a.school === asc));
+    const rows = auditList.rows;
     return (
       <>
         <PageHead
@@ -555,12 +600,12 @@ export function SuperViews({ screen, data, onNav, onReload, onToast }) {
           actions={
             <Button
               variant="secondary"
-              onClick={() =>
-                downloadCsv(
-                  'sis-audit-log.csv',
-                  [['Time', 'Who', 'School', 'Action']].concat(rows.map(a => [a.at, a.who, a.school, a.msg]))
-                )
-              }
+              onClick={async () => {
+                try {
+                  const all = await fetchAll('/api/super/audit', { q: aq.trim() });
+                  downloadCsv('sis-audit-log.csv', [['Time', 'Who', 'School', 'Action']].concat(all.map(a => [a.at, a.who, a.school, a.msg])));
+                } catch (e) { onToast(e.message); }
+              }}
             >
               Export CSV
             </Button>
@@ -570,22 +615,17 @@ export function SuperViews({ screen, data, onNav, onReload, onToast }) {
           <div className="flex gap-4 flex-wrap items-end">
             <div className="min-w-65 max-md:w-full">
               <Field label="Search" id="aq">
-                <input id="aq" type="search" className={inputCls(false)} placeholder="Action or person" value={aq} onChange={e => setAq(e.target.value)} />
-              </Field>
-            </div>
-            <div className="min-w-50 max-md:w-full">
-              <Field label="School" id="asc">
-                <select id="asc" className={inputCls(false)} value={asc} onChange={e => setAsc(e.target.value)}>
-                  {schools.map(o => <option key={o} value={o}>{o}</option>)}
-                </select>
+                <input id="aq" type="search" className={inputCls(false)} placeholder="Action, person or school" value={aq} onChange={e => { setAq(e.target.value); setAuditPage(1); }} />
               </Field>
             </div>
           </div>
+          {listState(auditList)}
+          {auditList.loading && !rows.length ? null : (
           <DataTable
             heads={['Time', 'Who', 'School', 'Action']}
-            empty={<EmptyBox title="No log entries match" msg="Try a wider search." action={<Button variant="secondary" onClick={() => { setAq(''); setAsc('All'); }}>Clear filters</Button>} />}
+            empty={<EmptyBox title="No log entries match" msg="Try a wider search." action={<Button variant="secondary" onClick={() => { setAq(''); setAuditPage(1); }}>Clear search</Button>} />}
           >
-            {rows.slice(0, 300).map(a => (
+            {rows.map(a => (
               <tr key={a.id}>
                 <td className="whitespace-nowrap">{fmtStamp(a.at)}</td>
                 <td>{a.who}</td>
@@ -594,9 +634,8 @@ export function SuperViews({ screen, data, onNav, onReload, onToast }) {
               </tr>
             ))}
           </DataTable>
-          {rows.length > 300 ? (
-            <p className="text-[12px] text-[#4A5C73]">Showing 300 of {rows.length}. Export CSV for the full list.</p>
-          ) : null}
+          )}
+          <Pager page={auditList.page} pages={auditList.pages} total={auditList.total} onPage={setAuditPage} busy={auditList.loading} noun="entries" />
         </Card>
       </>
     );
@@ -658,9 +697,9 @@ export function SuperViews({ screen, data, onNav, onReload, onToast }) {
   }
 
   // Overview
-  const S = data.schools;
-  const total = S.reduce((a, s) => a + s.students, 0);
-  const actCount = S.filter(s => s.status === 'Active').length;
+  const ov = data.overview || { schools: 0, byStatus: {}, studentsBy: {}, students: 0, newest: [] };
+  const total = ov.students;
+  const actCount = ov.byStatus.Active || 0;
   const h = health || data.health;
   const bad = h.services.filter(s => s[1] !== 'Operational');
 
@@ -676,7 +715,7 @@ export function SuperViews({ screen, data, onNav, onReload, onToast }) {
         </AlertBox>
       ) : null}
       <div className="grid grid-cols-4 max-md:grid-cols-2 gap-4">
-        <StatCard label="Schools" value={S.length} sub={`${actCount} active`} />
+        <StatCard label="Schools" value={ov.schools.toLocaleString()} sub={`${actCount.toLocaleString()} active · ${(ov.byStatus.Trial || 0).toLocaleString()} on trial`} />
         <StatCard label="Students" value={total.toLocaleString()} sub="Across all schools" />
         <StatCard
           label="SMS this month"
@@ -690,18 +729,31 @@ export function SuperViews({ screen, data, onNav, onReload, onToast }) {
         />
       </div>
       <div className="grid grid-cols-[2fr_1fr] max-lg:grid-cols-1 gap-6">
-        <Card title="Schools by status" action={<Button variant="ghost" size="sm" onClick={() => onNav('schools')}>Manage schools</Button>}>
-          <DataTable heads={['School', 'Plan', { label: 'Students', num: true }, 'Status']}>
-            {S.map(s => (
-              <tr key={s.id}>
-                <td>{s.name}</td>
-                <td>{s.plan}</td>
-                <td className="text-center">{s.students.toLocaleString()}</td>
-                <td><Chip label={s.status} /></td>
-              </tr>
-            ))}
-          </DataTable>
-        </Card>
+        <div className="flex flex-col gap-6 min-w-0">
+          <Card title="Schools by status" action={<Button variant="ghost" size="sm" onClick={() => onNav('schools')}>Manage schools</Button>}>
+            <DataTable heads={['Status', { label: 'Schools', num: true }, { label: 'Active students', num: true }]}>
+              {['Active', 'Trial', 'Suspended'].map(st => (
+                <tr key={st}>
+                  <td><Chip label={st} /></td>
+                  <td className="text-center">{(ov.byStatus[st] || 0).toLocaleString()}</td>
+                  <td className="text-center">{(ov.studentsBy[st] || 0).toLocaleString()}</td>
+                </tr>
+              ))}
+            </DataTable>
+          </Card>
+          <Card title="Newest schools" action={<Button variant="ghost" size="sm" onClick={() => onNav('schools')}>All schools</Button>}>
+            <DataTable heads={['School', 'Plan', { label: 'Students', num: true }, 'Status']} empty={<EmptyBox title="No schools yet" />}>
+              {ov.newest.map(s => (
+                <tr key={s.id}>
+                  <td>{s.name}<div className="text-[12px] text-[#4A5C73]">{s.city}</div></td>
+                  <td>{s.plan}</td>
+                  <td className="text-center">{s.students.toLocaleString()}</td>
+                  <td><Chip label={s.status} /></td>
+                </tr>
+              ))}
+            </DataTable>
+          </Card>
+        </div>
         <Card title="Recent activity" action={<Button variant="ghost" size="sm" onClick={() => onNav('audit')}>Audit logs</Button>}>
           <div className="flex flex-col gap-3">
             {data.audit.slice(0, 6).map(a => (

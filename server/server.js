@@ -355,6 +355,26 @@ function studentStats(sch) {
   };
 }
 const recentScans = sid => all("SELECT sc.at, sc.mode, sc.result, s.name FROM scans sc JOIN students s ON s.id=sc.student_id WHERE sc.school_id=? AND sc.at>=? AND sc.result IN ('Present','Late','Departed') ORDER BY sc.at DESC LIMIT 10", sid, new Date(new Date().setHours(0, 0, 0, 0)).toISOString());
+// School rows for the Super Admin, with counts fetched for the whole page in three queries
+function schoolRows(list) {
+  if (!list.length) return [];
+  const ids = list.map(x => x.id), qs = ids.map(() => '?').join(',');
+  const stu = {}, staff = {}, admin = {};
+  all(`SELECT school_id, COUNT(*) n FROM students WHERE status='Active' AND school_id IN (${qs}) GROUP BY school_id`, ...ids).forEach(r => { stu[r.school_id] = r.n; });
+  all(`SELECT school_id, COUNT(*) n FROM users WHERE role IN ('admin','teacher','gate') AND status<>'Suspended' AND school_id IN (${qs}) GROUP BY school_id`, ...ids).forEach(r => { staff[r.school_id] = r.n; });
+  all(`SELECT school_id, email FROM users WHERE role='admin' AND school_id IN (${qs}) ORDER BY id DESC`, ...ids).forEach(r => { admin[r.school_id] = r.email; });
+  return list.map(x => Object.assign(schoolInfo(x), {
+    students: stu[x.id] || 0, staff: staff[x.id] || 0, admin: admin[x.id] || '—',
+    trialEnds: x.trial_ends || null, suspendedReason: x.suspended_reason || null, billingCycle: x.billing_cycle || 'term'
+  }));
+}
+// Shared paging rules for Super Admin lists: 50 per page (max 200), size=all for CSV export
+function pageOf(f, total, maxAll = 20000) {
+  const size = f.size === 'all' ? maxAll : Math.min(200, Math.max(1, Math.floor(+f.size) || 50));
+  const pages = Math.max(1, Math.ceil(total / size)), page = Math.min(pages, Math.max(1, Math.floor(+f.page) || 1));
+  return { size, pages, page, offset: (page - 1) * size };
+}
+const likeOf = v => { const q = str(v, 80).replace(/[%_\\]/g, ''); return q ? `%${q}%` : ''; };
 function schoolInfo(s) { return { id: s.id, name: s.name, short: s.short, city: s.city, plan: s.plan, status: s.status, motto: s.motto, email: s.email, phone: s.phone, address: s.address, logo: s.logo || '', settings: settingsOf(s) }; }
 function eventsFor(sid, role) {
   const audClause = role === 'student'
@@ -417,16 +437,19 @@ route('GET', '/api/data', ['super', 'admin', 'teacher', 'student', 'gate'], ({ u
     ...support.updatesFor(u), ...support.supportFor(u) // notification bell: app updates and support replies
   };
   if (u.role === 'super') {
-    const schools = all('SELECT * FROM schools ORDER BY id').map(s => Object.assign(schoolInfo(s), {
-      students: one("SELECT COUNT(*) n FROM students WHERE school_id=? AND status='Active'", s.id).n, staff: one("SELECT COUNT(*) n FROM users WHERE school_id=? AND role IN ('admin','teacher','gate') AND status<>'Suspended'", s.id).n,
-      admin: (one("SELECT email FROM users WHERE school_id=? AND role='admin' ORDER BY id LIMIT 1", s.id) || {}).email || '—',
-      trialEnds: s.trial_ends || null, suspendedReason: s.suspended_reason || null, billingCycle: s.billing_cycle || 'term' }));
+    // Totals only: schools, users, invoices and audit logs load in pages from /api/super/*
     const month = new Date(); month.setDate(1); month.setHours(0, 0, 0, 0);
     const sms = one("SELECT COUNT(*) n, SUM(status='Sent') ok FROM outbox WHERE channel='sms' AND created>=?", month.toISOString());
+    const byStatus = {}; all('SELECT status, COUNT(*) n FROM schools GROUP BY status').forEach(r => { byStatus[r.status] = r.n; });
+    const studentsBy = {}; all("SELECT sc.status, COUNT(*) n FROM students st JOIN schools sc ON sc.id=st.school_id WHERE st.status='Active' GROUP BY sc.status").forEach(r => { studentsBy[r.status] = r.n; });
     return Object.assign(base, {
-      schools, ...billing.superBundle(),
-      users: all("SELECT u.id,u.name,u.email,u.role,u.status,u.last_login,s.short school FROM users u LEFT JOIN schools s ON s.id=u.school_id WHERE u.role<>'student' ORDER BY u.id"),
-      audit: all('SELECT * FROM audit ORDER BY at DESC LIMIT 500'), sms: { n: sms.n, ok: sms.ok || 0 }, health: health()
+      overview: {
+        schools: Object.values(byStatus).reduce((a, n) => a + n, 0), byStatus, studentsBy,
+        students: Object.values(studentsBy).reduce((a, n) => a + n, 0),
+        newest: schoolRows(all('SELECT * FROM schools ORDER BY id DESC LIMIT 8'))
+      },
+      ...billing.superBundle(),
+      audit: all('SELECT * FROM audit ORDER BY at DESC LIMIT 6'), sms: { n: sms.n, ok: sms.ok || 0 }, health: health()
     });
   }
   const s = school(u.school_id), term = activeTerm(u.school_id);
@@ -483,6 +506,30 @@ route('GET', '/api/data', ['super', 'admin', 'teacher', 'student', 'gate'], ({ u
 
 /* ======================= super admin ======================= */
 const SUPER = ['super'];
+// Super Admin lists in pages, with search and filters
+route('GET', '/api/super/schools', SUPER, ({ query }) => {
+  const w = ['1=1'], args = [], like = likeOf(query.q);
+  if (query.status && query.status !== 'All') { w.push('status=?'); args.push(query.status); }
+  if (like) { w.push('(name LIKE ? OR city LIKE ? OR email LIKE ?)'); args.push(like, like, like); }
+  const where = w.join(' AND '), total = one(`SELECT COUNT(*) n FROM schools WHERE ${where}`, ...args).n, pg = pageOf(query, total);
+  const counts = {}; all('SELECT status, COUNT(*) n FROM schools GROUP BY status').forEach(r => { counts[r.status] = r.n; });
+  return { rows: schoolRows(all(`SELECT * FROM schools WHERE ${where} ORDER BY name LIMIT ? OFFSET ?`, ...args, pg.size, pg.offset)), total, page: pg.page, pages: pg.pages, size: pg.size, counts };
+});
+route('GET', '/api/super/users', SUPER, ({ query }) => {
+  const roles = { 'Super Admin': 'super', 'School Admin': 'admin', Teacher: 'teacher', 'Gate scanner': 'gate' };
+  const w = ["u.role<>'student'"], args = [], like = likeOf(query.q);
+  if (roles[query.role]) { w.push('u.role=?'); args.push(roles[query.role]); }
+  if (like) { w.push('(u.name LIKE ? OR u.email LIKE ? OR s.name LIKE ?)'); args.push(like, like, like); }
+  const from = `FROM users u LEFT JOIN schools s ON s.id=u.school_id WHERE ${w.join(' AND ')}`;
+  const total = one(`SELECT COUNT(*) n ${from}`, ...args).n, pg = pageOf(query, total);
+  return { rows: all(`SELECT u.id,u.name,u.email,u.role,u.status,u.last_login,s.short school ${from} ORDER BY u.id LIMIT ? OFFSET ?`, ...args, pg.size, pg.offset), total, page: pg.page, pages: pg.pages, size: pg.size };
+});
+route('GET', '/api/super/audit', SUPER, ({ query }) => {
+  const w = ['1=1'], args = [], like = likeOf(query.q);
+  if (like) { w.push('(msg LIKE ? OR who LIKE ? OR school LIKE ?)'); args.push(like, like, like); }
+  const where = w.join(' AND '), total = one(`SELECT COUNT(*) n FROM audit WHERE ${where}`, ...args).n, pg = pageOf(query, total);
+  return { rows: all(`SELECT * FROM audit WHERE ${where} ORDER BY at DESC, id DESC LIMIT ? OFFSET ?`, ...args, pg.size, pg.offset), total, page: pg.page, pages: pg.pages, size: pg.size };
+});
 route('POST', '/api/schools', SUPER, async ({ user, body }) => {
   const name = str(body.name), email = str(body.email).toLowerCase(), plan = PLANS.some(p => p[0] === body.plan) ? body.plan : 'Standard';
   if (!name) fail(400, 'Enter the school name.', { field: 'sn' }); if (!isEmail(email)) fail(400, 'Enter a valid email address.', { field: 'se' });

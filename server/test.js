@@ -370,13 +370,13 @@ describe('SIS full-stack integration', () => {
     assert.equal(afterStu.json.rows.some(s => s.id === 'SIS/24/008'), false);
 
     // Super Admin deletes a school and all its records cleanly
-    const superData = await req('GET', '/api/data', undefined, superCookie);
-    const targetSchool = superData.json.schools.find(s => s.name === 'Sunrise Academy');
+    const superData = await req('GET', '/api/super/schools?q=Sunrise', undefined, superCookie);
+    const targetSchool = superData.json.rows.find(s => s.name === 'Sunrise Academy');
     assert.ok(targetSchool);
     const delSchool = await req('DELETE', `/api/schools/${targetSchool.id}`, undefined, superCookie);
     assert.equal(delSchool.status, 200);
-    const afterSuper = await req('GET', '/api/data', undefined, superCookie);
-    assert.equal(afterSuper.json.schools.some(s => s.id === targetSchool.id), false);
+    const afterSuper = await req('GET', '/api/super/schools?q=Sunrise', undefined, superCookie);
+    assert.equal(afterSuper.json.rows.some(s => s.id === targetSchool.id), false);
   });
 
   it('populates JSS & SS department subjects, adds/deletes subjects, and restricts CBT to JSS/SS', async () => {
@@ -525,8 +525,8 @@ describe('SIS full-stack integration', () => {
     assert.equal(ob.status, 200);
     const tok = new URL(ob.json.devLink).searchParams.get('t');
     assert.equal((await req('POST', '/api/auth/invite', { token: tok, password: 'Billing123', terms: true })).status, 200);
-    const sd = await req('GET', '/api/data', undefined, superCookie);
-    const sch = sd.json.schools.find(x => x.name === 'Billing Test College');
+    const sd = await req('GET', '/api/super/schools?q=' + encodeURIComponent('Billing Test College'), undefined, superCookie);
+    const sch = sd.json.rows.find(x => x.name === 'Billing Test College');
     // Trial schools are not billed
     let gen = await req('POST', '/api/invoices/generate', {}, superCookie);
     assert.equal(gen.status, 200);
@@ -1042,5 +1042,50 @@ describe('SIS full-stack integration', () => {
 
     // teachers can't list the whole school
     assert.equal((await req('GET', '/api/students', undefined, teacher)).status, 403);
+  });
+
+  it('gives the super admin totals on the dashboard and paged lists of schools, users, invoices and audit logs', async () => {
+    const sup = await loginAs('super@sis.app');
+    const data = (await req('GET', '/api/data', undefined, sup)).json;
+    for (const k of ['schools', 'users', 'invoices']) assert.equal(data[k], undefined); // no full lists on the dashboard
+    assert.ok(data.audit.length <= 6);
+    assert.ok(data.overview.schools >= 3 && data.overview.students > 0);
+    assert.equal(data.overview.schools, Object.values(data.overview.byStatus).reduce((a, n) => a + n, 0));
+    assert.ok(data.billingTotals.n >= 1);
+
+    const sp = (await req('GET', '/api/super/schools?size=2', undefined, sup)).json;
+    assert.equal(sp.rows.length, 2);
+    assert.equal(sp.total, data.overview.schools);
+    assert.equal(sp.pages, Math.ceil(sp.total / 2));
+    assert.ok('students' in sp.rows[0] && 'staff' in sp.rows[0] && 'admin' in sp.rows[0]);
+    const gf = (await req('GET', '/api/super/schools?q=Greenfield', undefined, sup)).json;
+    assert.ok(gf.rows.length >= 1 && gf.rows.every(r => /Greenfield/i.test(r.name + r.city + (r.email || ''))));
+    assert.ok(gf.rows[0].students > 0);
+    const act = (await req('GET', '/api/super/schools?status=Active&size=200', undefined, sup)).json;
+    assert.ok(act.rows.every(r => r.status === 'Active'));
+    assert.equal(act.total, sp.counts.Active || 0);
+
+    const teachers = (await req('GET', '/api/super/users?role=Teacher&size=200', undefined, sup)).json;
+    assert.ok(teachers.total > 0 && teachers.rows.every(u => u.role === 'teacher'));
+    const found = (await req('GET', '/api/super/users?q=greenfield', undefined, sup)).json;
+    assert.ok(found.rows.length > 0);
+
+    const inv = (await req('GET', '/api/super/invoices', undefined, sup)).json;
+    assert.equal(inv.total, data.billingTotals.n);
+    assert.equal(inv.totals.billed, inv.rows.reduce((a, i) => a + i.amount, 0)); // demo data fits on one page
+    const unpaid = (await req('GET', '/api/super/invoices?status=Unpaid', undefined, sup)).json;
+    assert.ok(unpaid.rows.every(i => i.status !== 'Paid'));
+    assert.equal(unpaid.total, inv.totals.unpaid);
+
+    const au = (await req('GET', '/api/super/audit?size=3', undefined, sup)).json;
+    assert.ok(au.rows.length <= 3 && au.total >= au.rows.length);
+    const auAll = (await req('GET', '/api/super/audit?size=all', undefined, sup)).json;
+    assert.equal(auAll.rows.length, au.total);
+
+    // only the super admin can use these lists
+    const admin = await loginAs('admin@greenfield.sch');
+    for (const path of ['/api/super/schools', '/api/super/users', '/api/super/invoices', '/api/super/audit']) {
+      assert.equal((await req('GET', path, undefined, admin)).status, 403);
+    }
   });
 });

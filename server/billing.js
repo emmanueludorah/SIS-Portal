@@ -362,11 +362,31 @@ module.exports = function createBilling(ctx) {
   }
 
   /* ---------- data for the dashboards ---------- */
+  // Money totals for the Super Admin (worked out by the database, not by loading every invoice)
+  const billingTotals = () => {
+    const t = one(`SELECT COUNT(*) n, COALESCE(SUM(amount),0) billed,
+        COALESCE(SUM(CASE WHEN status<>'Paid' THEN amount END),0) outstanding, SUM(status<>'Paid') unpaid,
+        SUM(status='Overdue') overdue, COALESCE(SUM(CASE WHEN status='Paid' THEN amount END),0) collected FROM invoices`);
+    return { n: t.n || 0, billed: t.billed, outstanding: t.outstanding, unpaid: t.unpaid || 0, overdue: t.overdue || 0, collected: t.collected };
+  };
   const superBundle = () => ({
-    invoices: listRows(all('SELECT i.*, s.name school FROM invoices i JOIN schools s ON s.id=i.school_id ORDER BY i.id DESC')),
+    billingTotals: billingTotals(),
     billingSettings: getSettings(),
     paystackEnabled: !!paystackKey()
   });
+  // Invoices in pages: ?q= (invoice, school or term) &status= &page= &size= (size=all for CSV export)
+  function invoicePage(f = {}) {
+    const w = ['1=1'], args = [];
+    if (f.status && f.status !== 'All') { if (f.status === 'Unpaid') w.push("i.status<>'Paid'"); else { w.push('i.status=?'); args.push(f.status); } }
+    const q = String(f.q || '').trim().slice(0, 80).replace(/[%_\\]/g, '');
+    if (q) { w.push('(i.id LIKE ? OR s.name LIKE ? OR i.term LIKE ?)'); args.push(`%${q}%`, `%${q}%`, `%${q}%`); }
+    const from = `FROM invoices i JOIN schools s ON s.id=i.school_id WHERE ${w.join(' AND ')}`;
+    const total = one(`SELECT COUNT(*) n ${from}`, ...args).n;
+    const size = f.size === 'all' ? 20000 : Math.min(200, Math.max(1, Math.floor(+f.size) || 50));
+    const pages = Math.max(1, Math.ceil(total / size)), page = Math.min(pages, Math.max(1, Math.floor(+f.page) || 1));
+    const rows = listRows(all(`SELECT i.*, s.name school ${from} ORDER BY i.id DESC LIMIT ? OFFSET ?`, ...args, size, (page - 1) * size));
+    return { rows, total, page, pages, size, totals: billingTotals() };
+  }
   const adminBundle = sid => ({
     invoices: listRows(all('SELECT * FROM invoices WHERE school_id=? ORDER BY id DESC', sid)),
     billingAlert: schoolAlert(sid),
@@ -389,6 +409,7 @@ module.exports = function createBilling(ctx) {
     if (made.length) audit(user, `Generated ${made.length} invoice${made.length > 1 ? 's' : ''} (${naira(made.reduce((a, r) => a + r.amount, 0))}, ${made.reduce((a, r) => a + r.carried, 0)} late addition(s) carried forward)`, null);
     return { ok: true, n: made.length, made, skipped };
   });
+  route('GET', '/api/super/invoices', SUPER, ({ query }) => invoicePage(query));
   route('GET', '/api/invoices/:id', ['super', 'admin'], ({ user, params }) => invoiceDetail(ownInvoice(user, params.id)));
   route('POST', '/api/invoices/:id/remind', SUPER, async ({ user, params }) => {
     const inv = ownInvoice(user, params.id);
