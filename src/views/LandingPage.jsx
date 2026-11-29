@@ -6,6 +6,7 @@ import {
 import { api } from '../lib/api';
 import { isEmail, naira, pwChecklist } from '../lib/format';
 import { AlertBox, Field, Modal, PasswordRules, inputCls } from '../components/ui';
+import { coloursFromImage } from '../components/ReportCardSheet';
 
 /* ------------------------------------------------------------------ data */
 const NAV_ITEMS = [['platform', 'Platform'], ['roles', 'Roles'], ['pricing', 'Pricing'], ['about', 'Why SIS'], ['contact', 'Contact']];
@@ -423,8 +424,9 @@ export function LandingPage({ authConfig, onOpenAuth, onSignedIn, onToast }) {
     setRegErrs({});
     setRegBusy(true);
     try {
+      const col = reg.logo ? await coloursFromImage(reg.logo) : null; // report card colours from the logo
       const r = await api('POST', '/api/auth/signup', {
-        schoolName: reg.schoolName.trim(), city: reg.city.trim(), plan: reg.plan, logo: reg.logo,
+        schoolName: reg.schoolName.trim(), city: reg.city.trim(), plan: reg.plan, logo: reg.logo, reportColor: col?.main, reportAccent: col?.accent,
         name: reg.name.trim(), email: reg.email.trim(), password: reg.password, terms: true
       });
       await onSignedIn(r.user);
@@ -448,9 +450,10 @@ export function LandingPage({ authConfig, onOpenAuth, onSignedIn, onToast }) {
     setGErrs({});
     setRegBusy(true);
     try {
+      const col = reg.logo ? await coloursFromImage(reg.logo) : null;
       const r = await api('POST', '/api/auth/google', {
         intent: 'signup', email: gForm.email.trim(), name: gForm.name.trim(), schoolName: gForm.schoolName.trim(),
-        city: gForm.city.trim(), plan: gForm.plan, logo: reg.logo, terms: true
+        city: gForm.city.trim(), plan: gForm.plan, logo: reg.logo, reportColor: col?.main, reportAccent: col?.accent, terms: true
       });
       setGoogleOpen(false);
       await onSignedIn(r.user);

@@ -142,7 +142,9 @@ function issueSession(res, u) {
   setCookie(res, t, MAX_SESSION_MS / 1000);
   return { user: publicUser(u) };
 }
-function createSchoolAndAdmin({ schoolName, city, plan, logo, name, email, pwHash, authProvider, res }) {
+// "#RRGGBB" in upper case, or '' when missing or not a colour
+const cleanHex = v => { const h = str(v, 7); return /^#[0-9a-fA-F]{6}$/.test(h) ? h.toUpperCase() : ''; };
+function createSchoolAndAdmin({ schoolName, city, plan, logo, name, email, pwHash, authProvider, reportColor, reportAccent, res }) {
   const sname = str(schoolName, 120);
   const uname = str(name, 100);
   const cleanEmail = str(email, 160).toLowerCase();
@@ -156,7 +158,9 @@ function createSchoolAndAdmin({ schoolName, city, plan, logo, name, email, pwHas
   const uid = tx(() => {
     const sid = Number(run(
       "INSERT INTO schools(name,short,city,plan,status,email,logo,settings,created) VALUES(?,?,?,?,'Trial',?,?,?,?)",
-      sname, sname.split(/\s+/).slice(0, 2).join(' '), cleanCity, cleanPlan, cleanEmail, cleanLogo, JSON.stringify(DEFAULT_SETTINGS), nowIso()
+      sname, sname.split(/\s+/).slice(0, 2).join(' '), cleanCity, cleanPlan, cleanEmail, cleanLogo,
+      // report card colours picked from the uploaded logo (only when a logo was kept)
+      JSON.stringify(Object.assign({}, DEFAULT_SETTINGS, cleanLogo ? { reportColor: cleanHex(reportColor), reportAccent: cleanHex(reportAccent) } : {})), nowIso()
     ).lastInsertRowid);
     [['Term 1', 'Active'], ['Term 2', 'Scheduled'], ['Term 3', 'Scheduled']].forEach(t =>
       run("INSERT INTO terms(school_id,session,name,status) VALUES(?,'2026/2027',?,?)", sid, t[0], t[1])
@@ -193,7 +197,7 @@ route('POST', '/api/auth/signup', null, ({ body, res }) => {
   if (!pwOk(body.password)) fail(400, 'Use at least 8 characters with a letter and a number.', { field: 'pw' });
   if (!body.terms) fail(400, 'You must accept the terms to continue.', { field: 'terms' });
   return createSchoolAndAdmin({
-    schoolName: body.schoolName, city: body.city, plan: body.plan, logo: body.logo,
+    schoolName: body.schoolName, city: body.city, plan: body.plan, logo: body.logo, reportColor: body.reportColor, reportAccent: body.reportAccent,
     name: body.name, email: body.email, pwHash: hashPw(body.password), authProvider: 'email', res
   });
 });
@@ -222,7 +226,7 @@ route('POST', '/api/auth/google', null, async ({ body, res }) => {
     if (existing) fail(409, 'This Google email already has an account. Sign in with Google instead.', { field: 'em' });
     if (!body.terms) fail(400, 'You must accept the terms to continue.', { field: 'terms' });
     return createSchoolAndAdmin({
-      schoolName: body.schoolName, city: body.city, plan: body.plan, logo: body.logo,
+      schoolName: body.schoolName, city: body.city, plan: body.plan, logo: body.logo, reportColor: body.reportColor, reportAccent: body.reportAccent,
       name, email, pwHash: null, authProvider: 'google', res
     });
   }
@@ -820,15 +824,24 @@ route('PUT', '/api/settings/school', ADMIN, ({ user, body }) => {
   if (!str(body.name)) e.sn = 'School name is required.';
   if (!isEmail(body.email)) e.sem = 'Enter a valid email address.';
   if (phone && !isPhone(phone)) e.sph = 'Enter a valid Nigerian phone number.';
+  // report card colours: "#RRGGBB", or empty to use the SIS default
+  const hexOrEmpty = v => v === undefined ? undefined : str(v, 7) === '' ? '' : /^#[0-9a-fA-F]{6}$/.test(str(v, 7)) ? str(v, 7).toUpperCase() : null;
+  const reportColor = hexOrEmpty(body.reportColor), reportAccent = hexOrEmpty(body.reportAccent);
+  if (reportColor === null) e.rcMain = 'Choose a valid colour, for example #7F1D1D.';
+  if (reportAccent === null) e.rcAccent = 'Choose a valid colour, for example #EAB308.';
   if (Object.keys(e).length) fail(400, 'Please fix the highlighted fields.', { fields: e });
   const logo = body.logo === undefined ? (school(user.school_id).logo || '') : storage.accept(body.logo, 'logos', school(user.school_id).logo || '');
   run('UPDATE schools SET name=?, motto=?, email=?, phone=?, address=?, logo=? WHERE id=?', str(body.name), str(body.motto), str(body.email).toLowerCase(), phone, str(body.address, 300), logo, user.school_id);
   if (body.requireBirthCert !== undefined) saveSettings(user.school_id, { requireBirthCert: !!body.requireBirthCert });
+  if (reportColor !== undefined) saveSettings(user.school_id, { reportColor });
+  if (reportAccent !== undefined) saveSettings(user.school_id, { reportAccent });
   audit(user, 'Updated school profile'); return { ok: true };
 });
 route('PUT', '/api/settings/logo', ADMIN, ({ user, body }) => {
   const logo = body.logo === '' ? '' : typeof body.logo === 'string' && (body.logo.startsWith('data:') || storage.exists(body.logo)) ? storage.accept(body.logo, 'logos') : fail(400, 'Upload a valid image file.');
   run('UPDATE schools SET logo=? WHERE id=?', logo, user.school_id);
+  // optional: report card colours read from the new logo
+  if (logo && body.reportColor !== undefined) saveSettings(user.school_id, { reportColor: cleanHex(body.reportColor), reportAccent: cleanHex(body.reportAccent) });
   audit(user, logo ? 'Updated school logo' : 'Removed school logo');
   return { ok: true, logo };
 });
