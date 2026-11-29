@@ -17,22 +17,22 @@ const KEYWORDS = ['Attendance', 'Results', 'Report cards', 'CBT exams', 'ID card
 const MODULES = [
   { key: 'gate', icon: QrCode, name: 'Gate & attendance', tag: 'Check in', title: 'Attendance',
     desc: 'QR ID cards are scanned at the gate. Parents get an SMS the moment their child arrives, is late or leaves.',
-    point: 'Know who is in school, in real time.', tint: '#E6F6F7' },
+    point: 'Know who is in school, in real time.', tint: '#E8F1F2' },
   { key: 'results', icon: Award, name: 'Results & report cards', tag: 'Assess', title: 'Report cards',
     desc: 'Teachers enter CA and exam scores. Class position, averages and cumulative results are worked out for you. Print a whole class in one click.',
-    point: 'Days of calculation, done in seconds.', tint: '#EAF4FC' },
+    point: 'Days of calculation, done in seconds.', tint: '#EDF2F7' },
   { key: 'cbt', icon: MonitorCheck, name: 'CBT exams', tag: 'Practice', title: 'CBT exams',
     desc: 'Question banks, timed exams, autosave and tab-switch warnings. Objective questions mark themselves.',
-    point: 'Exams without the paper chase.', tint: '#E6F6F7' },
+    point: 'Exams without the paper chase.', tint: '#E8F1F2' },
   { key: 'parents', icon: Users, name: 'Parent links', tag: 'Connect', title: 'Parent links',
     desc: 'Send each parent a private link. They add the photo and details from their phone, so your staff never type a profile.',
-    point: 'Your school live in 24 hours.', tint: '#EAF4FC' },
+    point: 'Your school live in 24 hours.', tint: '#EDF2F7' },
   { key: 'promotion', icon: GraduationCap, name: 'Promotion', tag: 'Grow', title: 'Promotion',
     desc: 'Close the session in one go: promote, repeat or graduate whole classes, then start the new session.',
-    point: 'A new session in minutes, not weeks.', tint: '#E6F6F7' },
+    point: 'A new session in minutes, not weeks.', tint: '#E8F1F2' },
   { key: 'billing', icon: CreditCard, name: 'Billing & payments', tag: 'Operate', title: 'Billing',
     desc: 'Simple per-student pricing, volume discounts and Paystack payments. Invoices and reminders run themselves.',
-    point: 'Pay online. Stay active.', tint: '#EAF4FC' }
+    point: 'Pay online. Stay active.', tint: '#EDF2F7' }
 ];
 
 const ROLES = [
@@ -183,12 +183,12 @@ function ArrowLink({ children, onClick, dark = false }) {
 
 /* ------------------------------------------------------------------ hero 3D orbit */
 const NODES = [
-  { icon: QrCode, label: 'Attendance', sub: 'Check in', x: 8, y: 30, z: 70, tint: '#D7F1F3', fd: '0s' },
-  { icon: Award, label: 'Report cards', sub: 'Assess', x: 79, y: 22, z: 110, tint: '#DCEBFA', fd: '-1.5s' },
-  { icon: MonitorCheck, label: 'CBT', sub: 'Practice', x: 88, y: 58, z: 40, tint: '#D7F1F3', fd: '-3s' },
-  { icon: CreditCard, label: 'Billing', sub: 'Operate', x: 70, y: 84, z: 90, tint: '#DCEBFA', fd: '-2.2s' },
-  { icon: Users, label: 'Parents', sub: 'Connect', x: 30, y: 86, z: 60, tint: '#D7F1F3', fd: '-4s' },
-  { icon: GraduationCap, label: 'Promotion', sub: 'Grow', x: 3, y: 64, z: 100, tint: '#DCEBFA', fd: '-0.8s' }
+  { icon: QrCode, label: 'Attendance', sub: 'Check in', x: 8, y: 30, z: 70, tint: '#DDECEE', fd: '0s' },
+  { icon: Award, label: 'Report cards', sub: 'Assess', x: 79, y: 22, z: 110, tint: '#E0E9F3', fd: '-1.5s' },
+  { icon: MonitorCheck, label: 'CBT', sub: 'Practice', x: 88, y: 58, z: 40, tint: '#DDECEE', fd: '-3s' },
+  { icon: CreditCard, label: 'Billing', sub: 'Operate', x: 70, y: 84, z: 90, tint: '#E0E9F3', fd: '-2.2s' },
+  { icon: Users, label: 'Parents', sub: 'Connect', x: 30, y: 86, z: 60, tint: '#DDECEE', fd: '-4s' },
+  { icon: GraduationCap, label: 'Promotion', sub: 'Grow', x: 3, y: 64, z: 100, tint: '#E0E9F3', fd: '-0.8s' }
 ];
 
 function HeroOrbit() {
@@ -207,7 +207,7 @@ function HeroOrbit() {
     <div ref={stage} onMouseMove={move} onMouseLeave={leave} className="lp-stage relative w-full max-w-155 aspect-square mx-auto select-none" aria-hidden="true">
       <div ref={scene} className="lp-scene w-full h-full">
         {/* big tinted planet behind */}
-        <div className="lp-z rounded-full" style={{ '--z': '-120px', left: '30%', top: '2%', width: '66%', height: '66%', background: 'radial-gradient(circle at 35% 30%, #DFF4F6, #BFE6EA 70%)' }} />
+        <div className="lp-z rounded-full" style={{ '--z': '-120px', left: '30%', top: '2%', width: '66%', height: '66%', background: 'radial-gradient(circle at 35% 30%, #E9F2F3, #D2E4E6 70%)' }} />
         {/* rings */}
         <div className="lp-z rounded-full border border-[#D5DFEA]" style={{ '--z': '-40px', inset: '6%' }} />
         <div className="lp-z rounded-full border border-dashed border-[#BCD3E3] lp-spin" style={{ '--z': '-20px', inset: '16%' }} />
@@ -215,7 +215,7 @@ function HeroOrbit() {
         {/* tilted 3D orbit with a satellite */}
         <div className="lp-z" style={{ '--z': '0px', inset: '12%' }}>
           <div className="w-full h-full rounded-full border-2 border-[#0F9DA8]/35 lp-orbit3d">
-            <span className="absolute -top-2 left-1/2 w-4 h-4 -ml-2 rounded-full bg-[#0F9DA8] shadow-[0_0_24px_6px_rgba(15,157,168,.45)]" />
+            <span className="absolute -top-2 left-1/2 w-4 h-4 -ml-2 rounded-full bg-[#0F9DA8] shadow-[0_0_8px_1px_rgba(15,157,168,.3)]" />
           </div>
         </div>
         {/* connector lines */}
@@ -238,7 +238,7 @@ function HeroOrbit() {
           return (
             <div key={n.label} className="lp-z" style={{ '--z': `${n.z}px`, left: `${n.x}%`, top: `${n.y}%` }}>
               <div className="lp-float flex items-center gap-2.5" style={{ '--fd': n.fd }}>
-                <span className="w-11 h-11 max-sm:w-9 max-sm:h-9 rounded-full flex items-center justify-center border border-white shadow-[0_10px_24px_-8px_rgba(11,37,69,.35)]" style={{ background: n.tint }}>
+                <span className="w-11 h-11 max-sm:w-9 max-sm:h-9 rounded-full flex items-center justify-center border border-white shadow-[0_4px_10px_-6px_rgba(11,37,69,.22)]" style={{ background: n.tint }}>
                   <Icon className="w-5 h-5 max-sm:w-4 max-sm:h-4 text-[#0B2545]" />
                 </span>
                 <span className="leading-tight max-sm:hidden">
@@ -251,14 +251,14 @@ function HeroOrbit() {
         })}
         {/* floating glass stat cards (closest to the viewer) */}
         <div className="lp-z max-md:hidden" style={{ '--z': '150px', left: '-6%', top: '2%' }}>
-          <div className="lp-float rounded-2xl bg-white/85 backdrop-blur border border-white shadow-[0_24px_50px_-18px_rgba(11,37,69,.35)] px-4 py-3 w-50" style={{ '--fd': '-2s', '--fdur': '7s' }}>
+          <div className="lp-float rounded-2xl bg-white border border-[#E4EBF2] shadow-[0_10px_22px_-18px_rgba(11,37,69,.25)] px-4 py-3 w-50" style={{ '--fd': '-2s', '--fdur': '7s' }}>
             <div className="lp-mono text-[9px]! text-[#8796A8]">Present today</div>
             <div className="flex items-baseline gap-1.5 mt-1"><span className="text-[22px] font-bold tracking-tight">1,182</span><span className="text-[12px] text-[#8796A8]">/ 1,240</span></div>
-            <div className="h-1.5 rounded-full bg-[#E6F6F7] mt-2 overflow-hidden"><div className="h-full w-[95%] rounded-full bg-[#0F9DA8]" /></div>
+            <div className="h-1.5 rounded-full bg-[#E8F1F2] mt-2 overflow-hidden"><div className="h-full w-[95%] rounded-full bg-[#0F9DA8]" /></div>
           </div>
         </div>
         <div className="lp-z max-md:hidden" style={{ '--z': '170px', left: '60%', top: '93%' }}>
-          <div className="lp-float rounded-2xl bg-[#0B2545] text-white shadow-[0_24px_50px_-18px_rgba(11,37,69,.6)] px-4 py-3 flex items-center gap-3" style={{ '--fd': '-4s', '--fdur': '8s' }}>
+          <div className="lp-float rounded-2xl bg-[#0B2545] text-white shadow-[0_12px_24px_-18px_rgba(11,37,69,.4)] px-4 py-3 flex items-center gap-3" style={{ '--fd': '-4s', '--fdur': '8s' }}>
             <span className="w-8 h-8 rounded-full bg-[#0F9DA8] flex items-center justify-center"><Check className="w-4 h-4" /></span>
             <span className="leading-tight"><span className="block text-[13px] font-semibold">JSS 2A report cards</span><span className="lp-mono text-[9px]! text-white/60">Ready to print</span></span>
           </div>
@@ -274,12 +274,12 @@ function ModuleVisual({ k }) {
     return (
       <div className="lp-stage w-56 h-72 mx-auto">
         <div className="lp-flip relative w-full h-full">
-          <div className="lp-face absolute inset-0 rounded-2xl bg-white border border-[#E4EBF2] shadow-[0_30px_60px_-24px_rgba(11,37,69,.4)] overflow-hidden">
+          <div className="lp-face absolute inset-0 rounded-2xl bg-white border border-[#E4EBF2] shadow-[0_14px_28px_-22px_rgba(11,37,69,.3)] overflow-hidden">
             <div className="h-16 bg-[#0B2545] flex items-center px-4 gap-2"><span className="w-7 h-7 rounded-lg bg-white text-[#0B2545] text-[10px] font-extrabold flex items-center justify-center">SIS</span><span className="text-white text-[12px] font-semibold">Student ID card</span></div>
-            <div className="p-4 flex gap-3 items-center"><span className="w-14 h-16 rounded-lg bg-[#E6F6F7]" /><span className="flex flex-col gap-1.5"><span className="w-24 h-2.5 rounded bg-[#0B2545]/80" /><span className="w-16 h-2 rounded bg-[#C6D1DD]" /><span className="w-20 h-2 rounded bg-[#C6D1DD]" /></span></div>
-            <div className="mx-4 grid grid-cols-6 gap-1 p-2 rounded-lg bg-[#F7FAFB]">{Array.from({ length: 36 }, (_, i) => <span key={i} className={`aspect-square rounded-[2px] ${(i * 7 + (i % 5)) % 3 ? 'bg-[#0B2545]' : 'bg-transparent'}`} />)}</div>
+            <div className="p-4 flex gap-3 items-center"><span className="w-14 h-16 rounded-lg bg-[#E8F1F2]" /><span className="flex flex-col gap-1.5"><span className="w-24 h-2.5 rounded bg-[#0B2545]/80" /><span className="w-16 h-2 rounded bg-[#C6D1DD]" /><span className="w-20 h-2 rounded bg-[#C6D1DD]" /></span></div>
+            <div className="mx-4 grid grid-cols-6 gap-1 p-2 rounded-lg bg-[#F2F5F7]">{Array.from({ length: 36 }, (_, i) => <span key={i} className={`aspect-square rounded-[2px] ${(i * 7 + (i % 5)) % 3 ? 'bg-[#0B2545]' : 'bg-transparent'}`} />)}</div>
           </div>
-          <div className="lp-face absolute inset-0 rounded-2xl bg-[#0F9DA8] text-white flex flex-col items-center justify-center gap-2 shadow-[0_30px_60px_-24px_rgba(11,37,69,.4)]" style={{ transform: 'rotateY(180deg)' }}>
+          <div className="lp-face absolute inset-0 rounded-2xl bg-[#0F9DA8] text-white flex flex-col items-center justify-center gap-2 shadow-[0_14px_28px_-22px_rgba(11,37,69,.3)]" style={{ transform: 'rotateY(180deg)' }}>
             <Check className="w-10 h-10" /><span className="text-[15px] font-semibold">Arrived 7:42 AM</span><span className="lp-mono text-[9px]! text-white/80">SMS sent to parent</span>
           </div>
         </div>
@@ -288,11 +288,11 @@ function ModuleVisual({ k }) {
   }
   if (k === 'results') {
     return (
-      <Tilt className="w-72 rounded-2xl bg-white border border-[#E4EBF2] shadow-[0_30px_60px_-24px_rgba(11,37,69,.35)] p-4 mx-auto" max={10}>
+      <Tilt className="w-72 rounded-2xl bg-white border border-[#E4EBF2] shadow-[0_14px_28px_-22px_rgba(11,37,69,.28)] p-4 mx-auto" max={10}>
         <div className="flex justify-between items-center"><span className="text-[13px] font-semibold">Term 1 report</span><span className="lp-mono text-[9px]! text-[#0F9DA8]">1st of 38</span></div>
         {[['Mathematics', 92], ['English', 84], ['Basic Science', 88], ['Civic Education', 79]].map(([s, v], i) => (
           <div key={s} className="mt-3"><div className="flex justify-between text-[12px]"><span>{s}</span><b>{v}</b></div>
-            <div className="h-1.5 rounded-full bg-[#EAF4FC] mt-1 overflow-hidden"><div className="h-full rounded-full bg-[#2D9CDB] lp-reveal is-in" style={{ width: `${v}%`, '--d': `${i * 120}ms` }} /></div></div>
+            <div className="h-1.5 rounded-full bg-[#EDF2F7] mt-1 overflow-hidden"><div className="h-full rounded-full bg-[#2D9CDB] lp-reveal is-in" style={{ width: `${v}%`, '--d': `${i * 120}ms` }} /></div></div>
         ))}
         <div className="mt-4 flex justify-between items-center border-t border-[#E4EBF2] pt-3"><span className="lp-mono text-[9px]! text-[#8796A8]">Average</span><span className="text-[20px] font-bold">85.8%</span></div>
       </Tilt>
@@ -300,11 +300,11 @@ function ModuleVisual({ k }) {
   }
   if (k === 'cbt') {
     return (
-      <Tilt className="w-72 rounded-2xl bg-white border border-[#E4EBF2] shadow-[0_30px_60px_-24px_rgba(11,37,69,.35)] p-4 mx-auto" max={10}>
+      <Tilt className="w-72 rounded-2xl bg-white border border-[#E4EBF2] shadow-[0_14px_28px_-22px_rgba(11,37,69,.28)] p-4 mx-auto" max={10}>
         <div className="flex justify-between items-center"><span className="lp-mono text-[9px]! text-[#8796A8]">Question 7 of 40</span><span className="flex items-center gap-1 text-[12px] font-semibold text-[#0F9DA8]"><Clock className="w-3.5 h-3.5" /><span className="lp-blink">24:18</span></span></div>
         <p className="text-[14px] font-semibold mt-3">What is the value of x if 3x + 5 = 20?</p>
         {['x = 3', 'x = 5', 'x = 7', 'x = 15'].map((o, i) => (
-          <div key={o} className={`mt-2 px-3 py-2 rounded-lg border text-[13px] flex items-center gap-2 ${i === 1 ? 'border-[#0F9DA8] bg-[#E6F6F7]' : 'border-[#E4EBF2]'}`}>
+          <div key={o} className={`mt-2 px-3 py-2 rounded-lg border text-[13px] flex items-center gap-2 ${i === 1 ? 'border-[#0F9DA8] bg-[#E8F1F2]' : 'border-[#E4EBF2]'}`}>
             <span className={`w-4 h-4 rounded-full border ${i === 1 ? 'border-[#0F9DA8] bg-[#0F9DA8]' : 'border-[#C6D1DD]'}`} />{o}</div>
         ))}
         <div className="lp-mono text-[9px]! text-[#8796A8] mt-3">Autosaved</div>
@@ -313,12 +313,12 @@ function ModuleVisual({ k }) {
   }
   if (k === 'parents') {
     return (
-      <Tilt className="w-52 h-80 rounded-[28px] bg-[#0B2545] p-2.5 shadow-[0_30px_60px_-20px_rgba(11,37,69,.5)] mx-auto" max={12}>
+      <Tilt className="w-52 h-80 rounded-[28px] bg-[#0B2545] p-2.5 shadow-[0_16px_30px_-22px_rgba(11,37,69,.4)] mx-auto" max={12}>
         <div className="w-full h-full rounded-[22px] bg-white p-3 flex flex-col gap-2">
           <div className="mx-auto w-14 h-1.5 rounded-full bg-[#E4EBF2]" />
           <span className="text-[12px] font-semibold mt-1">Complete Chioma&rsquo;s profile</span>
-          <span className="w-16 h-20 rounded-xl bg-[#E6F6F7] mx-auto flex items-center justify-center"><Smartphone className="w-5 h-5 text-[#0F9DA8]" /></span>
-          {[70, 85, 60, 90].map((w, i) => <span key={i} className="h-6 rounded-md border border-[#E4EBF2] bg-[#F7FAFB]" style={{ width: `${w}%` }} />)}
+          <span className="w-16 h-20 rounded-xl bg-[#E8F1F2] mx-auto flex items-center justify-center"><Smartphone className="w-5 h-5 text-[#0F9DA8]" /></span>
+          {[70, 85, 60, 90].map((w, i) => <span key={i} className="h-6 rounded-md border border-[#E4EBF2] bg-[#F2F5F7]" style={{ width: `${w}%` }} />)}
           <span className="mt-auto h-8 rounded-lg bg-[#0F9DA8] text-white text-[11px] font-semibold flex items-center justify-center">Send profile</span>
         </div>
       </Tilt>
@@ -339,8 +339,8 @@ function ModuleVisual({ k }) {
     );
   }
   return (
-    <Tilt className="w-72 rounded-2xl bg-white border border-[#E4EBF2] shadow-[0_30px_60px_-24px_rgba(11,37,69,.35)] p-4 mx-auto" max={10}>
-      <div className="flex justify-between items-center"><span className="text-[13px] font-semibold">Invoice INV-1052</span><span className="px-2 py-0.5 rounded-full bg-[#E6F6F7] text-[#0C858E] text-[11px] font-semibold">Paid</span></div>
+    <Tilt className="w-72 rounded-2xl bg-white border border-[#E4EBF2] shadow-[0_14px_28px_-22px_rgba(11,37,69,.28)] p-4 mx-auto" max={10}>
+      <div className="flex justify-between items-center"><span className="text-[13px] font-semibold">Invoice INV-1052</span><span className="px-2 py-0.5 rounded-full bg-[#E8F1F2] text-[#0C858E] text-[11px] font-semibold">Paid</span></div>
       {[['1,240 students × ₦1,500', '₦1,860,000'], ['Volume discount (10%)', '−₦186,000']].map(([a, b]) => (
         <div key={a} className="flex justify-between text-[12px] mt-3"><span className="text-[#5B6B80]">{a}</span><b className={b.startsWith('−') ? 'text-[#0F9DA8]' : ''}>{b}</b></div>
       ))}
@@ -500,22 +500,22 @@ export function LandingPage({ authConfig, onOpenAuth, onSignedIn, onToast }) {
       <header className={`fixed top-0 inset-x-0 z-50 transition-all duration-300 ${scrolled ? 'py-2.5 bg-white/95 backdrop-blur-md border-b border-[#E4EBF2]' : 'py-4'}`}>
         <div className="max-w-330 mx-auto px-6 max-sm:px-4 flex items-center justify-between gap-4">
           <button type="button" onClick={() => scrollTo('home')} className="flex items-center gap-2.5 bg-transparent border-0 p-0" aria-label="SIS home">
-            <span className="relative w-10 h-10 rounded-xl bg-[#0B2545] text-white font-extrabold text-[14px] flex items-center justify-center shadow-[0_8px_20px_-8px_rgba(11,37,69,.6)]">
+            <span className="relative w-10 h-10 rounded-xl bg-[#0B2545] text-white font-extrabold text-[14px] flex items-center justify-center">
               SIS<span className="absolute -top-1 -right-1 w-3 h-3 rounded-full bg-[#0F9DA8] border-2 border-white" />
             </span>
             <span className="max-sm:hidden text-left leading-tight"><b className="block text-[15px] tracking-tight">SIS</b><span className="lp-mono text-[9px]! text-[#8796A8]">School OS</span></span>
           </button>
 
-          <nav aria-label="Main" className={`hidden lg:flex items-center gap-1 rounded-full border border-[#E4EBF2] px-1.5 py-1.5 transition-all ${scrolled ? 'bg-white/80 backdrop-blur-md shadow-[0_10px_30px_-12px_rgba(11,37,69,.25)]' : 'bg-white/60 backdrop-blur'}`}>
+          <nav aria-label="Main" className={`hidden lg:flex items-center gap-1 rounded-full border border-[#E4EBF2] px-1.5 py-1.5 transition-all ${scrolled ? 'bg-white/80 backdrop-blur-md' : 'bg-white/60 backdrop-blur'}`}>
             {NAV_ITEMS.map(([id, label]) => (
               <a key={id} href={`#${id}`} onClick={e => { e.preventDefault(); scrollTo(id); }}
-                className="px-4 py-1.5 rounded-full text-[14px] font-medium text-[#0B2545]! hover:bg-[#E6F6F7] transition-colors no-underline">{label}</a>
+                className="px-4 py-1.5 rounded-full text-[14px] font-medium text-[#0B2545]! hover:bg-[#E8F1F2] transition-colors no-underline">{label}</a>
             ))}
           </nav>
 
           <div className="flex items-center gap-2">
-            <button type="button" onClick={() => onOpenAuth('signin')} className="max-sm:hidden px-4 py-2 rounded-full text-[14px] font-semibold text-[#0B2545] bg-transparent hover:bg-[#E6F6F7] transition-colors">Sign in</button>
-            <button type="button" onClick={() => scrollTo('register')} className={`${btnPrimary} px-5 py-2.5 text-[14px] shadow-[0_10px_24px_-10px_rgba(15,157,168,.8)]`}>Start free trial</button>
+            <button type="button" onClick={() => onOpenAuth('signin')} className="max-sm:hidden px-4 py-2 rounded-full text-[14px] font-semibold text-[#0B2545] bg-transparent hover:bg-[#E8F1F2] transition-colors">Sign in</button>
+            <button type="button" onClick={() => scrollTo('register')} className={`${btnPrimary} px-5 py-2.5 text-[14px]`}>Start free trial</button>
             <button type="button" onClick={() => setMobileMenu(v => !v)} aria-label={mobileMenu ? 'Close menu' : 'Open menu'} aria-expanded={mobileMenu}
               className="lg:hidden w-10 h-10 rounded-full border border-[#E4EBF2] bg-white/80 backdrop-blur flex items-center justify-center">
               {mobileMenu ? <X className="w-5 h-5" /> : <Menu className="w-5 h-5" />}
@@ -523,9 +523,9 @@ export function LandingPage({ authConfig, onOpenAuth, onSignedIn, onToast }) {
           </div>
         </div>
         {mobileMenu ? (
-          <div className="lg:hidden mx-4 mt-2 rounded-2xl bg-white border border-[#E4EBF2] shadow-[0_24px_50px_-20px_rgba(11,37,69,.35)] p-2 flex flex-col">
+          <div className="lg:hidden mx-4 mt-2 rounded-2xl bg-white border border-[#E4EBF2] shadow-[0_12px_24px_-18px_rgba(11,37,69,.25)] p-2 flex flex-col">
             {NAV_ITEMS.map(([id, label]) => (
-              <a key={id} href={`#${id}`} onClick={e => { e.preventDefault(); scrollTo(id); }} className="px-4 py-3 rounded-xl text-[15px] font-medium text-[#0B2545]! no-underline hover:bg-[#E6F6F7]">{label}</a>
+              <a key={id} href={`#${id}`} onClick={e => { e.preventDefault(); scrollTo(id); }} className="px-4 py-3 rounded-xl text-[15px] font-medium text-[#0B2545]! no-underline hover:bg-[#E8F1F2]">{label}</a>
             ))}
             <button type="button" onClick={() => { setMobileMenu(false); onOpenAuth('signin'); }} className="text-left px-4 py-3 rounded-xl text-[15px] font-semibold text-[#0F9DA8] bg-transparent">Sign in</button>
           </div>
@@ -614,7 +614,7 @@ export function LandingPage({ authConfig, onOpenAuth, onSignedIn, onToast }) {
       </section>
 
       {/* ================= 03 PLATFORM EXPLORER ================= */}
-      <section id="platform" className="bg-[#F7FAFB] py-28 max-md:py-20 border-y border-[#EEF2F6]">
+      <section id="platform" className="bg-[#F2F5F7] py-28 max-md:py-20 border-y border-[#EEF2F6]">
         <div className="max-w-330 mx-auto px-6 max-sm:px-4">
           <div className="flex justify-between items-end gap-8 flex-wrap">
             <div><Eyebrow n="03">The platform</Eyebrow>
@@ -677,7 +677,7 @@ export function LandingPage({ authConfig, onOpenAuth, onSignedIn, onToast }) {
                 <div key={r.title} data-reveal className="lp-reveal" style={{ '--d': `${i * 110}ms` }}>
                   <Tilt className={`h-full rounded-3xl p-7 border ${i === 0 ? 'bg-[#0B2545] text-white border-[#0B2545]' : 'bg-white border-[#E4EBF2]'}`}>
                     <div className="flex justify-between items-start" style={{ transform: 'translateZ(30px)' }}>
-                      <span className={`w-12 h-12 rounded-2xl flex items-center justify-center ${i === 0 ? 'bg-[#0F9DA8]' : 'bg-[#E6F6F7]'}`}><Icon className={`w-5 h-5 ${i === 0 ? 'text-white' : 'text-[#0B2545]'}`} /></span>
+                      <span className={`w-12 h-12 rounded-2xl flex items-center justify-center ${i === 0 ? 'bg-[#0F9DA8]' : 'bg-[#E8F1F2]'}`}><Icon className={`w-5 h-5 ${i === 0 ? 'text-white' : 'text-[#0B2545]'}`} /></span>
                       <span className={`lp-mono text-[9px]! ${i === 0 ? 'text-white/50' : 'text-[#A5B2C1]'}`}>{String(i + 1).padStart(2, '0')}</span>
                     </div>
                     <h3 className="text-[22px] font-semibold tracking-tight mt-10" style={{ transform: 'translateZ(40px)' }}>{r.title}</h3>
@@ -695,7 +695,7 @@ export function LandingPage({ authConfig, onOpenAuth, onSignedIn, onToast }) {
       </section>
 
       {/* ================= 05 SETUP (full-bleed tint) ================= */}
-      <section className="relative overflow-hidden py-28 max-md:py-20" style={{ background: 'linear-gradient(135deg, #E3F5F7 0%, #EAF4FC 100%)' }}>
+      <section className="relative overflow-hidden py-28 max-md:py-20" style={{ background: 'linear-gradient(135deg, #EEF3F4 0%, #EDF2F7 100%)' }}>
         <div className="pointer-events-none absolute -right-40 -top-40 w-175 h-175 rounded-full border border-[#0F9DA8]/20" aria-hidden="true" />
         <div className="pointer-events-none absolute -right-10 top-20 w-110 h-110 rounded-full border border-[#2D9CDB]/20 lp-spin-rev" aria-hidden="true" />
         <div className="relative max-w-330 mx-auto px-6 max-sm:px-4 grid grid-cols-2 max-lg:grid-cols-1 gap-14 items-center">
@@ -705,10 +705,10 @@ export function LandingPage({ authConfig, onOpenAuth, onSignedIn, onToast }) {
             <p data-reveal className="lp-reveal text-[18px] text-[#5B6B80] mt-8 max-w-110 leading-relaxed">Send us the Excel list you already have. Parents complete the profiles from their phones. Nobody on your staff types a single name.</p>
           </div>
           <div ref={setupRef} data-reveal className="lp-reveal">
-            <Tilt className="rounded-3xl bg-white/80 backdrop-blur border border-white p-8 max-sm:p-5 shadow-[0_40px_80px_-30px_rgba(11,37,69,.35)]" max={5}>
+            <Tilt className="rounded-3xl bg-white border border-[#E4EBF2] p-8 max-sm:p-5 shadow-[0_14px_28px_-22px_rgba(11,37,69,.22)]" max={5}>
               <div className="flex justify-between items-start border-b border-[#E4EBF2] pb-5">
                 <div><div className="lp-mono text-[9px]! text-[#8796A8]">Students imported</div>
-                  <div className="flex items-center gap-3 mt-2"><span className="w-11 h-11 rounded-full bg-[#E6F6F7] flex items-center justify-center"><Sparkles className="w-5 h-5 text-[#0F9DA8]" /></span><span className="text-[22px] font-semibold">Greenfield School</span></div></div>
+                  <div className="flex items-center gap-3 mt-2"><span className="w-11 h-11 rounded-full bg-[#E8F1F2] flex items-center justify-center"><Sparkles className="w-5 h-5 text-[#0F9DA8]" /></span><span className="text-[22px] font-semibold">Greenfield School</span></div></div>
                 <div className="text-right"><div className="lp-display text-[56px] max-sm:text-[40px]"><CountUp to={1240} run={setupSeen} /></div><div className="lp-mono text-[9px]! text-[#8796A8]">Students</div></div>
               </div>
               <ol className="relative mt-6 flex flex-col gap-5">
@@ -742,10 +742,10 @@ export function LandingPage({ authConfig, onOpenAuth, onSignedIn, onToast }) {
           <div className="mt-14 grid grid-cols-3 max-lg:grid-cols-1 gap-5">
             {PLANS_DATA.map((p, i) => (
               <div key={p.name} data-reveal className="lp-reveal" style={{ '--d': `${i * 120}ms` }}>
-                <Tilt className={`h-full rounded-3xl p-8 border flex flex-col ${p.popular ? 'bg-[#0B2545] text-white border-[#0B2545] shadow-[0_40px_80px_-30px_rgba(11,37,69,.55)]' : 'bg-white border-[#E4EBF2]'}`} max={6}>
+                <Tilt className={`h-full rounded-3xl p-8 border flex flex-col ${p.popular ? 'bg-[#0B2545] text-white border-[#0B2545]' : 'bg-white border-[#E4EBF2]'}`} max={6}>
                   <div className="flex justify-between items-center">
                     <span className="text-[20px] font-semibold">{p.name}</span>
-                    <span className={`lp-mono text-[9px]! px-2.5 py-1 rounded-full ${p.popular ? 'bg-[#0F9DA8] text-white' : 'bg-[#E6F6F7] text-[#0C858E]'}`}>{p.badge}</span>
+                    <span className={`lp-mono text-[9px]! px-2.5 py-1 rounded-full ${p.popular ? 'bg-[#0F9DA8] text-white' : 'bg-[#E8F1F2] text-[#0C858E]'}`}>{p.badge}</span>
                   </div>
                   <div className="mt-8 flex items-baseline gap-2"><span className="lp-display text-[64px]">{naira(p.price)}</span></div>
                   <div className={`lp-mono text-[9px]! ${p.popular ? 'text-white/60' : 'text-[#8796A8]'}`}>Per student · per term</div>
@@ -760,7 +760,7 @@ export function LandingPage({ authConfig, onOpenAuth, onSignedIn, onToast }) {
           </div>
 
           {/* calculator */}
-          <div data-reveal className="lp-reveal mt-8 rounded-3xl border border-[#E4EBF2] bg-[#F7FAFB] p-8 max-sm:p-5 grid grid-cols-[1.3fr_1fr] max-lg:grid-cols-1 gap-8 items-center">
+          <div data-reveal className="lp-reveal mt-8 rounded-3xl border border-[#E4EBF2] bg-[#F2F5F7] p-8 max-sm:p-5 grid grid-cols-[1.3fr_1fr] max-lg:grid-cols-1 gap-8 items-center">
             <div className="flex flex-col gap-6">
               <div className="lp-mono text-[9px]! text-[#8796A8]">Estimate your cost</div>
               <label className="block">
@@ -786,7 +786,7 @@ export function LandingPage({ authConfig, onOpenAuth, onSignedIn, onToast }) {
       </section>
 
       {/* ================= 07 REGISTER ================= */}
-      <section id="register" className="bg-[#F7FAFB] border-y border-[#EEF2F6] py-28 max-md:py-20">
+      <section id="register" className="bg-[#F2F5F7] border-y border-[#EEF2F6] py-28 max-md:py-20">
         <div className="max-w-330 mx-auto px-6 max-sm:px-4 grid grid-cols-[1fr_1.1fr] max-lg:grid-cols-1 gap-14">
           <div>
             <Eyebrow n="07">Get started</Eyebrow>
@@ -798,7 +798,7 @@ export function LandingPage({ authConfig, onOpenAuth, onSignedIn, onToast }) {
             <button type="button" onClick={() => onOpenAuth('signin')} className="mt-10 text-[14px] font-semibold text-[#2D9CDB] bg-transparent hover:underline">Already have an account? Sign in</button>
           </div>
 
-          <div data-reveal className="lp-reveal rounded-3xl bg-white border border-[#E4EBF2] p-8 max-sm:p-5 shadow-[0_40px_80px_-40px_rgba(11,37,69,.35)]">
+          <div data-reveal className="lp-reveal rounded-3xl bg-white border border-[#E4EBF2] p-8 max-sm:p-5">
             <form onSubmit={submitRegister} noValidate className="flex flex-col gap-4">
               {regErrs.top ? <AlertBox kind="bad" title="Could not create your school">{regErrs.top}</AlertBox> : null}
               {authConfig?.googleClientId && !authConfig?.devGoogle ? (
@@ -814,7 +814,7 @@ export function LandingPage({ authConfig, onOpenAuth, onSignedIn, onToast }) {
                   }}
                 />
               ) : (
-              <button type="button" onClick={() => { setGCred(null); setGoogleOpen(true); }} className="h-12 rounded-full border border-[#D5DFEA] bg-white hover:bg-[#F7FAFB] flex items-center justify-center gap-3 text-[14px] font-semibold">
+              <button type="button" onClick={() => { setGCred(null); setGoogleOpen(true); }} className="h-12 rounded-full border border-[#D5DFEA] bg-white hover:bg-[#F2F5F7] flex items-center justify-center gap-3 text-[14px] font-semibold">
                 <svg width="18" height="18" viewBox="0 0 48 48" aria-hidden="true"><path fill="#FFC107" d="M43.6 20.5H42V20H24v8h11.3C33.7 32.7 29.2 36 24 36c-6.6 0-12-5.4-12-12s5.4-12 12-12c3.1 0 5.9 1.2 8 3.1l5.7-5.7C34 6.1 29.3 4 24 4 12.9 4 4 12.9 4 24s8.9 20 20 20 20-8.9 20-20c0-1.3-.1-2.4-.4-3.5z" /><path fill="#FF3D00" d="M6.3 14.7l6.6 4.8C14.7 15.1 19 12 24 12c3.1 0 5.9 1.2 8 3.1l5.7-5.7C34 6.1 29.3 4 24 4 16.3 4 9.7 8.3 6.3 14.7z" /><path fill="#4CAF50" d="M24 44c5.2 0 9.9-2 13.4-5.2l-6.2-5.2C29.2 35.1 26.7 36 24 36c-5.2 0-9.6-3.3-11.3-7.9l-6.5 5C9.5 39.6 16.2 44 24 44z" /><path fill="#1976D2" d="M43.6 20.5H42V20H24v8h11.3c-.8 2.3-2.3 4.2-4.1 5.6l6.2 5.2C37 39.2 44 34 44 24c0-1.3-.1-2.4-.4-3.5z" /></svg>
                 Sign up with Google
               </button>
@@ -896,7 +896,7 @@ export function LandingPage({ authConfig, onOpenAuth, onSignedIn, onToast }) {
             ].map(([Icon, t, s, v], i) => (
               <li key={t} data-reveal className="lp-reveal grid grid-cols-[48px_56px_1fr_auto] max-sm:grid-cols-[36px_44px_1fr] items-center gap-3 py-5 border-b border-[#E4EBF2] group" style={{ '--d': `${i * 70}ms` }}>
                 <span className={`lp-mono text-[10px]! ${i < 3 ? 'text-[#0B2545]' : 'text-[#A5B2C1]'}`}>{String(i + 1).padStart(2, '0')}</span>
-                <span className="w-11 h-11 max-sm:w-9 max-sm:h-9 rounded-full bg-[#E6F6F7] flex items-center justify-center transition-transform duration-300 group-hover:scale-110 group-hover:bg-[#0F9DA8] group-hover:text-white"><Icon className="w-5 h-5 max-sm:w-4 max-sm:h-4" /></span>
+                <span className="w-11 h-11 max-sm:w-9 max-sm:h-9 rounded-full bg-[#E8F1F2] flex items-center justify-center transition-transform duration-300 group-hover:scale-110 group-hover:bg-[#0F9DA8] group-hover:text-white"><Icon className="w-5 h-5 max-sm:w-4 max-sm:h-4" /></span>
                 <span className="leading-tight"><b className="block text-[16px]">{t}</b><span className="lp-mono text-[9px]! text-[#A5B2C1]">{s}</span></span>
                 <span className="text-[14px] font-semibold text-right max-sm:hidden">{v}</span>
               </li>
@@ -922,7 +922,7 @@ export function LandingPage({ authConfig, onOpenAuth, onSignedIn, onToast }) {
           <div data-reveal className="lp-reveal rounded-3xl bg-white text-[#0B2545] p-8 max-sm:p-5">
             {cSent ? (
               <div className="flex flex-col items-center text-center gap-3 py-16">
-                <span className="w-14 h-14 rounded-full bg-[#E6F6F7] flex items-center justify-center"><Check className="w-7 h-7 text-[#0F9DA8]" /></span>
+                <span className="w-14 h-14 rounded-full bg-[#E8F1F2] flex items-center justify-center"><Check className="w-7 h-7 text-[#0F9DA8]" /></span>
                 <b className="text-[22px]">Message sent</b>
                 <p className="text-[15px] text-[#5B6B80] max-w-80">Thank you. The SIS team will reply to your email soon.</p>
                 <button type="button" onClick={() => setCSent(false)} className="mt-2 text-[14px] font-semibold text-[#2D9CDB] bg-transparent hover:underline">Send another message</button>
@@ -946,7 +946,7 @@ export function LandingPage({ authConfig, onOpenAuth, onSignedIn, onToast }) {
 
       {/* ================= CLOSING CTA ================= */}
       <section className="relative overflow-hidden py-32 max-md:py-20">
-        <div className="pointer-events-none absolute right-[-8%] top-1/2 -translate-y-1/2 w-[46vw] h-[46vw] max-w-180 max-h-180 rounded-full max-md:hidden" style={{ background: 'radial-gradient(circle at 35% 30%, #DFF4F6, #BFE6EA 75%)' }} aria-hidden="true">
+        <div className="pointer-events-none absolute right-[-8%] top-1/2 -translate-y-1/2 w-[46vw] h-[46vw] max-w-180 max-h-180 rounded-full max-md:hidden" style={{ background: 'radial-gradient(circle at 35% 30%, #E9F2F3, #D2E4E6 75%)' }} aria-hidden="true">
           <span className="absolute left-[30%] top-[18%] w-3 h-3 rounded-full bg-[#0B2545] lp-float" />
         </div>
         <div className="relative max-w-330 mx-auto px-6 max-sm:px-4">
@@ -979,7 +979,7 @@ export function LandingPage({ authConfig, onOpenAuth, onSignedIn, onToast }) {
           {authConfig?.devGoogle ? <AlertBox kind="info" title="Local Google Sign-In">Enter your Gmail account details below to create a school locally.</AlertBox> : null}
           {gErrs.top ? <AlertBox kind="bad" title="Could not continue">{gErrs.top}</AlertBox> : null}
           {gCred ? (
-            <div className="flex items-center gap-3 p-3 rounded-xl border border-[#E4EBF2] bg-[#F7FAFB]">
+            <div className="flex items-center gap-3 p-3 rounded-xl border border-[#E4EBF2] bg-[#F2F5F7]">
               {gCred.picture ? <img src={gCred.picture} alt="" className="w-9 h-9 rounded-full" referrerPolicy="no-referrer" /> : null}
               <div className="min-w-0"><div className="text-[12px] text-[#5B6B80]">Signed in with Google as</div><strong className="block truncate">{gForm.email}</strong></div>
             </div>

@@ -110,10 +110,10 @@
 /* ======================= Landing page (public website) ======================= */
 .lp {
   --lp-ink: #0B2545; --lp-cyan: #0F9DA8; --lp-cyan-d: #0C858E; --lp-azure: #2D9CDB;
-  --lp-mute: #5B6B80; --lp-soft: #8796A8; --lp-line: #E4EBF2; --lp-tint: #E6F6F7; --lp-tint2: #EAF4FC; --lp-paper: #F7FAFB;
+  --lp-mute: #5B6B80; --lp-soft: #8796A8; --lp-line: #E4EBF2; --lp-tint: #E8F1F2; --lp-tint2: #EDF2F7; --lp-paper: #F2F5F7;
   font-family: var(--font-landing);
   color: var(--lp-ink);
-  background: #FFFFFF;
+  background: #FAFBFC;
   overflow-x: clip;
 }
 .lp-mono { font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; letter-spacing: .18em; text-transform: uppercase; font-size: 11px; font-weight: 500; }
@@ -150,12 +150,12 @@
 .lp-blink { animation: lp-blink 1.6s ease-in-out infinite; }
 .lp-flip { animation: lp-flip 9s cubic-bezier(.65,0,.35,1) infinite; transform-style: preserve-3d; }
 .lp-face { backface-visibility: hidden; -webkit-backface-visibility: hidden; }
-.lp-sphere { background: radial-gradient(circle at 32% 28%, #FFFFFF 0%, #F3FBFC 35%, #D6EEF1 70%, #B9E2E7 100%); box-shadow: 0 40px 80px -20px rgba(11,37,69,.35), inset -18px -22px 40px rgba(15,157,168,.18), inset 10px 12px 30px rgba(255,255,255,.9); }
+.lp-sphere { background: radial-gradient(circle at 32% 28%, #FFFFFF 0%, #F4F8F9 38%, #DDE9EB 72%, #C9DDE0 100%); box-shadow: 0 18px 36px -24px rgba(11,37,69,.28), inset -12px -16px 30px rgba(15,157,168,.10), inset 8px 10px 20px rgba(255,255,255,.7); }
 
 /* hover tilt cards */
 .lp-tilt { position: relative; transform: perspective(1000px) rotateX(var(--rx, 0deg)) rotateY(var(--ry, 0deg)) translateY(var(--lift, 0px)); transition: transform .35s cubic-bezier(.2,.7,.2,1), box-shadow .35s; transform-style: preserve-3d; will-change: transform; }
-.lp-tilt:hover { --lift: -6px; box-shadow: 0 30px 60px -24px rgba(11,37,69,.35); }
-.lp-glare { pointer-events: none; position: absolute; inset: 0; border-radius: inherit; background: radial-gradient(420px circle at var(--gx, 50%) var(--gy, 50%), rgba(255,255,255,.6), transparent 45%); opacity: 0; transition: opacity .35s; mix-blend-mode: soft-light; }
+.lp-tilt:hover { --lift: -4px; box-shadow: 0 14px 28px -22px rgba(11,37,69,.25); }
+.lp-glare { pointer-events: none; position: absolute; inset: 0; border-radius: inherit; background: radial-gradient(420px circle at var(--gx, 50%) var(--gy, 50%), rgba(255,255,255,.28), transparent 45%); opacity: 0; transition: opacity .35s; mix-blend-mode: soft-light; }
 .lp-tilt:hover .lp-glare { opacity: 1; }
 
 /* explorer panel switch */
