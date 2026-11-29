@@ -4,6 +4,7 @@ import { fmtDay, initials } from '../lib/format';
 import { AlertBox, Button, Field, inputCls } from '../components/ui';
 import { SchoolLogo, reportTheme } from '../components/ReportCardSheet';
 import { shrinkPhoto } from '../lib/photo';
+import { SisMark } from '../components/SisLogo';
 
 const STATES = ['Abia', 'Adamawa', 'Akwa Ibom', 'Anambra', 'Bauchi', 'Bayelsa', 'Benue', 'Borno', 'Cross River', 'Delta', 'Ebonyi', 'Edo', 'Ekiti', 'Enugu',
   'FCT (Abuja)', 'Gombe', 'Imo', 'Jigawa', 'Kaduna', 'Kano', 'Katsina', 'Kebbi', 'Kogi', 'Kwara', 'Lagos', 'Nasarawa', 'Niger', 'Ogun', 'Ondo', 'Osun', 'Oyo',
@@ -347,6 +348,6 @@ export function ParentProfilePage({ token }) {
       </section>
     </form>
     <PickupSection token={token} first={s.firstName} />
-    <p className="text-[12px] text-center text-[#4A5C73] pb-4">Powered by SIS · Your details are only shared with {d.school.name}.</p>
+    <p className="text-[12px] text-center text-[#4A5C73] pb-4 flex items-center justify-center gap-1.5 flex-wrap"><SisMark size={14} /> Powered by SIS · Your details are only shared with {d.school.name}.</p>
   </>);
 }
