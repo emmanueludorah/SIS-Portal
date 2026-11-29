@@ -1175,4 +1175,41 @@ describe('SIS full-stack integration', () => {
     const promo = (await req('GET', '/api/promotion', undefined, admin)).json;
     assert.equal(promo.students.find(x => x.id === 'NUR/26/001').recommend, 'promote');
   });
+
+  it('lets the form teacher mark the class register, with parent alerts', async () => {
+    const admin = await loginAs('admin@greenfield.sch');
+    const teacher = await loginAs('teacher@greenfield.sch');
+    const teacherId = dbm.one("SELECT id FROM users WHERE email='teacher@greenfield.sch'").id;
+    dbm.run("UPDATE classes SET form_teacher_id=? WHERE school_id=1 AND name='Nursery 1'", teacherId);
+    dbm.run("DELETE FROM attendance WHERE student_id IN ('NUR/26/001','NUR/26/002')");
+    const before = dbm.one("SELECT COUNT(*) n FROM notifications WHERE student_id IN ('NUR/26/001','NUR/26/002')").n;
+
+    const d = (await req('GET', '/api/data', undefined, teacher)).json;
+    assert.ok(d.formClasses.includes('Nursery 1'));
+    assert.ok(d.students.some(x => x.id === 'NUR/26/001')); // form class children are in the teacher's list
+
+    const r = await req('POST', '/api/register', { cls: 'Nursery 1', marks: [{ id: 'NUR/26/001', status: 'Present' }, { id: 'NUR/26/002', status: 'Late' }, { id: 'SIS/24/001', status: 'Present' }] }, teacher);
+    assert.equal(r.status, 200);
+    assert.equal(r.json.Present, 1); // the child from another class is ignored
+    assert.equal(r.json.Late, 1);
+    assert.equal(r.json.alerts, 2);
+    const a1 = dbm.one("SELECT * FROM attendance WHERE student_id='NUR/26/001' AND date=?", dbm.ymd(new Date()));
+    assert.equal(a1.status, 'Present');
+    assert.ok(a1.arr);
+    assert.ok(dbm.one("SELECT COUNT(*) n FROM notifications WHERE student_id IN ('NUR/26/001','NUR/26/002')").n >= before + 2);
+
+    // changing a child to Absent clears the arrival; marking Present again doesn't send a second arrival alert
+    assert.equal((await req('POST', '/api/register', { cls: 'Nursery 1', marks: [{ id: 'NUR/26/002', status: 'Absent' }] }, teacher)).status, 200);
+    const a2 = dbm.one("SELECT * FROM attendance WHERE student_id='NUR/26/002' AND date=?", dbm.ymd(new Date()));
+    assert.equal(a2.status, 'Absent');
+    assert.equal(a2.arr, null);
+    const again = await req('POST', '/api/register', { cls: 'Nursery 1', marks: [{ id: 'NUR/26/001', status: 'Present' }] }, teacher);
+    assert.equal(again.json.alerts, 0);
+
+    // only the form teacher (or an admin) can mark a class
+    const other = dbm.one('SELECT name FROM classes WHERE school_id=1 AND (form_teacher_id IS NULL OR form_teacher_id<>?) LIMIT 1', teacherId).name;
+    assert.equal((await req('POST', '/api/register', { cls: other, marks: [{ id: 'SIS/24/001', status: 'Present' }] }, teacher)).status, 403);
+    assert.equal((await req('POST', '/api/register', { cls: 'Nursery 1', marks: [] }, teacher)).status, 400);
+    assert.equal((await req('POST', '/api/register', { cls: 'Nursery 1', marks: [{ id: 'NUR/26/002', status: 'Present' }] }, admin)).status, 200);
+  });
 });

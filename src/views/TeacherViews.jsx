@@ -41,7 +41,9 @@ export function TeacherViews({ screen, data, onNav, onReload, onToast }) {
   const [rosterCls, setRosterCls] = useState(null);
   const [selectedSheetId, setSelectedSheetId] = useState('');
   const [draftSheet, setDraftSheet] = useState(null); // { sheetId, rows }
-  const [attCls, setAttCls] = useState(myClasses[0] || '');
+  const formClasses = data.formClasses || [];
+  const [attCls, setAttCls] = useState(formClasses[0] || myClasses[0] || '');
+  const [marks, setMarks] = useState({}); // class register: { studentId: 'Present' | 'Late' | 'Absent' }
 
   // CBT state
   const [cbtSub, setCbtSub] = useState(null); // null | { v: 'create' } | { v: 'monitor', id } | { v: 'marking', id } | { v: 'denied', id }
@@ -730,31 +732,94 @@ export function TeacherViews({ screen, data, onNav, onReload, onToast }) {
 
   /* =================== CLASS ATTENDANCE =================== */
   if (screen === 'attendance') {
-    const cls = attCls || myClasses[0] || '';
+    const regClasses = [...new Set(formClasses.concat(myClasses))];
+    const cls = attCls || regClasses[0] || '';
     const rows = cls ? data.students.filter(s => s.cls === cls && s.status === 'Active') : [];
+    const canMark = formClasses.includes(cls);
+    const current = id => statusOf(id, data.att, data.school);
+    const markOf = id => marks[id] || (['Present', 'Late', 'Absent'].includes(current(id)) && (data.att[id] || {}).status ? current(id) : '');
+    const changed = rows.filter(s => marks[s.id] && marks[s.id] !== current(s.id));
+    const MARKS = [['Present', 'bg-[#E9F8F5] text-[#0A6B5F] border-[#A8E0D5]'], ['Late', 'bg-[#FFF6E5] text-[#8A5300] border-[#F5D9A8]'], ['Absent', 'bg-[#FEF2F2] text-[#B91C1C] border-[#FECACA]']];
+    const saveRegister = async () => {
+      setBusy(true);
+      try {
+        const r = await api('POST', '/api/register', { cls, marks: changed.map(s => ({ id: s.id, status: marks[s.id] })) });
+        setMarks({});
+        await onReload();
+        onToast(`Register saved: ${r.Present} present, ${r.Late} late, ${r.Absent} absent${r.alerts ? ` · ${plural(r.alerts, 'parent')} notified` : ''}.`);
+      } catch (e) { onToast(e.message); }
+      finally { setBusy(false); }
+    };
     return (
       <>
-        <PageHead title="Class attendance" sub={`${cls || 'No class'} · ${fmtDate(new Date())}`} crumbs={cls ? `My classes / ${cls}` : ''} />
+        <PageHead
+          title={canMark ? 'Class register' : 'Class attendance'}
+          sub={`${cls || 'No class'} · ${fmtDate(new Date())}`}
+          crumbs={cls ? `My classes / ${cls}` : ''}
+          actions={canMark && rows.length ? (
+            <>
+              <Button variant="secondary" disabled={busy} onClick={() => setMarks(m => { const n = { ...m }; rows.forEach(s => { if (!(data.att[s.id] || {}).arr) n[s.id] = 'Present'; }); return n; })}>Mark everyone present</Button>
+              <Button disabled={busy || !changed.length} onClick={saveRegister}>{busy ? 'Saving…' : `Save register${changed.length ? ` (${changed.length})` : ''}`}</Button>
+            </>
+          ) : null}
+        />
         <Card>
-          {myClasses.length > 1 ? (
+          {regClasses.length > 1 ? (
             <div className="max-w-60">
               <Field label="Class" id="tac">
-                <select id="tac" className={inputCls(false)} value={cls} onChange={e => setAttCls(e.target.value)}>
-                  {myClasses.map(c => <option key={c} value={c}>{c}</option>)}
+                <select id="tac" className={inputCls(false)} value={cls} onChange={e => { setAttCls(e.target.value); setMarks({}); }}>
+                  {regClasses.map(c => <option key={c} value={c}>{c}{formClasses.includes(c) ? ' (form class)' : ''}</option>)}
                 </select>
               </Field>
             </div>
           ) : null}
-          <DataTable heads={['Student', 'Admission no', 'Arrival', 'Departure', 'Status']} empty={<EmptyBox title="No students in this class" />}>
+          {canMark ? (
+            <AlertBox kind="info" title="Mark the register in class">
+              Tap Present, Late or Absent for each child, then Save. Parents get the same arrival message as a gate scan. Children already scanned at the gate are marked for you.
+            </AlertBox>
+          ) : cls ? (
+            <p className="text-[13px] text-[#4A5C73]">Only the form teacher of {cls} can mark its register. You can see today&rsquo;s attendance below.</p>
+          ) : null}
+          <DataTable
+            heads={canMark ? ['Child', 'Arrival', 'Status now', 'Mark'] : ['Student', 'Admission no', 'Arrival', 'Departure', 'Status']}
+            empty={<EmptyBox title="No students in this class" />}
+          >
             {rows.map(s => {
               const a = data.att[s.id] || {};
+              if (!canMark) {
+                return (
+                  <tr key={s.id}>
+                    <td>{s.name}</td>
+                    <td>{s.id}</td>
+                    <td>{fmtHM(a.arr)}</td>
+                    <td>{fmtHM(a.dep)}</td>
+                    <td><Chip label={current(s.id)} /></td>
+                  </tr>
+                );
+              }
+              const sel = markOf(s.id);
               return (
                 <tr key={s.id}>
-                  <td>{s.name}</td>
-                  <td>{s.id}</td>
+                  <td><strong>{s.name}</strong><div className="text-[12px] text-[#4A5C73]">{s.id}</div></td>
                   <td>{fmtHM(a.arr)}</td>
-                  <td>{fmtHM(a.dep)}</td>
-                  <td><Chip label={statusOf(s.id, data.att, data.school)} /></td>
+                  <td><Chip label={current(s.id)} /></td>
+                  <td>
+                    <div className="flex gap-1.5 flex-wrap" role="radiogroup" aria-label={`${s.name}: attendance`}>
+                      {MARKS.map(([k, c]) => (
+                        <button
+                          key={k}
+                          type="button"
+                          role="radio"
+                          aria-checked={sel === k}
+                          disabled={busy}
+                          onClick={() => setMarks(m => ({ ...m, [s.id]: k }))}
+                          className={`px-3 py-1.5 rounded-lg border text-[13px] font-semibold cursor-pointer transition-colors ${sel === k ? c + ' ring-2 ring-offset-1 ring-current' : 'bg-white border-[#CBD7E1] text-[#4A5C73] hover:border-sis-blue/60'}`}
+                        >
+                          {k}
+                        </button>
+                      ))}
+                    </div>
+                  </td>
                 </tr>
               );
             })}

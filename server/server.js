@@ -509,14 +509,15 @@ route('GET', '/api/data', ['super', 'admin', 'teacher', 'student', 'gate'], ({ u
   if (u.role === 'teacher') {
     ensureSheets(u);
     const assignments = all('SELECT class_name cls, subject FROM assignments WHERE school_id=? AND teacher_id=? ORDER BY class_name, subject', s.id, u.id);
-    const myClasses = [...new Set(assignments.map(a => a.cls))];
+    const formClasses = all('SELECT name FROM classes WHERE school_id=? AND form_teacher_id=? ORDER BY name', s.id, u.id).map(c => c.name);
+    const myClasses = [...new Set(assignments.map(a => a.cls).concat(formClasses))]; // subject classes + form classes (class register)
     return Object.assign(base, {
       assignments, classes: all('SELECT name FROM classes WHERE school_id=? ORDER BY name', s.id).map(c => c.name),
       students: studentsOf(s.id, `AND s.class_name IN (${myClasses.map(() => '?').join(',') || "''"})`, ...myClasses).map(x => ({ id: x.id, name: x.name, cls: x.cls, status: x.status })),
       att: todayAttendance(s.id), sheets: all('SELECT * FROM sheets WHERE teacher_id=? AND term_id=? ORDER BY class_name, subject', u.id, term ? term.id : -1).map(sh => sheetRow(sh, true)),
       exams: all('SELECT * FROM exams WHERE teacher_id=? ORDER BY id DESC', u.id).map(examRow), questions: all('SELECT * FROM questions WHERE school_id=? ORDER BY id', s.id).map(questionRow),
       events: eventsFor(s.id, 'teacher'), eventsUnread: unreadEventsCount(s.id, u),
-      formClasses: all('SELECT name FROM classes WHERE school_id=? AND form_teacher_id=? ORDER BY name', s.id, u.id).map(c => c.name), resultTerms: academics.termLabels(s.id)
+      formClasses, resultTerms: academics.termLabels(s.id)
     });
   }
   // admin
@@ -1044,6 +1045,41 @@ route('POST', '/api/terms/current', ADMIN, ({ user, body }) => {
   tx(() => rows.forEach(t => run('UPDATE terms SET status=? WHERE id=?', t.id < target.id ? 'Closed' : t.id === target.id ? 'Active' : 'Scheduled', t.id)));
   audit(user, `Set current term to ${termLabel(target)}${cur.status === 'Active' ? ` (was ${cur.name})` : ''}`);
   return { ok: true, term: termLabel(target) };
+});
+/* Class register: the form teacher (or a School Admin) marks Present / Late / Absent in class.
+   Present and Late send the same arrival alert as a gate scan. Absent children get the usual absence
+   alert when arrivals close (or straight away if they have already closed). */
+route('POST', '/api/register', ['teacher', 'admin'], ({ user, body }) => {
+  const s = school(user.school_id), cfg = settingsOf(s), cls = str(body.cls, 60);
+  if (!one('SELECT 1 FROM classes WHERE school_id=? AND name=?', s.id, cls)) fail(404, 'Class not found.');
+  if (user.role === 'teacher' && !one('SELECT 1 FROM classes WHERE school_id=? AND name=? AND form_teacher_id=?', s.id, cls, user.id)) fail(403, 'Only the form teacher of this class can mark its register.');
+  const marks = (Array.isArray(body.marks) ? body.marks : []).filter(m => m && ['Present', 'Late', 'Absent'].includes(m.status));
+  if (!marks.length) fail(400, 'Mark at least one child.');
+  const inClass = new Map(all("SELECT id, name, class_name FROM students WHERE school_id=? AND class_name=? AND status='Active'", s.id, cls).map(x => [x.id, x]));
+  const t = hhmm(new Date()), d = today(), closed = nowMins() >= minsOf(cfg.arrClose), out = { Present: 0, Late: 0, Absent: 0, alerts: 0 };
+  const alerts = [];
+  tx(() => marks.forEach(m => {
+    const stu = inClass.get(m.id); if (!stu) return;
+    const a = one('SELECT * FROM attendance WHERE student_id=? AND date=?', stu.id, d), st = { id: stu.id, name: stu.name, cls: stu.class_name };
+    out[m.status]++;
+    if (m.status === 'Absent') {
+      if (a) { if (a.status !== 'Absent' || a.arr) run("UPDATE attendance SET status='Absent', arr=NULL, edited=1 WHERE student_id=? AND date=?", stu.id, d); }
+      else run("INSERT INTO attendance(student_id,school_id,date,status,edited) VALUES(?,?,?,'Absent',1)", stu.id, s.id, d);
+      if (closed && (!a || a.status !== 'Absent')) alerts.push([st, 'Absent', cfg.arrClose]);
+      return;
+    }
+    if (a && a.arr) { if (a.status !== m.status) run('UPDATE attendance SET status=?, edited=1 WHERE student_id=? AND date=?', m.status, stu.id, d); return; } // already arrived (gate or earlier register)
+    if (a) run("UPDATE attendance SET arr=?, status=?, notice='Pending', edited=0 WHERE student_id=? AND date=?", t, m.status, stu.id, d);
+    else run("INSERT INTO attendance(student_id,school_id,date,arr,status,notice,edited) VALUES(?,?,?,?,?,'Pending',0)", stu.id, s.id, d, t, m.status);
+    run("INSERT INTO scans(school_id,student_id,code,mode,at,result,by_user) VALUES(?,?,?,'Register',?,?,?)", s.id, stu.id, 'REGISTER', nowIso(), m.status, user.id);
+    alerts.push([st, m.status === 'Late' ? 'Late arrival' : 'Arrival', t]);
+  }));
+  alerts.forEach(([st, kind, time]) => {
+    const nid = queueNotification(s.id, st, kind, time);
+    if (nid) out.alerts++; else if (kind !== 'Absent') run('UPDATE attendance SET notice=NULL WHERE student_id=? AND date=?', st.id, d);
+  });
+  audit(user, `Marked the class register for ${cls}: ${out.Present} present, ${out.Late} late, ${out.Absent} absent`);
+  return Object.assign({ ok: true }, out);
 });
 route('POST', '/api/attendance/correct', ADMIN, ({ user, body }) => {
   const s = ownStudent(user, body.studentId), status = ['Present', 'Late', 'Absent', 'Early release'].includes(body.status) ? body.status : fail(400, 'Choose a status.'), reason = str(body.reason, 300);
