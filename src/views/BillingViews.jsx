@@ -14,21 +14,119 @@ async function startPayment(inv, { onSimulate, onToast }) {
   }
 }
 
+// Whole days from today (local time) to an ISO date (YYYY-MM-DD)
+function daysUntil(iso) {
+  if (!iso) return null;
+  const [y, m, d] = String(iso).slice(0, 10).split('-').map(Number);
+  const now = new Date();
+  return Math.round((Date.UTC(y, m - 1, d) - Date.UTC(now.getFullYear(), now.getMonth(), now.getDate())) / 86400000);
+}
+
+/* Big promo-style banner for payment reminders and the free trial.
+   States: trial (info / warn), payment due soon (warn), overdue (bad). */
 export function BillingBanner({ alert, onOpenBilling }) {
   if (!alert) return null;
+  const overdue = alert.level === 'bad';
+  const trial = !!alert.trial;
+  const calm = alert.level === 'info';
+  const left = daysUntil(alert.due);
+
+  let eyebrow, headline;
+  if (trial) {
+    eyebrow = 'Free trial';
+    headline = alert.title;
+  } else if (overdue) {
+    const late = left === null ? null : -left;
+    eyebrow = late > 0 ? `Overdue · ${plural(late, 'day')}` : 'Payment overdue';
+    headline = 'Your SIS payment is overdue!';
+  } else {
+    eyebrow = left > 0 ? `Due in ${plural(left, 'day')}` : 'Due today';
+    headline = left > 0 ? `Your SIS payment is due in ${plural(left, 'day')}!` : 'Your SIS payment is due today!';
+  }
+  const buttonLabel = alert.action || `Pay ${naira(alert.amount)} now`;
+  const dueDay = alert.due ? new Date(`${String(alert.due).slice(0, 10)}T00:00:00`) : null;
+
   return (
-    <div className="mb-4">
-      <AlertBox kind={alert.level === 'bad' ? 'bad' : alert.level === 'info' ? 'info' : 'warn'} title={alert.title}>
-        <div className="flex flex-wrap items-center gap-3 justify-between">
-          <span>{alert.message}</span>
-          {onOpenBilling ? (
-            <Button size="sm" variant={alert.level === 'info' ? 'primary' : 'danger'} onClick={onOpenBilling}>
-              {alert.action || `Pay ${naira(alert.amount)}`}
-            </Button>
-          ) : null}
+    <section
+      role={overdue ? 'alert' : 'status'}
+      aria-label={`${eyebrow}: ${headline}`}
+      className="relative overflow-hidden rounded-3xl mb-5 text-white bg-linear-to-br from-sis-navy via-[#0F3157] to-[#124A6B] shadow-[0_24px_50px_-24px_rgba(11,37,69,0.6)] sis-banner-in"
+    >
+      {/* background chevrons and glows */}
+      <svg aria-hidden="true" className="absolute inset-0 w-full h-full" preserveAspectRatio="none" viewBox="0 0 800 220">
+        <path d="M330 -20 L450 110 L330 240 L400 240 L520 110 L400 -20 Z" fill="white" opacity="0.045" />
+        <path d="M440 -20 L560 110 L440 240 L510 240 L630 110 L510 -20 Z" fill="white" opacity="0.035" />
+        <path d="M550 -20 L670 110 L550 240 L620 240 L740 110 L620 -20 Z" fill="white" opacity="0.025" />
+      </svg>
+      <div aria-hidden="true" className={`absolute -right-16 -top-24 w-80 h-80 rounded-full blur-3xl ${overdue ? 'bg-sis-danger/35' : calm ? 'bg-sis-blue/30' : 'bg-[#F59E0B]/25'}`} />
+      <div aria-hidden="true" className="absolute -left-20 -bottom-28 w-72 h-72 rounded-full bg-sis-azure/15 blur-3xl" />
+
+      <div className="relative grid grid-cols-[1fr_auto] max-md:grid-cols-1 items-center gap-6 px-8 py-7 max-sm:px-5 max-sm:py-6">
+        <div className="flex flex-col items-start gap-3 min-w-0">
+          <span className={`inline-flex items-center gap-2 rounded-full px-3 py-1 text-[11px] font-bold uppercase tracking-[0.12em] ${overdue ? 'bg-sis-danger text-white' : calm ? 'bg-white/12 text-sis-accent' : 'bg-[#FDE68A] text-[#7A4A00]'}`}>
+            <span className="relative flex w-2 h-2">
+              <span className={`absolute inset-0 rounded-full lp-ping ${overdue ? 'bg-white' : calm ? 'bg-sis-accent' : 'bg-[#B45309]'}`} />
+              <span className={`relative w-2 h-2 rounded-full ${overdue ? 'bg-white' : calm ? 'bg-sis-accent' : 'bg-[#B45309]'}`} />
+            </span>
+            {eyebrow}
+          </span>
+          <h2 className="text-[32px] max-md:text-[26px] max-sm:text-[22px] leading-[1.15] font-extrabold tracking-[-0.02em] text-white max-w-150 text-balance">
+            {headline}
+          </h2>
+          <p className="text-[15px] max-sm:text-[14px] leading-6 text-white/80 max-w-140">{alert.message}</p>
+          <div className="flex flex-wrap items-center gap-3 mt-2">
+            {onOpenBilling ? (
+              <button
+                type="button"
+                onClick={onOpenBilling}
+                className={`inline-flex items-center gap-2 h-12 px-6 rounded-xl text-[15px] font-bold text-white transition-all hover:-translate-y-0.5 active:translate-y-0 cursor-pointer ${calm ? 'bg-sis-blue hover:bg-sis-blue-hover shadow-[0_10px_24px_-8px_rgba(15,157,168,0.9)]' : 'bg-sis-danger hover:bg-sis-danger-hover shadow-[0_10px_24px_-8px_rgba(220,38,38,0.9)]'}`}
+              >
+                {buttonLabel}
+                <svg aria-hidden="true" viewBox="0 0 20 20" className="w-4 h-4" fill="currentColor"><path d="M11.3 4.3a1 1 0 0 1 1.4 0l5 5a1 1 0 0 1 0 1.4l-5 5a1 1 0 0 1-1.4-1.4l3.3-3.3H3a1 1 0 1 1 0-2h11.6l-3.3-3.3a1 1 0 0 1 0-1.4z" /></svg>
+              </button>
+            ) : null}
+            {!trial && alert.due ? (
+              <span className="text-[13px] text-white/70">
+                Due date: <b className={overdue ? 'text-[#FCA5A5]' : 'text-white'}>{fmtDay(alert.due)}</b>
+              </span>
+            ) : null}
+          </div>
         </div>
-      </AlertBox>
-    </div>
+
+        {/* illustration: floating invoice with calendar badge */}
+        <div aria-hidden="true" className="relative w-80 h-48 max-md:hidden mr-2">
+          <div className="absolute right-2 top-4 w-60 rounded-2xl bg-white/10 border border-white/15 h-40 rotate-[8deg]" />
+          <div className="absolute right-6 top-2 w-60 rounded-2xl bg-white text-sis-navy p-4 shadow-[0_24px_40px_-16px_rgba(0,0,0,0.5)] -rotate-[4deg] lp-float" style={{ '--fdur': '6s' }}>
+            <div className="flex items-center justify-between">
+              <span className="text-[12px] font-bold">{trial ? 'SIS Standard' : alert.invoiceId || 'Invoice'}</span>
+              <span className={`text-[10px] font-bold uppercase tracking-wide px-2 py-0.5 rounded-full ${overdue ? 'bg-[#FEE2E2] text-[#B91C1C]' : trial ? 'bg-sis-tint text-[#0C858E]' : 'bg-[#FEF3C7] text-[#92400E]'}`}>
+                {trial ? 'Trial' : overdue ? 'Overdue' : 'Due'}
+              </span>
+            </div>
+            <div className="mt-3 flex flex-col gap-1.5">
+              <span className="h-2 w-40 rounded bg-[#E6EDF3]" />
+              <span className="h-2 w-28 rounded bg-[#E6EDF3]" />
+              <span className="h-2 w-34 rounded bg-[#E6EDF3]" />
+            </div>
+            <div className="mt-4 pt-3 border-t border-[#E6EDF3] flex items-end justify-between">
+              <span className="text-[10px] uppercase tracking-wider text-[#6B7C90] font-semibold">{trial ? 'Access' : 'Amount'}</span>
+              <span className="text-[20px] font-extrabold tracking-tight">{trial ? 'Free' : naira(alert.amount)}</span>
+            </div>
+          </div>
+          {dueDay && !trial ? (
+            <div className="absolute -left-4 bottom-0 w-20 rounded-xl bg-white text-center overflow-hidden shadow-[0_16px_30px_-12px_rgba(0,0,0,0.55)] rotate-[-8deg] lp-float" style={{ '--fdur': '5s', '--fd': '-2s' }}>
+              <div className={`text-[10px] font-bold uppercase tracking-widest text-white py-1 ${overdue ? 'bg-sis-danger' : 'bg-[#D97706]'}`}>
+                {dueDay.toLocaleDateString('en-GB', { month: 'short' })}
+              </div>
+              <div className="text-[28px] font-extrabold text-sis-navy leading-9">{dueDay.getDate()}</div>
+              <div className="text-[9px] font-semibold text-[#6B7C90] pb-1.5">{dueDay.toLocaleDateString('en-GB', { weekday: 'short' })}</div>
+            </div>
+          ) : null}
+          <span className="absolute right-0 bottom-6 w-3 h-3 rounded-full bg-sis-accent lp-float" style={{ '--fd': '-1s' }} />
+          <span className="absolute left-14 top-0 w-2 h-2 rounded-full bg-white/70 lp-float" style={{ '--fd': '-3s' }} />
+        </div>
+      </div>
+    </section>
   );
 }
 
