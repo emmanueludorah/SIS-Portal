@@ -129,6 +129,11 @@ CREATE INDEX IF NOT EXISTS ix_att_school_date ON attendance(school_id, date);
 CREATE INDEX IF NOT EXISTS ix_notif_school ON notifications(school_id, created);
 CREATE INDEX IF NOT EXISTS ix_audit_at ON audit(at);
 CREATE INDEX IF NOT EXISTS ix_events_school ON events(school_id, event_date);
+CREATE INDEX IF NOT EXISTS ix_students_school ON students(school_id, status, class_name);
+CREATE INDEX IF NOT EXISTS ix_users_school ON users(school_id, role);
+CREATE INDEX IF NOT EXISTS ix_invoices_school ON invoices(school_id, status);
+CREATE INDEX IF NOT EXISTS ix_audit_school ON audit(school_id, at);
+CREATE INDEX IF NOT EXISTS ix_scans_school ON scans(school_id, at);
 `);
 
 function ensureCols(table, cols) {
