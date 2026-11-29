@@ -73,6 +73,13 @@ function queueNotification(schoolId, student, kind, time) {
   setImmediate(() => deliverNotification(id).catch(e => console.error('notify', e)));
   return id;
 }
+// Same as queueNotification, with a custom message (e.g. "collected by Mrs. Obi")
+function notifyCustom(schoolId, student, kind, body) {
+  const cfg = settingsOf(school(schoolId)); if (!cfg.notify[KIND_KEY[kind]]) return null;
+  const id = Number(run("INSERT INTO notifications(school_id,student_id,kind,created,status,body) VALUES(?,?,?,?,'Pending',?)", schoolId, student.id, kind, nowIso(), body).lastInsertRowid);
+  setImmediate(() => deliverNotification(id).catch(e => console.error('notify', e)));
+  return id;
+}
 async function deliverNotification(id) {
   const n = one('SELECT * FROM notifications WHERE id=?', id); if (!n) return;
   const g = one('SELECT * FROM guardians WHERE student_id=?', n.student_id) || {}, cfg = settingsOf(school(n.school_id));
@@ -447,10 +454,16 @@ function ensureSheets(u) {
       .forEach(s => run('INSERT OR IGNORE INTO scores(sheet_id,student_id) VALUES(?,?)', sh.id, s.id));
   });
 }
+// Early years classes (Creche, Nursery, KG) are rated on skills, not scored
+const isEarlyCls = c => /^(?:Creche|Nursery|KG)\b/i.test(String(c || '').trim()) || /^(?:Nursery|KG)\s*\d/i.test(String(c || '').trim());
+const RATINGS = ['Emerging', 'Developing', 'Achieved'];
 function sheetRow(sh, withScores) {
   const t = sh.teacher_id ? one('SELECT name FROM users WHERE id=?', sh.teacher_id) : null, term = one('SELECT * FROM terms WHERE id=?', sh.term_id);
   const r = { id: sh.id, cls: sh.class_name, subject: sh.subject, teacher: t ? t.name : '—', teacherId: sh.teacher_id, status: sh.status, submitted: sh.submitted, comment: sh.comment, term: termLabel(term), termOpen: term.status === 'Active' };
-  if (withScores) r.scores = all('SELECT sc.*, s.name FROM scores sc JOIN students s ON s.id=sc.student_id WHERE sc.sheet_id=? ORDER BY s.id', sh.id).map(x => ({ adm: x.student_id, name: x.name, ca1: x.ca1, ca2: x.ca2, test: x.test, assign: x.assign, exam: x.exam }));
+  r.early = isEarlyCls(sh.class_name);
+  if (withScores) r.scores = all('SELECT sc.*, s.name FROM scores sc JOIN students s ON s.id=sc.student_id WHERE sc.sheet_id=? ORDER BY s.id', sh.id).map(x => r.early
+    ? { adm: x.student_id, name: x.name, rating: x.rating || '', remark: x.remark || '' }
+    : { adm: x.student_id, name: x.name, ca1: x.ca1, ca2: x.ca2, test: x.test, assign: x.assign, exam: x.exam });
   return r;
 }
 
@@ -503,14 +516,15 @@ route('GET', '/api/data', ['super', 'admin', 'teacher', 'student', 'gate'], ({ u
   if (u.role === 'teacher') {
     ensureSheets(u);
     const assignments = all('SELECT class_name cls, subject FROM assignments WHERE school_id=? AND teacher_id=? ORDER BY class_name, subject', s.id, u.id);
-    const myClasses = [...new Set(assignments.map(a => a.cls))];
+    const formClasses = all('SELECT name FROM classes WHERE school_id=? AND form_teacher_id=? ORDER BY name', s.id, u.id).map(c => c.name);
+    const myClasses = [...new Set(assignments.map(a => a.cls).concat(formClasses))]; // subject classes + form classes (class register)
     return Object.assign(base, {
       assignments, classes: all('SELECT name FROM classes WHERE school_id=? ORDER BY name', s.id).map(c => c.name),
       students: studentsOf(s.id, `AND s.class_name IN (${myClasses.map(() => '?').join(',') || "''"})`, ...myClasses).map(x => ({ id: x.id, name: x.name, cls: x.cls, status: x.status })),
       att: todayAttendance(s.id), sheets: all('SELECT * FROM sheets WHERE teacher_id=? AND term_id=? ORDER BY class_name, subject', u.id, term ? term.id : -1).map(sh => sheetRow(sh, true)),
       exams: all('SELECT * FROM exams WHERE teacher_id=? ORDER BY id DESC', u.id).map(examRow), questions: all('SELECT * FROM questions WHERE school_id=? ORDER BY id', s.id).map(questionRow),
       events: eventsFor(s.id, 'teacher'), eventsUnread: unreadEventsCount(s.id, u),
-      formClasses: all('SELECT name FROM classes WHERE school_id=? AND form_teacher_id=? ORDER BY name', s.id, u.id).map(c => c.name), resultTerms: academics.termLabels(s.id)
+      formClasses, resultTerms: academics.termLabels(s.id)
     });
   }
   // admin
@@ -1039,6 +1053,41 @@ route('POST', '/api/terms/current', ADMIN, ({ user, body }) => {
   audit(user, `Set current term to ${termLabel(target)}${cur.status === 'Active' ? ` (was ${cur.name})` : ''}`);
   return { ok: true, term: termLabel(target) };
 });
+/* Class register: the form teacher (or a School Admin) marks Present / Late / Absent in class.
+   Present and Late send the same arrival alert as a gate scan. Absent children get the usual absence
+   alert when arrivals close (or straight away if they have already closed). */
+route('POST', '/api/register', ['teacher', 'admin'], ({ user, body }) => {
+  const s = school(user.school_id), cfg = settingsOf(s), cls = str(body.cls, 60);
+  if (!one('SELECT 1 FROM classes WHERE school_id=? AND name=?', s.id, cls)) fail(404, 'Class not found.');
+  if (user.role === 'teacher' && !one('SELECT 1 FROM classes WHERE school_id=? AND name=? AND form_teacher_id=?', s.id, cls, user.id)) fail(403, 'Only the form teacher of this class can mark its register.');
+  const marks = (Array.isArray(body.marks) ? body.marks : []).filter(m => m && ['Present', 'Late', 'Absent'].includes(m.status));
+  if (!marks.length) fail(400, 'Mark at least one child.');
+  const inClass = new Map(all("SELECT id, name, class_name FROM students WHERE school_id=? AND class_name=? AND status='Active'", s.id, cls).map(x => [x.id, x]));
+  const t = hhmm(new Date()), d = today(), closed = nowMins() >= minsOf(cfg.arrClose), out = { Present: 0, Late: 0, Absent: 0, alerts: 0 };
+  const alerts = [];
+  tx(() => marks.forEach(m => {
+    const stu = inClass.get(m.id); if (!stu) return;
+    const a = one('SELECT * FROM attendance WHERE student_id=? AND date=?', stu.id, d), st = { id: stu.id, name: stu.name, cls: stu.class_name };
+    out[m.status]++;
+    if (m.status === 'Absent') {
+      if (a) { if (a.status !== 'Absent' || a.arr) run("UPDATE attendance SET status='Absent', arr=NULL, edited=1 WHERE student_id=? AND date=?", stu.id, d); }
+      else run("INSERT INTO attendance(student_id,school_id,date,status,edited) VALUES(?,?,?,'Absent',1)", stu.id, s.id, d);
+      if (closed && (!a || a.status !== 'Absent')) alerts.push([st, 'Absent', cfg.arrClose]);
+      return;
+    }
+    if (a && a.arr) { if (a.status !== m.status) run('UPDATE attendance SET status=?, edited=1 WHERE student_id=? AND date=?', m.status, stu.id, d); return; } // already arrived (gate or earlier register)
+    if (a) run("UPDATE attendance SET arr=?, status=?, notice='Pending', edited=0 WHERE student_id=? AND date=?", t, m.status, stu.id, d);
+    else run("INSERT INTO attendance(student_id,school_id,date,arr,status,notice,edited) VALUES(?,?,?,?,?,'Pending',0)", stu.id, s.id, d, t, m.status);
+    run("INSERT INTO scans(school_id,student_id,code,mode,at,result,by_user) VALUES(?,?,?,'Register',?,?,?)", s.id, stu.id, 'REGISTER', nowIso(), m.status, user.id);
+    alerts.push([st, m.status === 'Late' ? 'Late arrival' : 'Arrival', t]);
+  }));
+  alerts.forEach(([st, kind, time]) => {
+    const nid = queueNotification(s.id, st, kind, time);
+    if (nid) out.alerts++; else if (kind !== 'Absent') run('UPDATE attendance SET notice=NULL WHERE student_id=? AND date=?', st.id, d);
+  });
+  audit(user, `Marked the class register for ${cls}: ${out.Present} present, ${out.Late} late, ${out.Absent} absent`);
+  return Object.assign({ ok: true }, out);
+});
 route('POST', '/api/attendance/correct', ADMIN, ({ user, body }) => {
   const s = ownStudent(user, body.studentId), status = ['Present', 'Late', 'Absent', 'Early release'].includes(body.status) ? body.status : fail(400, 'Choose a status.'), reason = str(body.reason, 300);
   if (!reason) fail(400, 'Please give a reason for this correction.');
@@ -1145,12 +1194,30 @@ route('POST', '/api/questions', STAFF_EXAM, ({ user, body }) => {
 /* ======================= teacher scores ======================= */
 const MAX = { ca1: 10, ca2: 10, test: 20, assign: 10, exam: 50 };
 function saveScores(user, sh, rows, requireComplete) {
+  if (isEarlyCls(sh.class_name)) return saveRatings(sh, rows, requireComplete);
   const allowed = new Set(all('SELECT student_id FROM scores WHERE sheet_id=?', sh.id).map(r => r.student_id)); let errors = 0, changes = 0;
   const clean = (Array.isArray(rows) ? rows : []).filter(r => allowed.has(r.adm)).map(r => { const o = { adm: r.adm }; Object.keys(MAX).forEach(f => { const v = r[f]; if (v === '' || v == null) { o[f] = null; if (requireComplete) errors++; } else if (!(+v >= 0 && +v <= MAX[f])) { errors++; o[f] = null; } else o[f] = +v; }); return o; });
   if (errors) fail(400, `${errors} score${errors > 1 ? 's are' : ' is'} missing or out of range.`);
   tx(() => clean.forEach(o => {
     const old = one('SELECT * FROM scores WHERE sheet_id=? AND student_id=?', sh.id, o.adm); Object.keys(MAX).forEach(f => { if (old[f] !== o[f]) changes++; });
     run('UPDATE scores SET ca1=?, ca2=?, test=?, assign=?, exam=? WHERE sheet_id=? AND student_id=?', o.ca1, o.ca2, o.test, o.assign, o.exam, sh.id, o.adm);
+  }));
+  return changes;
+}
+// Early years: one rating (Emerging / Developing / Achieved) and a short remark per child
+function saveRatings(sh, rows, requireComplete) {
+  const allowed = new Set(all('SELECT student_id FROM scores WHERE sheet_id=?', sh.id).map(r => r.student_id));
+  const clean = (Array.isArray(rows) ? rows : []).filter(r => allowed.has(r.adm)).map(r => ({ adm: r.adm, rating: RATINGS.includes(r.rating) ? r.rating : null, remark: str(r.remark, 200) }));
+  if (requireComplete) {
+    const missing = clean.filter(o => !o.rating).length + (allowed.size - new Set(clean.map(o => o.adm)).size);
+    if (missing) fail(400, `${missing} child${missing > 1 ? 'ren have' : ' has'} no rating yet. Choose Emerging, Developing or Achieved for everyone.`);
+  }
+  let changes = 0;
+  tx(() => clean.forEach(o => {
+    const old = one('SELECT rating, remark FROM scores WHERE sheet_id=? AND student_id=?', sh.id, o.adm);
+    if ((old.rating || null) !== o.rating) changes++;
+    if ((old.remark || '') !== o.remark) changes++;
+    run('UPDATE scores SET rating=?, remark=? WHERE sheet_id=? AND student_id=?', o.rating, o.remark || null, sh.id, o.adm);
   }));
   return changes;
 }
@@ -1243,6 +1310,7 @@ route('POST', '/api/gate/scan', ['admin'], ({ user, body }) => {
     const nid = queueNotification(s.id, st, status === 'Late' ? 'Late arrival' : 'Arrival', t); if (!nid) run('UPDATE attendance SET notice=NULL WHERE student_id=? AND date=?', stu.id, today());
     return { type: 'success', student: st, mode, status, time: t, at: nowIso(), notified: !!nid };
   }
+  if (pickup.enabledFor(s, stu.class_name)) { log(stu.id, 'Use pick-up'); return { type: 'invalid', reason: `${stu.name} is in ${stu.class_name}, which uses safe pick-up. Open Pick-up to check who is collecting them.`, code, pickup: true }; }
   if (a && a.dep) { log(stu.id, 'Duplicate'); return { type: 'dup', student: st, mode, time: a.dep }; }
   if (a) run("UPDATE attendance SET dep=?, notice='Pending', edited=CASE WHEN ? THEN 1 ELSE edited END WHERE student_id=? AND date=?", t, manual ? 1 : 0, stu.id, today());
   else run("INSERT INTO attendance(student_id,school_id,date,dep,status,notice,edited) VALUES(?,?,?,?,'Departed','Pending',?)", stu.id, s.id, today(), t, manual ? 1 : 0);
@@ -1252,10 +1320,13 @@ route('POST', '/api/gate/scan', ['admin'], ({ user, body }) => {
 });
 
 /* ---------- report cards, promotion, bulk import (see server/academics.js) ---------- */
-const academics = require('./academics')({ route, fail, one, all, run, tx, nowIso, today, str, school, activeTerm, termLabel, settingsOf, gradeOf, audit, isPhone, isEmail, nextAdm, subjectsOf, ADMIN });
+const academics = require('./academics')({ route, fail, one, all, run, tx, nowIso, today, str, school, activeTerm, termLabel, settingsOf, gradeOf, audit, isPhone, isEmail, nextAdm, subjectsOf, isEarlyCls, RATINGS, ADMIN });
 
 /* ---------- parent profile links (see server/parentlinks.js) ---------- */
 const parentLinks = require('./parentlinks')({ route, fail, one, all, run, tx, nowIso, today, str, school, audit, isPhone, isEmail, sendMessage, PUBLIC_URL, ADMIN, storage });
+
+/* ---------- safe pick-up (see server/pickup.js) ---------- */
+const pickup = require('./pickup')({ route, fail, one, all, run, tx, nowIso, today, str, school, audit, isPhone, sendMessage, storage, settingsOf, saveSettings, hhmm, fmt12, notifyCustom, linkFromToken: parentLinks.linkFromToken, ADMIN });
 
 /* ---------- support channel and app updates (see server/support.js) ---------- */
 const support = require('./support')({ route, fail, one, all, run, tx, nowIso, str, school, audit, sendMessage, PUBLIC_URL, storage });

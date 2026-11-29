@@ -3,6 +3,7 @@ import { api } from '../lib/api';
 import { fmtDay, initials } from '../lib/format';
 import { AlertBox, Button, Field, inputCls } from '../components/ui';
 import { SchoolLogo, reportTheme } from '../components/ReportCardSheet';
+import { shrinkPhoto } from '../lib/photo';
 
 const STATES = ['Abia', 'Adamawa', 'Akwa Ibom', 'Anambra', 'Bauchi', 'Bayelsa', 'Benue', 'Borno', 'Cross River', 'Delta', 'Ebonyi', 'Edo', 'Ekiti', 'Enugu',
   'FCT (Abuja)', 'Gombe', 'Imo', 'Jigawa', 'Kaduna', 'Kano', 'Katsina', 'Kebbi', 'Kogi', 'Kwara', 'Lagos', 'Nasarawa', 'Niger', 'Ogun', 'Ondo', 'Osun', 'Oyo',
@@ -10,28 +11,6 @@ const STATES = ['Abia', 'Adamawa', 'Akwa Ibom', 'Anambra', 'Bauchi', 'Bayelsa', 
 const BLOOD = [['O+', 'O+'], ['O-', 'O-'], ['A+', 'A+'], ['A-', 'A-'], ['B+', 'B+'], ['B-', 'B-'], ['AB+', 'AB+'], ['AB-', 'AB-'], ['Unknown', "I don't know"]];
 const GENO = [['AA', 'AA'], ['AS', 'AS'], ['AC', 'AC'], ['SS', 'SS'], ['SC', 'SC'], ['Unknown', "I don't know"]];
 const RELS = ['Mother', 'Father', 'Guardian', 'Relative'];
-
-// Shrink the photo on the phone before upload (fast on slow networks)
-function shrinkPhoto(file) {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onerror = () => reject(new Error('Could not read this photo.'));
-    reader.onload = () => {
-      const img = new Image();
-      img.onerror = () => reject(new Error('This file is not a photo.'));
-      img.onload = () => {
-        const scale = Math.min(360 / img.width, 440 / img.height, 1);
-        const c = document.createElement('canvas');
-        c.width = Math.max(1, Math.round(img.width * scale));
-        c.height = Math.max(1, Math.round(img.height * scale));
-        c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
-        resolve(c.toDataURL('image/jpeg', 0.85));
-      };
-      img.src = reader.result;
-    };
-    reader.readAsDataURL(file);
-  });
-}
 
 function Section({ n, title, sub, children }) {
   return (
@@ -44,6 +23,104 @@ function Section({ n, title, sub, children }) {
         {sub ? <p className="text-[13px] text-[#4A5C73] mt-1">{sub}</p> : null}
       </div>
       {children}
+    </section>
+  );
+}
+
+// Who can collect the child from school. Saves straight away (separate from the profile form).
+function PickupSection({ token, first }) {
+  const [p, setP] = useState(null);
+  const [adding, setAdding] = useState(false);
+  const [v, setV] = useState({ name: '', rel: '', phone: '', photo: '', oneDay: false });
+  const [errs, setErrs] = useState({});
+  const [msg, setMsg] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [removing, setRemoving] = useState(null);
+  const camRef = useRef(null);
+  const galRef = useRef(null);
+  useEffect(() => { api('GET', `/api/profile-link/pickup?t=${encodeURIComponent(token)}`).then(setP).catch(() => setP(false)); }, [token]);
+  if (!p || !p.enabled) return null;
+
+  const KEY = { name: 'pName', rel: 'pRel', phone: 'pPhone', photo: 'pPhoto' };
+  const set = (k, x) => { setErrs(e => ({ ...e, [KEY[k]]: null })); setV(o => ({ ...o, [k]: x })); };
+  const pick = async file => { if (!file) return; try { set('photo', await shrinkPhoto(file)); } catch (e) { setErrs(er => ({ ...er, pPhoto: e.message })); } };
+  const add = async () => {
+    setBusy(true); setMsg('');
+    try {
+      const r = await api('POST', '/api/profile-link/pickup', { t: token, person: v });
+      setP(r); setAdding(false);
+      setMsg(`${v.name} can now collect ${first}${v.oneDay ? ' today' : ''}. We sent you an SMS to confirm.`);
+      setV({ name: '', rel: '', phone: '', photo: '', oneDay: false });
+    } catch (e) { setErrs(e.fields || {}); if (!e.fields) setMsg(e.message); } finally { setBusy(false); }
+  };
+  const remove = async person => {
+    setBusy(true); setMsg('');
+    try { setP(await api('POST', '/api/profile-link/pickup/remove', { t: token, id: person.id })); setMsg(`${person.name} has been removed.`); } catch (e) { setMsg(e.message); } finally { setBusy(false); setRemoving(null); }
+  };
+  const permanent = p.people.filter(x => !x.oneDay).length;
+
+  return (
+    <section className="bg-white border border-sis-border rounded-2xl p-5 max-sm:p-4 flex flex-col gap-4" id="pickup">
+      <div>
+        <h2 className="text-[16px] font-bold text-sis-navy">Who can pick up {first}?</h2>
+        <p className="text-[13px] text-[#4A5C73] mt-1">The school will only release {first} to people on this list, after checking their face against the photo. You get an SMS every time {first} is collected. This saves straight away.</p>
+      </div>
+      {p.people.length ? (
+        <div className="flex flex-col gap-2.5">
+          {p.people.map(x => (
+            <div key={x.id} className="flex items-center gap-3 border border-sis-border rounded-xl p-2.5">
+              {x.photo ? <img src={x.photo} alt={x.name} className="w-14 h-16 rounded-lg object-cover border border-sis-border flex-none" /> : <div className="w-14 h-16 rounded-lg bg-sis-tint text-[#0B2545] font-bold flex items-center justify-center flex-none">{initials(x.name)}</div>}
+              <div className="flex-1 min-w-0 text-[14px]">
+                <b className="block text-[#0B2545] truncate">{x.name}</b>
+                <span className="text-[12px] text-[#4A5C73]">{x.rel} · {x.phone}</span>
+                {x.oneDay ? <span className="block text-[12px] font-semibold text-[#8A5300]">Today only</span> : null}
+              </div>
+              {removing === x.id ? (
+                <div className="flex flex-col gap-1.5">
+                  <Button variant="danger" size="sm" disabled={busy} onClick={() => remove(x)}>Remove</Button>
+                  <Button variant="secondary" size="sm" onClick={() => setRemoving(null)}>Keep</Button>
+                </div>
+              ) : <Button variant="dangerSoft" size="sm" onClick={() => setRemoving(x.id)}>Remove</Button>}
+            </div>
+          ))}
+        </div>
+      ) : <p className="text-[13px] text-[#8A5300] bg-[#FFF6E5] rounded-lg px-3 py-2.5">Nobody is on the list yet. Add yourself and anyone else who collects {first}, like a driver or grandparent.</p>}
+      {msg ? <p className="text-[13px] text-[#166534]" role="status">{msg}</p> : null}
+
+      {adding ? (
+        <div className="border border-sis-border rounded-xl p-4 flex flex-col gap-4 bg-sis-zebra">
+          <Field label="Their full name" id="pk-n" error={errs.pName}><input id="pk-n" className={inputCls(errs.pName)} aria-invalid={!!errs.pName} value={v.name} onChange={e => set('name', e.target.value)} /></Field>
+          <div className="grid grid-cols-2 max-sm:grid-cols-1 gap-4">
+            <Field label={`Relationship to ${first}`} id="pk-r" error={errs.pRel}>
+              <select id="pk-r" className={inputCls(errs.pRel)} aria-invalid={!!errs.pRel} value={v.rel} onChange={e => set('rel', e.target.value)}>
+                <option value="">Choose…</option>{p.rels.map(r => <option key={r}>{r}</option>)}
+              </select>
+            </Field>
+            <Field label="Their phone number" id="pk-p" error={errs.pPhone}><input id="pk-p" type="tel" inputMode="tel" className={inputCls(errs.pPhone)} aria-invalid={!!errs.pPhone} placeholder="08031234567" value={v.phone} onChange={e => set('phone', e.target.value)} /></Field>
+          </div>
+          <div className="flex items-center gap-4 flex-wrap" data-err={errs.pPhoto ? '1' : '0'}>
+            {v.photo ? <img src={v.photo} alt="" className="w-20 h-24 rounded-xl object-cover border border-sis-border" /> : <div className="w-20 h-24 rounded-xl border-2 border-dashed border-[#C5CDD6] flex items-center justify-center text-[12px] text-[#4A5C73] text-center px-2">Face photo</div>}
+            <div className="flex flex-col gap-2">
+              <input ref={camRef} type="file" accept="image/*" capture="user" className="hidden" onChange={e => pick(e.target.files[0])} />
+              <input ref={galRef} type="file" accept="image/*" className="hidden" onChange={e => pick(e.target.files[0])} />
+              <Button size="sm" onClick={() => camRef.current.click()}>Take a photo</Button>
+              <Button variant="secondary" size="sm" onClick={() => galRef.current.click()}>Choose from gallery</Button>
+            </div>
+          </div>
+          {errs.pPhoto ? <p className="text-[13px] text-[#B91C1C]" role="alert">{errs.pPhoto}</p> : null}
+          <label className="flex items-start gap-3 text-[14px] cursor-pointer">
+            <input type="checkbox" className="mt-0.5 w-5 h-5 accent-sis-blue flex-none" checked={v.oneDay} onChange={e => set('oneDay', e.target.checked)} />
+            <span>Just for today <span className="block text-[12px] text-[#4A5C73]">e.g. an uncle collecting {first} once. They are removed automatically tomorrow.</span></span>
+          </label>
+          <div className="flex gap-2.5">
+            <Button disabled={busy} onClick={add}>{busy ? 'Saving…' : 'Add person'}</Button>
+            <Button variant="secondary" onClick={() => { setAdding(false); setErrs({}); }}>Cancel</Button>
+          </div>
+        </div>
+      ) : (
+        <Button variant="secondary" onClick={() => { setAdding(true); setMsg(''); }}>+ Add a person who can pick up {first}</Button>
+      )}
+      {permanent >= p.max ? <p className="text-[12px] text-[#4A5C73]">You can have up to {p.max} regular pick-up people. Remove someone to add another (today-only people don&rsquo;t count).</p> : null}
     </section>
   );
 }
@@ -126,18 +203,19 @@ export function ParentProfilePage({ token }) {
 
   const s = d.student;
   if (done) {
-    return wrap(
+    return wrap(<>
       <section className="bg-white border border-sis-border rounded-2xl p-6 text-center flex flex-col gap-3 items-center">
         <div className="w-14 h-14 rounded-full bg-[#DCFCE7] text-[#166534] text-[28px] flex items-center justify-center">✓</div>
         <h1 className="text-[20px] font-bold text-sis-navy">Thank you!</h1>
         <p className="text-[14px]">{s.firstName}&rsquo;s profile has been sent to {d.school.name}.</p>
         <p className="text-[13px] text-[#4A5C73]">Made a mistake? Open this same link again before {fmtDay(d.expires.slice(0, 10))} to correct it.</p>
       </section>
-    );
+      <PickupSection token={token} first={s.firstName} />
+    </>);
   }
 
   const err = k => errs[k] || null;
-  return wrap(
+  return wrap(<>
     <form onSubmit={submit} className="flex flex-col gap-4" noValidate>
       <section className="bg-white border border-sis-border rounded-2xl p-5 max-sm:p-4">
         <h1 className="text-[20px] font-bold text-sis-navy">Complete {s.firstName}&rsquo;s school profile</h1>
@@ -267,7 +345,8 @@ export function ParentProfilePage({ token }) {
         {loadErr ? <AlertBox kind="bad" title="Could not send">{loadErr}</AlertBox> : null}
         <Button type="submit" disabled={busy} className="h-12 text-[15px]">{busy ? 'Sending…' : `Send ${s.firstName}'s profile`}</Button>
       </section>
-      <p className="text-[12px] text-center text-[#4A5C73] pb-4">Powered by SIS · Your details are only shared with {d.school.name}.</p>
     </form>
-  );
+    <PickupSection token={token} first={s.firstName} />
+    <p className="text-[12px] text-center text-[#4A5C73] pb-4">Powered by SIS · Your details are only shared with {d.school.name}.</p>
+  </>);
 }

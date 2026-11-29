@@ -68,6 +68,7 @@ export function ReportCardsPanel({ data, role = 'admin', onToast, withHeader = f
   const studentOf = s => roster[s.id] || (data.students || []).find(x => x.id === s.id) || { id: s.id, name: s.name, cls };
   const hasCum = rows && rows.some(s => s.cum);
   const top = useMemo(() => (rows && rows.length ? rows.filter(s => s.pos === 1).map(s => s.name).join(', ') : ''), [rows]);
+  const early = !!(rows && rows.length && rows[0].early); // Creche / Nursery / KG: skill ratings, no positions
 
   const fillSuggestions = () => {
     const next = { ...edits };
@@ -148,8 +149,14 @@ export function ReportCardsPanel({ data, role = 'admin', onToast, withHeader = f
           <>
             <div className="flex justify-between items-center flex-wrap gap-3">
               <p className="text-[13px] text-[#4A5C73]">
-                {rows.length} students · Class average <strong className="text-[#0B2545]">{fmt(rows[0].classAvg)}%</strong>
-                {top ? <> · Top: <strong className="text-[#0B2545]">{top}</strong></> : null}
+                {early ? (
+                  <>{rows.length} {rows.length === 1 ? 'child' : 'children'} · Early years report: skill ratings, no positions</>
+                ) : (
+                  <>
+                    {rows.length} students · Class average <strong className="text-[#0B2545]">{fmt(rows[0].classAvg)}%</strong>
+                    {top ? <> · Top: <strong className="text-[#0B2545]">{top}</strong></> : null}
+                  </>
+                )}
               </p>
               <div className="flex gap-2">
                 <Button
@@ -157,9 +164,12 @@ export function ReportCardsPanel({ data, role = 'admin', onToast, withHeader = f
                   size="sm"
                   onClick={() => downloadCsv(
                     `results-${cls}-${term}.csv`,
-                    [['Position', 'Admission No', 'Name', 'Total', 'Average (%)', 'Grade', ...(hasCum ? ['Cumulative average (%)', 'Cumulative position'] : []), 'Form teacher comment', 'Principal comment']].concat(
+                    early
+                      ? [['Admission No', 'Name', 'Achieved', 'Developing', 'Emerging', 'Form teacher comment', 'Principal comment']].concat(
+                        rows.map(s => [s.id, s.name, s.counts.Achieved, s.counts.Developing, s.counts.Emerging, val(s, 'teacher'), val(s, 'principal')]))
+                      : [['Position', 'Admission No', 'Name', 'Total', 'Average (%)', 'Grade', ...(hasCum ? ['Cumulative average (%)', 'Cumulative position'] : []), 'Form teacher comment', 'Principal comment']].concat(
                       rows.map(s => [ordinal(s.pos), s.id, s.name, s.total, s.avg, s.grade, ...(hasCum ? [s.cum?.avg ?? '', s.cum ? ordinal(s.cum.pos) : ''] : []), val(s, 'teacher'), val(s, 'principal')])
-                    )
+                      )
                   )}
                 >
                   Export CSV
@@ -168,7 +178,7 @@ export function ReportCardsPanel({ data, role = 'admin', onToast, withHeader = f
               </div>
             </div>
             <DataTable
-              heads={[
+              heads={early ? ['Child', { label: 'Achieved', num: true }, 'Form teacher comment', 'Principal comment', ''] : [
                 { label: 'Pos.', num: true }, 'Student', { label: 'Average', num: true }, { label: 'Grade', num: true },
                 ...(hasCum ? [{ label: 'Cumulative', num: true }] : []),
                 'Form teacher comment', 'Principal comment', ''
@@ -176,11 +186,20 @@ export function ReportCardsPanel({ data, role = 'admin', onToast, withHeader = f
             >
               {rows.map(s => (
                 <tr key={s.id}>
-                  <td className="text-center"><strong>{ordinal(s.pos)}</strong></td>
-                  <td><strong>{s.name}</strong><div className="text-[12px] text-[#4A5C73]">{s.id}</div></td>
-                  <td className="text-center">{fmt(s.avg)}%</td>
-                  <td className="text-center"><Chip label={s.grade} kindOverride={s.grade === 'A' ? 'Published' : s.grade === 'F' ? 'Failed' : 'Info'} /></td>
-                  {hasCum ? <td className="text-center">{s.cum ? <>{fmt(s.cum.avg)}%<div className="text-[11px] text-[#4A5C73]">{ordinal(s.cum.pos)}</div></> : '—'}</td> : null}
+                  {early ? (
+                    <>
+                      <td><strong>{s.name}</strong><div className="text-[12px] text-[#4A5C73]">{s.id}</div></td>
+                      <td className="text-center whitespace-nowrap"><strong>{s.counts.Achieved}</strong> of {s.subjects}</td>
+                    </>
+                  ) : (
+                    <>
+                      <td className="text-center"><strong>{ordinal(s.pos)}</strong></td>
+                      <td><strong>{s.name}</strong><div className="text-[12px] text-[#4A5C73]">{s.id}</div></td>
+                      <td className="text-center">{fmt(s.avg)}%</td>
+                      <td className="text-center"><Chip label={s.grade} kindOverride={s.grade === 'A' ? 'Published' : s.grade === 'F' ? 'Failed' : 'Info'} /></td>
+                      {hasCum ? <td className="text-center">{s.cum ? <>{fmt(s.cum.avg)}%<div className="text-[11px] text-[#4A5C73]">{ordinal(s.cum.pos)}</div></> : '—'}</td> : null}
+                    </>
+                  )}
                   <td className="min-w-55">
                     <input aria-label={`Form teacher comment for ${s.name}`} className={inputCls(false)} maxLength={500} value={val(s, 'teacher')} placeholder={s.suggested.teacher} onChange={e => setVal(s.id, 'teacher', e.target.value)} />
                   </td>

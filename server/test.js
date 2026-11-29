@@ -1139,4 +1139,164 @@ describe('SIS full-stack integration', () => {
       assert.equal((await req('GET', path, undefined, admin)).status, 403);
     }
   });
+
+  it('rates early years classes on skills (no scores or positions) and shows them on the report card', async () => {
+    const admin = await loginAs('admin@greenfield.sch');
+    const teacher = await loginAs('teacher@greenfield.sch');
+    const teacherId = dbm.one("SELECT id FROM users WHERE email='teacher@greenfield.sch'").id;
+    assert.equal((await req('POST', '/api/classes', { name: 'Nursery 1' }, admin)).status, 200);
+    dbm.run("INSERT INTO students(id,school_id,name,class_name,status) VALUES('NUR/26/001',1,'Ada Obi','Nursery 1','Active'),('NUR/26/002',1,'Tobi Bello','Nursery 1','Active')");
+    assert.equal((await req('PUT', '/api/assignments', { cls: 'Nursery 1', subject: 'Numeracy', teacherId }, admin)).status, 200); // nursery classes come with early-years subjects
+
+    const sheet = (await req('GET', '/api/data', undefined, teacher)).json.sheets.find(x => x.cls === 'Nursery 1' && x.subject === 'Numeracy');
+    assert.ok(sheet && sheet.early);
+    assert.deepEqual(Object.keys(sheet.scores[0]).sort(), ['adm', 'name', 'rating', 'remark']);
+
+    // can't submit until every child is rated; bad ratings are ignored
+    assert.equal((await req('PUT', `/api/sheets/${sheet.id}/scores`, { rows: [{ adm: 'NUR/26/001', rating: 'Achieved', remark: 'Counts to 20' }, { adm: 'NUR/26/002', rating: 'Excellent' }] }, teacher)).status, 200);
+    const early = await req('POST', `/api/sheets/${sheet.id}/submit`, { rows: [{ adm: 'NUR/26/001', rating: 'Achieved', remark: 'Counts to 20' }] }, teacher);
+    assert.equal(early.status, 400);
+    assert.match(early.json.error, /no rating/i);
+    const rows = [{ adm: 'NUR/26/001', rating: 'Achieved', remark: 'Counts to 20' }, { adm: 'NUR/26/002', rating: 'Developing', remark: '' }];
+    assert.equal((await req('POST', `/api/sheets/${sheet.id}/submit`, { rows }, teacher)).status, 200);
+    assert.equal((await req('POST', `/api/sheets/${sheet.id}/approve`, {}, admin)).status, 200);
+    assert.equal((await req('POST', `/api/sheets/${sheet.id}/publish`, {}, admin)).status, 200);
+
+    const rc = (await req('GET', `/api/reportcards?cls=${encodeURIComponent('Nursery 1')}&term=${encodeURIComponent(sheet.term)}`, undefined, admin)).json.students;
+    assert.equal(rc.length, 2);
+    const ada = rc.find(x => x.id === 'NUR/26/001');
+    assert.equal(ada.early, true);
+    assert.equal(ada.pos, undefined); // no class position for young children
+    assert.equal(ada.avg, undefined);
+    assert.deepEqual(ada.counts, { Emerging: 0, Developing: 0, Achieved: 1 });
+    assert.deepEqual(ada.rows[0], { subject: 'Numeracy', rating: 'Achieved', remark: 'Counts to 20' });
+    assert.ok(ada.suggested.teacher.length > 10);
+    // promotion still works for nursery children (recommended to move up)
+    const promo = (await req('GET', '/api/promotion', undefined, admin)).json;
+    assert.equal(promo.students.find(x => x.id === 'NUR/26/001').recommend, 'promote');
+  });
+
+  it('lets the form teacher mark the class register, with parent alerts', async () => {
+    const admin = await loginAs('admin@greenfield.sch');
+    const teacher = await loginAs('teacher@greenfield.sch');
+    const teacherId = dbm.one("SELECT id FROM users WHERE email='teacher@greenfield.sch'").id;
+    dbm.run("UPDATE classes SET form_teacher_id=? WHERE school_id=1 AND name='Nursery 1'", teacherId);
+    dbm.run("DELETE FROM attendance WHERE student_id IN ('NUR/26/001','NUR/26/002')");
+    const before = dbm.one("SELECT COUNT(*) n FROM notifications WHERE student_id IN ('NUR/26/001','NUR/26/002')").n;
+
+    const d = (await req('GET', '/api/data', undefined, teacher)).json;
+    assert.ok(d.formClasses.includes('Nursery 1'));
+    assert.ok(d.students.some(x => x.id === 'NUR/26/001')); // form class children are in the teacher's list
+
+    const r = await req('POST', '/api/register', { cls: 'Nursery 1', marks: [{ id: 'NUR/26/001', status: 'Present' }, { id: 'NUR/26/002', status: 'Late' }, { id: 'SIS/24/001', status: 'Present' }] }, teacher);
+    assert.equal(r.status, 200);
+    assert.equal(r.json.Present, 1); // the child from another class is ignored
+    assert.equal(r.json.Late, 1);
+    assert.equal(r.json.alerts, 2);
+    const a1 = dbm.one("SELECT * FROM attendance WHERE student_id='NUR/26/001' AND date=?", dbm.ymd(new Date()));
+    assert.equal(a1.status, 'Present');
+    assert.ok(a1.arr);
+    assert.ok(dbm.one("SELECT COUNT(*) n FROM notifications WHERE student_id IN ('NUR/26/001','NUR/26/002')").n >= before + 2);
+
+    // changing a child to Absent clears the arrival; marking Present again doesn't send a second arrival alert
+    assert.equal((await req('POST', '/api/register', { cls: 'Nursery 1', marks: [{ id: 'NUR/26/002', status: 'Absent' }] }, teacher)).status, 200);
+    const a2 = dbm.one("SELECT * FROM attendance WHERE student_id='NUR/26/002' AND date=?", dbm.ymd(new Date()));
+    assert.equal(a2.status, 'Absent');
+    assert.equal(a2.arr, null);
+    const again = await req('POST', '/api/register', { cls: 'Nursery 1', marks: [{ id: 'NUR/26/001', status: 'Present' }] }, teacher);
+    assert.equal(again.json.alerts, 0);
+
+    // only the form teacher (or an admin) can mark a class
+    const other = dbm.one('SELECT name FROM classes WHERE school_id=1 AND (form_teacher_id IS NULL OR form_teacher_id<>?) LIMIT 1', teacherId).name;
+    assert.equal((await req('POST', '/api/register', { cls: other, marks: [{ id: 'SIS/24/001', status: 'Present' }] }, teacher)).status, 403);
+    assert.equal((await req('POST', '/api/register', { cls: 'Nursery 1', marks: [] }, teacher)).status, 400);
+    assert.equal((await req('POST', '/api/register', { cls: 'Nursery 1', marks: [{ id: 'NUR/26/002', status: 'Present' }] }, admin)).status, 200);
+  });
+
+  it('safe pick-up: approved people, cards, release, do-not-release and parent alerts', async () => {
+    const admin = await loginAs('admin@greenfield.sch');
+    const png = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
+    dbm.run("INSERT OR REPLACE INTO guardians(student_id,name,phone,rel) VALUES('NUR/26/001','Mrs. Ngozi Obi','08035550101','Mother'),('NUR/26/002','Mr. Bello','08035550202','Father')");
+    const smsTo = phone => dbm.all("SELECT body FROM outbox WHERE channel='sms' AND to_addr=? ORDER BY id", phone).map(r => r.body);
+    const before = smsTo('08035550101').length;
+
+    // the parent opens their private link and adds an aunty (photo required)
+    const sent = await req('POST', '/api/profile-links/send', { ids: ['NUR/26/001'], channel: 'none', onlyIncomplete: false }, admin);
+    const token = sent.json.links[0].url.split('?p=')[1];
+    let pv = await req('GET', `/api/profile-link/pickup?t=${token}`);
+    assert.equal(pv.status, 200);
+    assert.equal(pv.json.enabled, true);
+    assert.deepEqual(pv.json.people, []);
+    const noPhoto = await req('POST', '/api/profile-link/pickup', { t: token, person: { name: 'Chioma Obi', rel: 'Aunty', phone: '08036660000' } });
+    assert.equal(noPhoto.status, 400);
+    assert.ok(noPhoto.json.fields.pPhoto);
+    pv = await req('POST', '/api/profile-link/pickup', { t: token, person: { name: 'Chioma Obi', rel: 'Aunty', phone: '0803 666 0000', photo: png } });
+    assert.equal(pv.status, 200);
+    assert.equal(pv.json.people.length, 1);
+    assert.ok(pv.json.people[0].photo.startsWith('/uploads/pickup/'));
+    assert.equal(pv.json.people[0].code, undefined); // parents never see card codes
+    assert.ok(smsTo('08035550101').slice(before).some(b => b.includes('Chioma Obi (Aunty) can now pick up Ada')));
+
+    // the same aunty also collects Tobi: one card for both children
+    assert.equal((await req('POST', '/api/pickup/people', { studentId: 'NUR/26/002', name: 'Chioma Obi', rel: 'Aunty', phone: '08036660000' }, admin)).status, 200);
+    const cards = (await req('GET', '/api/pickup/cards', undefined, admin)).json.cards;
+    const card = cards.find(c => c.name === 'Chioma Obi');
+    assert.equal(card.children.length, 2);
+    assert.match(card.code, /^PU[A-Z0-9]{8}$/);
+
+    // the school adds a do-not-release person; parents never see them
+    const blk = await req('POST', '/api/pickup/people', { studentId: 'NUR/26/001', kind: 'blocked', name: 'Mr. Kola Ade' }, admin);
+    assert.equal(blk.status, 200);
+    assert.equal((await req('GET', `/api/profile-link/pickup?t=${token}`)).json.people.some(p => p.name === 'Mr. Kola Ade'), false);
+    const view = await req('GET', `/api/pickup/student/${encodeURIComponent('NUR/26/001')}`, undefined, admin);
+    assert.equal(view.json.blocked.length, 1);
+    assert.equal(view.json.people.length, 1);
+
+    // the gate sends nursery children to pick-up mode instead of a plain departure
+    const today = dbm.ymd(new Date());
+    dbm.run("INSERT OR REPLACE INTO attendance(student_id,school_id,date,arr,status,edited) VALUES('NUR/26/001',1,?,'07:50','Present',0),('NUR/26/002',1,?,'07:55','Present',0)", today, today);
+    const waiting = (await req('GET', '/api/pickup/today', undefined, admin)).json.waiting.map(w => w.id);
+    assert.ok(waiting.includes('NUR/26/001') && waiting.includes('NUR/26/002'));
+
+    // scanning the aunty's card shows both children; releasing to a blocked person is refused
+    const scan = await req('POST', '/api/pickup/scan', { code: card.code.toLowerCase() }, admin);
+    assert.equal(scan.json.type, 'card');
+    assert.equal(scan.json.children.length, 2);
+    assert.equal((await req('POST', '/api/pickup/release', { studentId: 'NUR/26/001', personId: blk.json.person.id }, admin)).status, 403);
+    assert.equal((await req('POST', '/api/pickup/release', { studentId: 'NUR/26/001', method: 'phone', name: 'mr. kola ade' }, admin)).status, 403);
+    assert.equal((await req('POST', '/api/pickup/scan', { code: 'PUZZZZZZZZ' }, admin)).status, 404);
+
+    const ada = scan.json.children.find(c => c.id === 'NUR/26/001');
+    const rel = await req('POST', '/api/pickup/release', { studentId: 'NUR/26/001', personId: ada.personId, method: 'card' }, admin);
+    assert.equal(rel.status, 200);
+    assert.equal(dbm.one('SELECT dep FROM attendance WHERE student_id=? AND date=?', 'NUR/26/001', today).dep, rel.json.time);
+    const again = await req('POST', '/api/pickup/release', { studentId: 'NUR/26/001', personId: ada.personId, method: 'card' }, admin);
+    assert.equal(again.status, 409);
+    await new Promise(r => setTimeout(r, 50));
+    assert.ok(smsTo('08035550101').some(b => b.includes('collected') && b.includes('Chioma Obi (Aunty)')));
+
+    // the parent approves someone new on the phone: released with a note, logged
+    assert.equal((await req('POST', '/api/pickup/release', { studentId: 'NUR/26/002', method: 'phone', name: '' }, admin)).status, 400);
+    assert.equal((await req('POST', '/api/pickup/release', { studentId: 'NUR/26/002', method: 'phone', name: 'Mr. Femi Bello', rel: 'Uncle' }, admin)).status, 200);
+    const day = (await req('GET', '/api/pickup/today', undefined, admin)).json;
+    assert.equal(day.waiting.some(w => w.id.startsWith('NUR/26/')), false);
+    assert.equal(day.released.find(r => r.studentId === 'NUR/26/002').note, 'Parent approved by phone call');
+
+    // one-day permission counts only today; removing a person tells the parent
+    const oneDay = await req('POST', '/api/profile-link/pickup', { t: token, person: { name: 'Mr. Tunde', rel: 'Uncle', phone: '08037770000', photo: png, oneDay: true } });
+    assert.equal(oneDay.json.people.find(p => p.name === 'Mr. Tunde').oneDay, true);
+    const tunde = oneDay.json.people.find(p => p.name === 'Mr. Tunde');
+    dbm.run('UPDATE pickup_people SET valid_on=? WHERE id=?', '2020-01-01', tunde.id);
+    assert.equal((await req('GET', `/api/profile-link/pickup?t=${token}`)).json.people.some(p => p.name === 'Mr. Tunde'), false);
+    const chi = (await req('GET', `/api/profile-link/pickup?t=${token}`)).json.people.find(p => p.name === 'Chioma Obi');
+    assert.equal((await req('POST', '/api/profile-link/pickup/remove', { t: token, id: chi.id })).status, 200);
+    assert.ok(smsTo('08035550101').some(b => b.includes('Chioma Obi can no longer pick up Ada')));
+
+    // the school can turn pick-up off for a stage; teachers can't use these routes
+    assert.equal((await req('PUT', '/api/settings/pickup', { stages: ['Creche', 'KG'] }, admin)).status, 200);
+    assert.equal((await req('GET', `/api/profile-link/pickup?t=${token}`)).json.enabled, false);
+    assert.equal((await req('PUT', '/api/settings/pickup', { stages: ['Creche', 'Nursery', 'KG', 'Primary'] }, admin)).status, 200);
+    const teacher = await loginAs('teacher@greenfield.sch');
+    assert.equal((await req('GET', '/api/pickup/today', undefined, teacher)).status, 403);
+  });
 });

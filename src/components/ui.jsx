@@ -10,7 +10,7 @@ export const CH = {
   Ready: ['ok', 'circle'], Generated: ['ok', 'circle'], Released: ['ok', 'circle'],
   'Open exam': ['ok', 'circle'], 'Open CA test': ['ok', 'circle'],
   Late: ['warn', 'tri'], Pending: ['warn', 'tri'], Queued: ['warn', 'tri'],
-  Degraded: ['warn', 'tri'], 'Needs marking': ['warn', 'tri'], Due: ['bad', 'sq'], Unpaid: ['bad', 'sq'], Outstanding: ['bad', 'sq'], Open: ['ok', 'circle'],
+  Emerging: ['warn', 'tri'], Developing: ['info', 'circle'], Achieved: ['ok', 'circle'], Degraded: ['warn', 'tri'], 'Needs marking': ['warn', 'tri'], Due: ['bad', 'sq'], Unpaid: ['bad', 'sq'], Outstanding: ['bad', 'sq'], Open: ['ok', 'circle'],
   'Upcoming CA test': ['warn', 'tri'], 'CA Test': ['warn', 'tri'],
   Absent: ['bad', 'sq'], Rejected: ['bad', 'sq'], Failed: ['bad', 'sq'],
   Returned: ['bad', 'sq'], Overdue: ['bad', 'sq'], Suspended: ['bad', 'sq'],
