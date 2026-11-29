@@ -305,7 +305,7 @@ export function GateView({ data, onReload, onSignOut, onToast, embedded = false,
               <div className="text-[28px] font-bold">{view.s.name}</div>
               <p className="text-[#4A5C73]">{view.s.id} · {view.s.cls}</p>
               <Chip label="Already scanned today" big kindOverride="Pending" />
-              <AlertBox kind="warn" title="No new record created.">
+              <AlertBox kind="warn" label="Repeat scan" title="No new record created.">
                 First {view.mode.toLowerCase()} recorded at {view.time}. The repeat scan was logged.
               </AlertBox>
               <Button variant="secondary" onClick={() => setView({ type: 'ready' })}>Dismiss</Button>
@@ -313,7 +313,7 @@ export function GateView({ data, onReload, onSignOut, onToast, embedded = false,
           ) : view.type === 'invalid' ? (
             <>
               <div className={`text-[32px] font-bold ${view.pickup ? 'text-[#8A5300]' : 'text-[#B91C1C]'}`}>{view.pickup ? 'Use safe pick-up' : 'Card not accepted'}</div>
-              <AlertBox kind={view.pickup ? 'warn' : 'bad'} title={view.reason}>Card ID {view.code}</AlertBox>
+              <AlertBox kind={view.pickup ? 'warn' : 'bad'} label={view.pickup ? 'Safe pick-up class' : 'Not accepted'} title={view.reason}>Card ID {view.code}</AlertBox>
               <div className="flex gap-3">
                 {view.pickup && onOpenPickup ? <Button onClick={onOpenPickup}>Open safe pick-up</Button> : null}
                 <Button onClick={() => setView({ type: 'ready' })}>Scan again</Button>

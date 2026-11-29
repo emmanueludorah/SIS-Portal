@@ -5,7 +5,7 @@ import {
   minsOf, nowMins, ordinal, pad, plural, pwChecklist
 } from '../lib/format';
 import {
-  AlertBox, Button, Card, Chip, ConfirmModal, DataTable, DefinitionList,
+  AlertBox, AlertStrip, Button, Card, Chip, ConfirmModal, DataTable, DefinitionList,
   EmptyBox, Field, IdCard, PageHead, PasswordRules, StatCard, Tabs, inputCls
 } from '../components/ui';
 import { ReportCardSheet, downloadReportCardHtml } from '../components/ReportCardSheet';
@@ -204,14 +204,14 @@ export function LiveExamRunner({ session, student, onFinished, onToast }) {
       </div>
 
       {warns ? (
-        <div className="bg-[#FFF0D1] text-[#8A5300] px-8 py-2.5 max-md:px-4 font-semibold" role="alert">
-          Warning {warns} of {session.attempt.maxWarns}: leaving the exam screen is recorded. At {session.attempt.maxWarns} warnings your exam is submitted automatically.
-        </div>
+        <AlertStrip label={`Warning ${warns} of ${session.attempt.maxWarns}`}>
+          Leaving the exam screen is recorded. At {session.attempt.maxWarns} warnings your exam is submitted automatically.
+        </AlertStrip>
       ) : null}
       {offline ? (
-        <div className="bg-[#FFF0D1] text-[#8A5300] px-8 py-2.5 max-md:px-4 font-semibold" role="alert">
+        <AlertStrip label="Offline">
           Connection lost. Your answers are saved on this device and will sync automatically.
-        </div>
+        </AlertStrip>
       ) : null}
 
       <div className="grid grid-cols-[1fr_360px] max-xl:grid-cols-1 gap-6 p-8 max-md:p-4 items-start max-w-7xl mx-auto">

@@ -68,24 +68,65 @@ export function Chip({ label, big = false, kindOverride }) {
   );
 }
 
+// Filled sign icons for alerts: warning triangle, stop octagon, info circle, check circle
+export function AlertIcon({ kind = 'warn', size = 22 }) {
+  const mark = { stroke: 'currentColor', strokeWidth: 2.4, strokeLinecap: 'round' };
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" aria-hidden="true" className="flex-none">
+      {kind === 'warn' ? (
+        <><path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z" fill="#fff" /><path d="M12 9v4.5" {...mark} /><circle cx="12" cy="17.2" r="1.35" fill="currentColor" /></>
+      ) : kind === 'bad' ? (
+        <><path d="M7.9 2h8.2L22 7.9v8.2L16.1 22H7.9L2 16.1V7.9z" fill="#fff" /><path d="M12 7v6" {...mark} /><circle cx="12" cy="16.8" r="1.35" fill="currentColor" /></>
+      ) : kind === 'ok' ? (
+        <><circle cx="12" cy="12" r="10" fill="#fff" /><path d="m7.5 12.3 3 3 6-6.3" fill="none" {...mark} strokeLinejoin="round" /></>
+      ) : (
+        <><circle cx="12" cy="12" r="10" fill="#fff" /><path d="M12 11v5.5" {...mark} /><circle cx="12" cy="7.6" r="1.35" fill="currentColor" /></>
+      )}
+    </svg>
+  );
+}
+
 const ALERT_TONE = {
-  ok: { wrap: 'bg-[#E9F8F5] border-[#0F9DA8]', title: 'text-[#0A6B5F]', shape: 'circle' },
-  warn: { wrap: 'bg-[#FFF6E5] border-[#D97706]', title: 'text-[#8A5300]', shape: 'tri' },
-  bad: { wrap: 'bg-[#FEF2F2] border-[#DC2626]', title: 'text-[#B91C1C]', shape: 'sq' },
-  info: { wrap: 'bg-[#EEF7FC] border-[#2D9CDB]', title: 'text-[#1B6FA3]', shape: 'circle' }
+  ok: { wrap: 'bg-[#EFFAF7] border-[#9FDCD0]', badge: 'bg-[#0F9DA8] text-[#0F9DA8]', title: 'text-[#0A6B5F]', label: null },
+  warn: { wrap: 'bg-[#FFFAEB] border-[#F5C26B]', badge: 'bg-[#F59E0B] text-[#F59E0B]', title: 'text-[#8A4B00]', label: 'Warning' },
+  bad: { wrap: 'bg-[#FEF3F2] border-[#F7A8A3]', badge: 'bg-[#DC2626] text-[#DC2626]', title: 'text-[#A61B1B]', label: 'Error' },
+  info: { wrap: 'bg-[#F1F8FD] border-[#A9D4EF]', badge: 'bg-[#2D9CDB] text-[#2D9CDB]', title: 'text-[#1B6FA3]', label: null }
 };
 
-export function AlertBox({ kind = 'info', title, children }) {
+/*
+ * Alert box: a tinted panel with a solid sign badge. Warnings and errors also carry a small
+ * capital label ("WARNING", "ERROR", or your own via `label`; pass label={null} to hide it).
+ */
+export function AlertBox({ kind = 'info', title, label, children }) {
   const cfg = ALERT_TONE[kind] || ALERT_TONE.info;
+  const over = label === undefined ? cfg.label : label;
   return (
     <div
       role={kind === 'bad' ? 'alert' : 'status'}
-      className={`flex items-start gap-3 p-4 rounded-xl border-l-4 text-left w-full ${cfg.wrap}`}
+      className={`flex items-start gap-3.5 px-4 py-3.5 max-sm:px-3.5 rounded-xl border text-left w-full ${cfg.wrap}`}
     >
-      <Marker shape={cfg.shape} className={`mt-1.5 flex-none w-3 h-3 ${cfg.title}`} />
-      <div className="min-w-0">
-        <strong className={`block mb-0.5 ${cfg.title}`}>{title}</strong>
-        {children ? <div className="text-[#0B2545]">{children}</div> : null}
+      <span className={`w-9 h-9 rounded-[10px] flex items-center justify-center flex-none ${cfg.badge}`}>
+        <AlertIcon kind={kind in ALERT_TONE ? kind : 'info'} />
+      </span>
+      <div className="min-w-0 pt-px">
+        {over ? <div className={`text-[11px] font-extrabold uppercase tracking-[0.12em] leading-4 ${cfg.title}`}>{over}</div> : null}
+        <strong className={`block font-bold leading-5 ${over ? 'mt-0.5' : 'mt-2'} ${children ? 'mb-1' : over ? '' : 'mb-2'} ${cfg.title}`}>{title}</strong>
+        {children ? <div className="text-[#0B2545] text-[14px] leading-5.5">{children}</div> : null}
+      </div>
+    </div>
+  );
+}
+
+// Full-width warning strip (e.g. under a page header during an exam)
+export function AlertStrip({ kind = 'warn', label, children }) {
+  const cfg = ALERT_TONE[kind] || ALERT_TONE.warn;
+  const over = label === undefined ? cfg.label : label;
+  return (
+    <div role="alert" className={`flex items-center gap-3 px-8 py-2.5 max-md:px-4 border-y ${cfg.wrap}`}>
+      <span className={`w-7 h-7 rounded-lg flex items-center justify-center flex-none ${cfg.badge}`}><AlertIcon kind={kind} size={17} /></span>
+      <div className="min-w-0 text-[14px] leading-5 text-[#0B2545]">
+        {over ? <b className={`uppercase text-[11px] tracking-[0.12em] font-extrabold mr-2 ${cfg.title}`}>{over}</b> : null}
+        <span className="font-semibold">{children}</span>
       </div>
     </div>
   );
