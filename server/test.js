@@ -308,6 +308,23 @@ describe('SIS full-stack integration', () => {
     assert.equal(emailData.json.school.name, 'Sunrise Academy');
     assert.ok(emailData.json.term);
 
+    // sign-up can start in any term; Settings can change the current term later
+    const termSignup = await req('POST', '/api/auth/signup', {
+      schoolName: 'Harmony Schools', city: 'Enugu', plan: 'Basic', term: 'Term 2',
+      name: 'Mrs. Ngozi Eze', email: 'harmony.schools@gmail.com', password: 'Password123', terms: true
+    });
+    assert.equal(termSignup.status, 200);
+    const harmonyCookie = termSignup.cookie.split(';')[0];
+    const termsOf = async () => (await req('GET', '/api/data', undefined, harmonyCookie)).json.terms.map(t => t.name + ':' + t.status).join(',');
+    assert.equal(await termsOf(), 'Term 1:Closed,Term 2:Active,Term 3:Scheduled');
+    const d0 = new Date(), expSession = d0.getMonth() >= 8 ? `${d0.getFullYear()}/${d0.getFullYear() + 1}` : `${d0.getFullYear() - 1}/${d0.getFullYear()}`;
+    assert.equal((await req('GET', '/api/data', undefined, harmonyCookie)).json.terms[0].session, expSession);
+    assert.equal((await req('POST', '/api/terms/current', { term: 'Term 3' }, harmonyCookie)).status, 200);
+    assert.equal(await termsOf(), 'Term 1:Closed,Term 2:Closed,Term 3:Active');
+    assert.equal((await req('POST', '/api/terms/current', { term: 'Term 1' }, harmonyCookie)).status, 200); // correcting a mistake
+    assert.equal(await termsOf(), 'Term 1:Active,Term 2:Scheduled,Term 3:Scheduled');
+    assert.equal((await req('POST', '/api/terms/current', { term: 'Term 4' }, harmonyCookie)).status, 400);
+
     // Duplicate email rejected
     const dupRes = await req('POST', '/api/auth/signup', {
       schoolName: 'Another School',

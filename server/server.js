@@ -142,7 +142,17 @@ function issueSession(res, u) {
   setCookie(res, t, MAX_SESSION_MS / 1000);
   return { user: publicUser(u) };
 }
-function createSchoolAndAdmin({ schoolName, city, plan, logo, name, email, pwHash, authProvider, res }) {
+/* Academic calendar: a Nigerian session runs September to July (Sept 2026 → "2026/2027").
+   Term 1 ≈ Sept–Dec, Term 2 ≈ Jan–Apr, Term 3 ≈ May–Aug. */
+const TERM_NAMES = ['Term 1', 'Term 2', 'Term 3'];
+const sessionNow = (d = new Date()) => { const y = d.getFullYear(); return d.getMonth() >= 8 ? `${y}/${y + 1}` : `${y - 1}/${y}`; };
+const termNow = (d = new Date()) => { const m = d.getMonth(); return m >= 8 ? 'Term 1' : m <= 3 ? 'Term 2' : 'Term 3'; };
+// Create the three terms of the current session with `current` active (earlier terms Closed, later Scheduled)
+function createSessionTerms(sid, current) {
+  const cur = TERM_NAMES.includes(current) ? current : termNow(), at = TERM_NAMES.indexOf(cur), session = sessionNow();
+  TERM_NAMES.forEach((name, i) => run('INSERT INTO terms(school_id,session,name,status) VALUES(?,?,?,?)', sid, session, name, i < at ? 'Closed' : i === at ? 'Active' : 'Scheduled'));
+}
+function createSchoolAndAdmin({ schoolName, city, plan, logo, name, email, pwHash, authProvider, term, res }) {
   const sname = str(schoolName, 120);
   const uname = str(name, 100);
   const cleanEmail = str(email, 160).toLowerCase();
@@ -158,9 +168,7 @@ function createSchoolAndAdmin({ schoolName, city, plan, logo, name, email, pwHas
       "INSERT INTO schools(name,short,city,plan,status,email,logo,settings,created) VALUES(?,?,?,?,'Trial',?,?,?,?)",
       sname, sname.split(/\s+/).slice(0, 2).join(' '), cleanCity, cleanPlan, cleanEmail, cleanLogo, JSON.stringify(DEFAULT_SETTINGS), nowIso()
     ).lastInsertRowid);
-    [['Term 1', 'Active'], ['Term 2', 'Scheduled'], ['Term 3', 'Scheduled']].forEach(t =>
-      run("INSERT INTO terms(school_id,session,name,status) VALUES(?,'2026/2027',?,?)", sid, t[0], t[1])
-    );
+    createSessionTerms(sid, term);
     run('UPDATE schools SET trial_ends=? WHERE id=?', billing.trialEndFor(), sid); // free trial starts today
     return Number(run(
       "INSERT INTO users(school_id,name,email,role,status,pw_hash,auth_provider,created) VALUES(?,?,?,'admin','Active',?,?,?)",
@@ -193,7 +201,7 @@ route('POST', '/api/auth/signup', null, ({ body, res }) => {
   if (!pwOk(body.password)) fail(400, 'Use at least 8 characters with a letter and a number.', { field: 'pw' });
   if (!body.terms) fail(400, 'You must accept the terms to continue.', { field: 'terms' });
   return createSchoolAndAdmin({
-    schoolName: body.schoolName, city: body.city, plan: body.plan, logo: body.logo,
+    schoolName: body.schoolName, city: body.city, plan: body.plan, logo: body.logo, term: body.term,
     name: body.name, email: body.email, pwHash: hashPw(body.password), authProvider: 'email', res
   });
 });
@@ -222,7 +230,7 @@ route('POST', '/api/auth/google', null, async ({ body, res }) => {
     if (existing) fail(409, 'This Google email already has an account. Sign in with Google instead.', { field: 'em' });
     if (!body.terms) fail(400, 'You must accept the terms to continue.', { field: 'terms' });
     return createSchoolAndAdmin({
-      schoolName: body.schoolName, city: body.city, plan: body.plan, logo: body.logo,
+      schoolName: body.schoolName, city: body.city, plan: body.plan, logo: body.logo, term: body.term,
       name, email, pwHash: null, authProvider: 'google', res
     });
   }
@@ -436,7 +444,7 @@ route('POST', '/api/schools', SUPER, async ({ user, body }) => {
   if (one('SELECT id FROM users WHERE email=?', email)) fail(409, 'This email already has an account.', { field: 'se' });
   const uid = tx(() => {
     const sid = Number(run("INSERT INTO schools(name,short,city,plan,status,settings,created) VALUES(?,?,?,?,'Trial',?,?)", name, name.split(' ').slice(0, 2).join(' '), str(body.city) || '—', plan, JSON.stringify(DEFAULT_SETTINGS), nowIso()).lastInsertRowid);
-    [['Term 1', 'Active'], ['Term 2', 'Scheduled'], ['Term 3', 'Scheduled']].forEach(t => run("INSERT INTO terms(school_id,session,name,status) VALUES(?,'2026/2027',?,?)", sid, t[0], t[1]));
+    createSessionTerms(sid, body.term);
     run('UPDATE schools SET trial_ends=? WHERE id=?', billing.trialEndFor(), sid); // free trial starts today
     return Number(run("INSERT INTO users(school_id,name,email,role,status,created) VALUES(?,?,?,'admin','Invited',?)", sid, 'School Admin', email, nowIso()).lastInsertRowid);
   });
@@ -879,6 +887,17 @@ route('POST', '/api/terms/close', ADMIN, ({ user }) => {
   const next = one("SELECT * FROM terms WHERE school_id=? AND id>? AND status='Scheduled' ORDER BY id LIMIT 1", user.school_id, t.id);
   tx(() => { run("UPDATE terms SET status='Closed' WHERE id=?", t.id); if (next) run("UPDATE terms SET status='Active' WHERE id=?", next.id); });
   audit(user, `Closed ${termLabel(t)}${next ? '; ' + next.name + ' is now active' : ''}`); return { ok: true };
+});
+// Choose the current term of this session (Settings). Earlier terms close, later ones become scheduled.
+route('POST', '/api/terms/current', ADMIN, ({ user, body }) => {
+  const name = TERM_NAMES.includes(body.term) ? body.term : fail(400, 'Choose Term 1, Term 2 or Term 3.');
+  const cur = activeTerm(user.school_id) || one('SELECT * FROM terms WHERE school_id=? ORDER BY id DESC LIMIT 1', user.school_id) || fail(400, 'No academic session found.');
+  const rows = all('SELECT * FROM terms WHERE school_id=? AND session=? ORDER BY id', user.school_id, cur.session);
+  const target = rows.find(t => t.name === name) || fail(404, `${name} was not found in the ${cur.session} session.`);
+  if (cur.status === 'Active' && target.id === cur.id) return { ok: true, unchanged: true };
+  tx(() => rows.forEach(t => run('UPDATE terms SET status=? WHERE id=?', t.id < target.id ? 'Closed' : t.id === target.id ? 'Active' : 'Scheduled', t.id)));
+  audit(user, `Set current term to ${termLabel(target)}${cur.status === 'Active' ? ` (was ${cur.name})` : ''}`);
+  return { ok: true, term: termLabel(target) };
 });
 route('POST', '/api/attendance/correct', ADMIN, ({ user, body }) => {
   const s = ownStudent(user, body.studentId), status = ['Present', 'Late', 'Absent', 'Early release'].includes(body.status) ? body.status : fail(400, 'Choose a status.'), reason = str(body.reason, 300);

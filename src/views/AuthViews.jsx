@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { api } from '../lib/api';
-import { isEmail, plural, pwChecklist } from '../lib/format';
+import { TERM_NAMES, isEmail, plural, pwChecklist, sessionNow, termNow } from '../lib/format';
 import { AlertBox, Button, Field, Modal, PasswordRules, inputCls } from '../components/ui';
 
 function GoogleButton({ label, onClick, disabled }) {
@@ -66,6 +66,7 @@ export function AuthViews({ auth, setAuth, tokenInfo, clearTokenInfo, devLinks, 
   const [schoolName, setSchoolName] = useState('');
   const [city, setCity] = useState('');
   const [plan, setPlan] = useState('Standard');
+  const [term, setTerm] = useState(termNow());
   const [schoolLogo, setSchoolLogo] = useState('');
   const [fullName, setFullName] = useState('');
   const [terms, setTerms] = useState(false);
@@ -75,7 +76,7 @@ export function AuthViews({ auth, setAuth, tokenInfo, clearTokenInfo, devLinks, 
   const [devLink, setDevLink] = useState('');
   const [busy, setBusy] = useState(false);
   const [googleModal, setGoogleModal] = useState(null); // null | { intent: 'signup' | 'signin' }
-  const [gForm, setGForm] = useState({ email: '', name: '', schoolName: '', city: '', plan: 'Standard', terms: false });
+  const [gForm, setGForm] = useState({ email: '', name: '', schoolName: '', city: '', plan: 'Standard', term: termNow(), terms: false });
   const [gErrs, setGErrs] = useState({});
 
   const goAuth = (next, keepEm = false) => {
@@ -147,6 +148,7 @@ export function AuthViews({ auth, setAuth, tokenInfo, clearTokenInfo, devLinks, 
         schoolName: schoolName.trim(),
         city: city.trim(),
         plan,
+        term,
         logo: schoolLogo,
         name: fullName.trim(),
         email,
@@ -204,6 +206,7 @@ export function AuthViews({ auth, setAuth, tokenInfo, clearTokenInfo, devLinks, 
         schoolName: gForm.schoolName.trim(),
         city: gForm.city.trim(),
         plan: gForm.plan,
+        term: gForm.term,
         logo: schoolLogo,
         terms: gForm.terms
       });
@@ -497,6 +500,11 @@ export function AuthViews({ auth, setAuth, tokenInfo, clearTokenInfo, devLinks, 
                     </select>
                   </Field>
                 </div>
+                <Field label="Current term" id="sterm" help="Which term is your school in right now? You can change it later in Settings.">
+                    <select id="sterm" className={inputCls(false)} value={term} onChange={e => setTerm(e.target.value)}>
+                      {TERM_NAMES.map(t => <option key={t} value={t}>{t} · {sessionNow()} session</option>)}
+                    </select>
+                  </Field>
                 <Field label="School logo (optional)" id="slogo">
                   <div className="flex items-center gap-3 flex-wrap">
                     {schoolLogo ? (
@@ -711,6 +719,11 @@ export function AuthViews({ auth, setAuth, tokenInfo, clearTokenInfo, devLinks, 
                     </select>
                   </Field>
                 </div>
+                <Field label="Current term" id="gterm" help="Which term is your school in right now? You can change it later in Settings.">
+                    <select id="gterm" className={inputCls(false)} value={gForm.term} onChange={e => setGForm(f => ({ ...f, term: e.target.value }))}>
+                      {TERM_NAMES.map(t => <option key={t} value={t}>{t} · {sessionNow()} session</option>)}
+                    </select>
+                  </Field>
                 <label className="flex gap-2 items-start cursor-pointer text-[13px]">
                   <input type="checkbox" checked={gForm.terms} onChange={e => setGForm(f => ({ ...f, terms: e.target.checked }))} className="mt-1" />
                   <span>I agree to the SIS terms of service and student data privacy policy.</span>
