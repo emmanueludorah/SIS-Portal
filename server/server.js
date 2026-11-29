@@ -73,6 +73,13 @@ function queueNotification(schoolId, student, kind, time) {
   setImmediate(() => deliverNotification(id).catch(e => console.error('notify', e)));
   return id;
 }
+// Same as queueNotification, with a custom message (e.g. "collected by Mrs. Obi")
+function notifyCustom(schoolId, student, kind, body) {
+  const cfg = settingsOf(school(schoolId)); if (!cfg.notify[KIND_KEY[kind]]) return null;
+  const id = Number(run("INSERT INTO notifications(school_id,student_id,kind,created,status,body) VALUES(?,?,?,?,'Pending',?)", schoolId, student.id, kind, nowIso(), body).lastInsertRowid);
+  setImmediate(() => deliverNotification(id).catch(e => console.error('notify', e)));
+  return id;
+}
 async function deliverNotification(id) {
   const n = one('SELECT * FROM notifications WHERE id=?', id); if (!n) return;
   const g = one('SELECT * FROM guardians WHERE student_id=?', n.student_id) || {}, cfg = settingsOf(school(n.school_id));
@@ -1303,6 +1310,7 @@ route('POST', '/api/gate/scan', ['admin'], ({ user, body }) => {
     const nid = queueNotification(s.id, st, status === 'Late' ? 'Late arrival' : 'Arrival', t); if (!nid) run('UPDATE attendance SET notice=NULL WHERE student_id=? AND date=?', stu.id, today());
     return { type: 'success', student: st, mode, status, time: t, at: nowIso(), notified: !!nid };
   }
+  if (pickup.enabledFor(s, stu.class_name)) { log(stu.id, 'Use pick-up'); return { type: 'invalid', reason: `${stu.name} is in ${stu.class_name}, which uses safe pick-up. Open Pick-up to check who is collecting them.`, code, pickup: true }; }
   if (a && a.dep) { log(stu.id, 'Duplicate'); return { type: 'dup', student: st, mode, time: a.dep }; }
   if (a) run("UPDATE attendance SET dep=?, notice='Pending', edited=CASE WHEN ? THEN 1 ELSE edited END WHERE student_id=? AND date=?", t, manual ? 1 : 0, stu.id, today());
   else run("INSERT INTO attendance(student_id,school_id,date,dep,status,notice,edited) VALUES(?,?,?,?,'Departed','Pending',?)", stu.id, s.id, today(), t, manual ? 1 : 0);
@@ -1316,6 +1324,9 @@ const academics = require('./academics')({ route, fail, one, all, run, tx, nowIs
 
 /* ---------- parent profile links (see server/parentlinks.js) ---------- */
 const parentLinks = require('./parentlinks')({ route, fail, one, all, run, tx, nowIso, today, str, school, audit, isPhone, isEmail, sendMessage, PUBLIC_URL, ADMIN, storage });
+
+/* ---------- safe pick-up (see server/pickup.js) ---------- */
+const pickup = require('./pickup')({ route, fail, one, all, run, tx, nowIso, today, str, school, audit, isPhone, sendMessage, storage, settingsOf, saveSettings, hhmm, fmt12, notifyCustom, linkFromToken: parentLinks.linkFromToken, ADMIN });
 
 /* ---------- support channel and app updates (see server/support.js) ---------- */
 const support = require('./support')({ route, fail, one, all, run, tx, nowIso, str, school, audit, sendMessage, PUBLIC_URL, storage });

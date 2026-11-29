@@ -3,7 +3,7 @@ import { api } from '../lib/api';
 import { fmtDate, fmtHM, fmtTime, initials, plural } from '../lib/format';
 import { AlertBox, Button, Card, Chip, Field, Modal, PageHead, inputCls } from '../components/ui';
 
-export function GateView({ data, onReload, onSignOut, onToast, embedded = false }) {
+export function GateView({ data, onReload, onSignOut, onToast, embedded = false, onOpenPickup }) {
   const [mode, setMode] = useState('Arrival');
   const [view, setView] = useState({ type: 'ready' }); // ready | success | dup | invalid | network
   const [cardInput, setCardInput] = useState('');
@@ -77,7 +77,7 @@ export function GateView({ data, onReload, onSignOut, onToast, embedded = false 
       } else if (r.type === 'dup') {
         setView({ type: 'dup', s: r.student, mode: r.mode, time: fmtHM(r.time) });
       } else {
-        setView({ type: 'invalid', reason: r.reason, code: r.code });
+        setView({ type: 'invalid', reason: r.reason, code: r.code, pickup: !!r.pickup });
       }
     } catch (e) {
       if (e.status === 401) return;
@@ -312,13 +312,14 @@ export function GateView({ data, onReload, onSignOut, onToast, embedded = false 
             </>
           ) : view.type === 'invalid' ? (
             <>
-              <div className="text-[32px] font-bold text-[#B91C1C]">Card not accepted</div>
-              <AlertBox kind="bad" title={view.reason}>Card ID {view.code}</AlertBox>
+              <div className={`text-[32px] font-bold ${view.pickup ? 'text-[#8A5300]' : 'text-[#B91C1C]'}`}>{view.pickup ? 'Use safe pick-up' : 'Card not accepted'}</div>
+              <AlertBox kind={view.pickup ? 'warn' : 'bad'} title={view.reason}>Card ID {view.code}</AlertBox>
               <div className="flex gap-3">
+                {view.pickup && onOpenPickup ? <Button onClick={onOpenPickup}>Open safe pick-up</Button> : null}
                 <Button onClick={() => setView({ type: 'ready' })}>Scan again</Button>
                 <Button variant="secondary" onClick={openManual}>Manual entry</Button>
               </div>
-              <p className="text-[12px] text-[#4A5C73]">Report deactivated cards to the School Admin.</p>
+              {view.pickup ? null : <p className="text-[12px] text-[#4A5C73]">Report deactivated cards to the School Admin.</p>}
             </>
           ) : (
             <>

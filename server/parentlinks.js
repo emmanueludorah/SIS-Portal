@@ -211,5 +211,5 @@ module.exports = function createParentLinks(ctx) {
     return { ok: true, name: s.name };
   });
 
-  return { missingOf, createLink };
+  return { missingOf, createLink, linkFromToken };
 };

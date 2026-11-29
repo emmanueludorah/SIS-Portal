@@ -112,6 +112,20 @@ So big schools never type student profiles by hand:
 
 Links last 30 days and can be reopened to correct mistakes. Sending a new link to a student cancels the old one.
 
+## Early years (Creche, Nursery, KG)
+
+Classes whose name starts with Creche, Nursery or KG (e.g. `Nursery 1`, `KG 2`) are treated as early years.
+
+- **Report cards with skill ratings.** Teachers rate each child per learning area as **Emerging**, **Developing** or **Achieved**, with a short remark. There are no scores, averages or class positions. The report card shows the ratings, a rating key, attendance and comments, in the school's colours. Approval and publishing work the same as other classes.
+- **Class register.** A class's form teacher marks each child Present, Late or Absent from *Class register* (with "Mark everyone present"). Parents get the same arrival, late and absence SMS as a gate scan, never twice for the same child. Teachers can only mark their own form class.
+- **Safe pick-up.** Parents add the people allowed to collect their child (name, relationship, phone and a face photo) from their private profile link, including "just for today" permissions. The main parent gets an SMS whenever the list changes. At home time staff open **Safe pick-up**, scan the adult's pick-up card or the child's ID card (or search by name), check the face against the photo and tap *Release*. The parent gets an SMS straight away ("Ada was collected by Chioma Obi (Aunty) at 2:41 PM"). Everything is logged with the staff member's name.
+  - *Do-not-release* people are added by the school only and are never shown to parents. Releasing to them is blocked.
+  - If someone who isn't on the list turns up, staff call the parent and use *Approved on the phone*, which is logged with a note.
+  - A child can only be released once a day. A second attempt shows who collected them and when.
+  - *Pick-up cards*: one printable QR card per approved adult, covering all their children. Removing someone from a child's list stops the card working for that child immediately.
+  - *Settings* chooses which classes use safe pick-up (Creche, Nursery, KG and Primary by default). For those classes the Gate scanner won't record a departure and points staff to Safe pick-up instead.
+  - Parents manage the list through the same private link as their profile, so it works for as long as that link is valid. Send a fresh link from *Students → Parent links* when needed.
+
 ## Free trial
 
 - Every new school (self sign-up or onboarded by the Super Admin) gets a **30-day free trial**. The length is set in **Super Admin → Billing → Billing automation**.

@@ -8,11 +8,11 @@ const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
 
-const KINDS = ['students', 'logos', 'support'];
+const KINDS = ['students', 'logos', 'support', 'pickup'];
 const EXT = { 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp' };
 const MIME = { jpg: 'image/jpeg', png: 'image/png', webp: 'image/webp' };
 const MAX_BYTES = 2 * 1024 * 1024;
-const URL_RE = /^\/uploads\/(students|logos|support)\/([a-f0-9]{64})\.(jpg|png|webp)$/;
+const URL_RE = /^\/uploads\/(students|logos|support|pickup)\/([a-f0-9]{64})\.(jpg|png|webp)$/;
 
 // Check the file really is the image type it claims to be
 function looksLike(buf, ext) {

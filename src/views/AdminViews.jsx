@@ -18,6 +18,7 @@ import {
   RegistrationConfirmationModal, StudentRegistrationModal
 } from '../components/StudentRegistrationModal';
 import { GateView } from './GateView';
+import { PickupPeopleCard, PickupView } from './PickupView';
 import { RC_DEFAULT, RC_PRESETS, ReportCardSheet, ReportColourPreview, SchoolLogo, coloursFromImage, downloadReportCardHtml, isHex } from '../components/ReportCardSheet';
 import { ReportCardsPanel } from './ReportCardsPanel';
 import { StudentImportModal } from './StudentImportModal';
@@ -27,7 +28,7 @@ import { SchoolCalendar } from '../components/SchoolCalendar';
 export const ADMIN_NAV = [
   ['dashboard', 'Dashboard'], ['students', 'Students'], ['staff', 'Staff'],
   ['classes', 'Classes & subjects'], ['results', 'Results'], ['cbt', 'CBT'],
-  ['idcards', 'ID cards'], ['attendance', 'Attendance'], ['gate', 'Gate scanner'],
+  ['idcards', 'ID cards'], ['attendance', 'Attendance'], ['gate', 'Gate scanner'], ['pickup', 'Safe pick-up'],
   ['events', 'Calendar & events'], ['notifications', 'Notifications'], ['reports', 'Reports'], ['promotion', 'Promotion'], ['billing', 'Billing'], ['support', 'Support'], ['settings', 'Settings']
 ];
 
@@ -585,6 +586,7 @@ export function AdminViews({ screen, data, onNav, onReload, onToast }) {
               </Card>
             </>
           ) : profileTab === 'guardians' ? (
+            <div className="flex flex-col gap-4">
             <Card
               title="Guardian contacts"
               action={
@@ -621,6 +623,8 @@ export function AdminViews({ screen, data, onNav, onReload, onToast }) {
                 They are notified by SMS and email on arrival, late arrival and departure.
               </AlertBox>
             </Card>
+            <PickupPeopleCard studentId={profileStu.id} onOpen={() => onNav('pickup')} />
+            </div>
           ) : profileTab === 'card' ? (
             <Card>
               <div className="flex items-start flex-wrap gap-6">
@@ -1732,7 +1736,11 @@ export function AdminViews({ screen, data, onNav, onReload, onToast }) {
 
   /* =================== GATE SCANNER =================== */
   if (screen === 'gate') {
-    return <GateView embedded data={data} onReload={onReload} onToast={onToast} />;
+    return <GateView embedded data={data} onReload={onReload} onToast={onToast} onOpenPickup={() => onNav('pickup')} />;
+  }
+
+  if (screen === 'pickup') {
+    return <PickupView data={data} onToast={onToast} />;
   }
 
   /* =================== CALENDAR & EVENTS =================== */

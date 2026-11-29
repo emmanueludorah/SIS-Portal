@@ -3,7 +3,7 @@ import {
   Activity, Award, BarChart3, Bell, BookOpen, Building2, CalendarDays,
   CheckCircle2, ClipboardCheck, CreditCard, GraduationCap, IdCard,
   LayoutDashboard, LogOut, Menu, Monitor, PenLine, QrCode, ScrollText,
-  Settings, UserCircle, Users, X, ArrowUpCircle, MessageSquareText, LifeBuoy, Megaphone
+  Settings, UserCircle, Users, X, ArrowUpCircle, MessageSquareText, LifeBuoy, Megaphone, ShieldCheck
 } from 'lucide-react';
 import { ROLE_LABEL, fmtDay, fmtWhen } from '../lib/format';
 
@@ -23,6 +23,7 @@ const NAV_ICONS = {
   idcards: IdCard,
   attendance: ClipboardCheck,
   gate: QrCode,
+  pickup: ShieldCheck,
   events: CalendarDays,
   notifications: Bell,
   reports: BarChart3,
