@@ -7,7 +7,8 @@ const crypto = require('node:crypto');
 const { FEATURES, PLAN_RANK, featuresOf, DB_FILE, db, one, all, run, tx, hashPw, checkPw, seed, ymd, hhmm, pad, EARLY_CHILDHOOD, PRIMARY, JUNIOR, SENIOR, SS_COMMON, SS_SCIENCE, SS_ARTS, SS_COMMERCIAL, subjectsOf, PLANS, DEFAULT_SETTINGS } = require('./db');
 
 const PORT = process.env.PORT !== undefined ? +process.env.PORT : 5173;
-const HOST = process.env.HOST || '127.0.0.1';
+// On a hosting platform (NODE_ENV=production) listen on every network interface so the platform can reach the app
+const HOST = process.env.HOST || (process.env.NODE_ENV === 'production' ? '0.0.0.0' : '127.0.0.1');
 const PUBLIC_URL = (process.env.PUBLIC_URL || `http://localhost:${PORT}`).replace(/\/$/, '');
 const WEBHOOK = process.env.NOTIFY_WEBHOOK_URL || '';           // optional: POST {channel,to,subject,body} to an SMS/email relay
 const GOOGLE_CLIENT_ID = process.env.GOOGLE_CLIENT_ID || '';
@@ -22,7 +23,24 @@ const IDLE_MS = 30 * 60000, MAX_SESSION_MS = 12 * 3600000;
 const STATIC = path.join(__dirname, '..', 'dist');
 const STARTED = Date.now();
 
-if (seed()) console.log('Database created and seeded with sample data.');
+/*
+ * First run. Locally the database fills with the demo schools (password demo1234).
+ * On a live server (NODE_ENV=production) there is NO demo data, because demo1234 is public:
+ * set SUPER_ADMIN_EMAIL and SUPER_ADMIN_PASSWORD and that Super Admin is created instead.
+ * SEED_DEMO=1 forces the demo data (only for a public demo site with nothing real on it).
+ */
+const LIVE = process.env.NODE_ENV === 'production';
+if (!LIVE || process.env.SEED_DEMO === '1') {
+  if (seed()) console.log('Database created and seeded with sample data.');
+} else if (!one("SELECT id FROM users WHERE role='super' LIMIT 1")) {
+  const email = String(process.env.SUPER_ADMIN_EMAIL || '').trim().toLowerCase(), pw = String(process.env.SUPER_ADMIN_PASSWORD || '');
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || pw.length < 10 || !/\d/.test(pw) || !/[a-z]/i.test(pw)) {
+    console.error('No Super Admin yet. Set SUPER_ADMIN_EMAIL and SUPER_ADMIN_PASSWORD (10+ characters, with letters and a number), then restart.');
+  } else {
+    run("INSERT INTO users(school_id,name,email,role,status,pw_hash,created) VALUES(NULL,'Super Admin',?,'super','Active',?,?)", email, hashPw(pw), new Date().toISOString());
+    console.log(`Super Admin created for ${email}. You can remove SUPER_ADMIN_PASSWORD from the settings now.`);
+  }
+}
 
 /* ======================= helpers ======================= */
 class HttpError extends Error { constructor(status, msg, extra) { super(msg); this.status = status; this.extra = extra; } }

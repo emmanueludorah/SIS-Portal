@@ -32,7 +32,27 @@ npm run dev:server   # terminal 1
 npm run dev          # terminal 2 -> http://localhost:5174
 ```
 
-On first run, `data/sis.db` is created and seeded with sample data automatically.
+On first run (locally), `data/sis.db` is created and seeded with sample data automatically. On a live server it is not: see *Deploy on Railway*.
+
+## Deploy on Railway (live server)
+
+SIS is one Node server that also serves the screens, with a SQLite database and uploaded photos on disk. Vercel can only host the screens, so **sign-in does not work on Vercel**. Railway runs the whole app.
+
+1. **New project → Deploy from GitHub repo →** pick this repo. Railway finds `railway.json` and builds with the `Dockerfile`.
+2. **Add a volume** to the service with mount path **`/data`**. The database (`/data/sis.db`) and photos (`/data/uploads`) live there, so they survive every redeploy.
+3. **Variables:**
+   - `SUPER_ADMIN_EMAIL`: your email. On first start this becomes the Super Admin.
+   - `SUPER_ADMIN_PASSWORD`: 10+ characters with letters and a number. Remove it after the first successful sign-in.
+   - `PUBLIC_URL`: the site address, e.g. `https://sis-production.up.railway.app` or your own domain. It's used in emailed links and makes the sign-in cookie secure.
+   - Optional: `PAYSTACK_SECRET_KEY`, `GOOGLE_CLIENT_ID`, `NOTIFY_WEBHOOK_URL` (see Environment variables).
+   - `NODE_ENV=production` and `SIS_DB=/data/sis.db` are already set in the Dockerfile.
+4. **Settings → Networking → Generate domain** (or add your own domain), then set `PUBLIC_URL` to it.
+5. Open the site and sign in with the Super Admin details. Onboard schools from **Super Admin → Schools**.
+
+Safety on a live server (`NODE_ENV=production`):
+- The demo schools and the public `demo1234` accounts are **not** created. `SEED_DEMO=1` forces them, but only use it for a public demo site with nothing real on it.
+- Dev mode is always off.
+- Every merge to `main` redeploys automatically. Back up the `/data` volume regularly (Railway volume backups).
 
 ## Demo accounts (password: `demo1234`)
 
@@ -49,6 +69,7 @@ On first run, `data/sis.db` is created and seeded with sample data automatically
 - `HOST` — Bind address (default `127.0.0.1`)
 - `PUBLIC_URL` — Base URL used in password reset and invitation links (default `http://localhost:5173`)
 - `SIS_DB` — Path to the SQLite database file (default `data/sis.db`)
+- `SUPER_ADMIN_EMAIL`, `SUPER_ADMIN_PASSWORD` — On a live server (`NODE_ENV=production`) with no Super Admin yet, this account is created on start. Demo data is never created there unless `SEED_DEMO=1`.
 - `NOTIFY_WEBHOOK_URL` — Optional HTTP endpoint that receives `{ channel, to, subject, body }` JSON `POST` requests for SMS/email delivery. When unset, messages are printed to the server console and reset/invite links are shown in development mode.
 - `DEV_MODE` — Set to `1` to turn on dev mode (see above). Off by default.
 - `NODE_ENV` — Set to `production` on live servers. This also forces dev mode off.
