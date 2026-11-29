@@ -54,6 +54,20 @@ On first run, `data/sis.db` is created and seeded with sample data automatically
 - `NODE_ENV` — Set to `production` on live servers. This also forces dev mode off.
 - `UPLOAD_DIR` — Folder for uploaded photos and logos. Default: `data/uploads` next to the database.
 - `PAYSTACK_SECRET_KEY` — Your Paystack secret key (`sk_live_...` or `sk_test_...`). Turns on online invoice payments for schools.
+- `GOOGLE_CLIENT_ID` — Your Google OAuth Client ID. Turns on the real "Sign in with Google" button (see below).
+
+## Google sign-in
+
+Schools can sign up and sign in with their Google account. Google shows its own account picker, and the server checks the sign-in with Google before letting anyone in.
+
+1. Open [Google Cloud Console](https://console.cloud.google.com/) → **APIs & Services** → **Credentials**.
+2. If asked, set up the **OAuth consent screen**: app name "SIS", your support email, then publish it.
+3. Click **Create credentials** → **OAuth client ID** → type **Web application**.
+4. Under **Authorized JavaScript origins**, add your site, e.g. `https://sis.yourdomain.com`, and `http://localhost:5173` for testing on your laptop. No redirect URI is needed.
+5. Copy the **Client ID** (it ends in `.apps.googleusercontent.com`) and set it on the server as `GOOGLE_CLIENT_ID`. The client secret is not needed.
+6. Restart the server. The Google buttons now open Google's account picker.
+
+Without `GOOGLE_CLIENT_ID`, dev mode shows a simple form where you type a Gmail address, which is handy for testing. Live servers without it show a message asking people to use email instead.
 
 ## Photos and logos
 

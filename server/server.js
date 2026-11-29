@@ -11,7 +11,8 @@ const HOST = process.env.HOST || '127.0.0.1';
 const PUBLIC_URL = (process.env.PUBLIC_URL || `http://localhost:${PORT}`).replace(/\/$/, '');
 const WEBHOOK = process.env.NOTIFY_WEBHOOK_URL || '';           // optional: POST {channel,to,subject,body} to an SMS/email relay
 const GOOGLE_CLIENT_ID = process.env.GOOGLE_CLIENT_ID || '';
-const GOOGLE_CLIENT_SECRET = process.env.GOOGLE_CLIENT_SECRET || '';
+const GOOGLE_CLIENT_SECRET = process.env.GOOGLE_CLIENT_SECRET || ''; // not needed for "Sign in with Google" (ID tokens)
+const GOOGLE_TOKENINFO_URL = process.env.GOOGLE_TOKENINFO_URL || 'https://oauth2.googleapis.com/tokeninfo';
 // Dev mode is OFF unless you ask for it (npm run dev:server / npm run demo, or DEV_MODE=1) and never runs with NODE_ENV=production.
 // In dev mode, reset/invite links are shown in the UI and Google sign-in can be simulated without real Google keys.
 const DEV_MODE = (process.env.DEV_MODE === '1' || process.argv.includes('--dev')) && process.env.NODE_ENV !== 'production';
@@ -130,7 +131,7 @@ route('GET', '/api/auth/config', null, () => ({
   devLinks: DEV_LINKS,
   devGoogle: DEV_MODE && !GOOGLE_CLIENT_ID,
   trialDays: billing.getSettings().trialDays,
-  googleOAuthEnabled: Boolean(GOOGLE_CLIENT_ID && GOOGLE_CLIENT_SECRET),
+  googleOAuthEnabled: Boolean(GOOGLE_CLIENT_ID),
   googleClientId: GOOGLE_CLIENT_ID,
   plans: PLANS
 }));
@@ -209,19 +210,34 @@ route('POST', '/api/auth/signup', null, ({ body, res }) => {
     name: body.name, email: body.email, pwHash: hashPw(body.password), authProvider: 'email', res
   });
 });
+/* Check a Google ID token (from the "Sign in with Google" button) with Google, and return the verified
+   email and name. Rejects tokens made for another app, unverified emails and expired tokens. */
+async function verifyGoogleCredential(credential) {
+  let info;
+  try {
+    const resp = await fetch(GOOGLE_TOKENINFO_URL + '?id_token=' + encodeURIComponent(String(credential)), { signal: AbortSignal.timeout(8000) });
+    if (!resp.ok) fail(401, 'Google could not confirm this sign-in. Please try again.');
+    info = await resp.json();
+  } catch (e) {
+    if (e.status) throw e;
+    fail(503, 'Could not reach Google to confirm your sign-in. Check your connection and try again.');
+  }
+  const verified = info.email_verified === true || info.email_verified === 'true';
+  if (info.aud !== GOOGLE_CLIENT_ID) fail(401, 'This Google sign-in was not made for SIS.');
+  if (!['accounts.google.com', 'https://accounts.google.com'].includes(info.iss)) fail(401, 'This Google sign-in could not be confirmed.');
+  if (info.exp && Number(info.exp) * 1000 < Date.now()) fail(401, 'This Google sign-in has expired. Please try again.');
+  if (!verified || !isEmail(info.email)) fail(401, 'Your Google email address is not verified.');
+  const email = String(info.email).toLowerCase();
+  return { email, name: str(info.name || email.split('@')[0], 100) };
+}
 route('POST', '/api/auth/google', null, async ({ body, res }) => {
   const intent = body.intent === 'signup' ? 'signup' : 'signin';
   let email = '';
   let name = '';
-  if (GOOGLE_CLIENT_ID && body.credential) {
-    const resp = await fetch('https://oauth2.googleapis.com/tokeninfo?id_token=' + encodeURIComponent(String(body.credential)));
-    if (!resp.ok) fail(401, 'Google verification failed.');
-    const info = await resp.json();
-    if (info.aud !== GOOGLE_CLIENT_ID || info.email_verified !== 'true' || !isEmail(info.email)) {
-      fail(401, 'Unverified Google account.');
-    }
-    email = String(info.email).toLowerCase();
-    name = str(info.name || body.name || email.split('@')[0], 100);
+  if (GOOGLE_CLIENT_ID) {
+    if (!body.credential) fail(400, 'Use the Sign in with Google button to continue.');
+    ({ email, name } = await verifyGoogleCredential(body.credential));
+    if (intent === 'signup' && str(body.name, 100).length >= 2) name = str(body.name, 100); // the name they typed for the school account
   } else if (DEV_MODE && !GOOGLE_CLIENT_ID) {
     email = str(body.email, 160).toLowerCase();
     name = str(body.name || email.split('@')[0], 100);
@@ -1265,8 +1281,8 @@ setInterval(jobs, 60000).unref(); setTimeout(jobs, 3000).unref();
 
 /* ======================= http server ======================= */
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.png': 'image/png', '.ico': 'image/x-icon', '.json': 'application/json', '.webmanifest': 'application/manifest+json', '.xlsx': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', '.csv': 'text/csv; charset=utf-8' };
-const SEC_HEADERS = { 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'same-origin', 'X-Frame-Options': 'DENY',
-  'Content-Security-Policy': "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data: blob:; media-src 'self' blob:; connect-src 'self'; frame-ancestors 'none'" };
+const SEC_HEADERS = { 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'strict-origin-when-cross-origin', 'X-Frame-Options': 'DENY',
+  'Content-Security-Policy': "default-src 'self'; script-src 'self' https://accounts.google.com/gsi/client; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com https://accounts.google.com/gsi/style; font-src https://fonts.gstatic.com; img-src 'self' data: blob: https://*.googleusercontent.com; media-src 'self' blob:; connect-src 'self' https://accounts.google.com/gsi/; frame-src https://accounts.google.com/gsi/; frame-ancestors 'none'" };
 function sendJson(res, status, obj) { const b = JSON.stringify(obj); res.writeHead(status, Object.assign({ 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' }, SEC_HEADERS)); res.end(b); }
 function readRaw(req) {
   return new Promise((resolve, reject) => { let size = 0; const chunks = []; req.on('data', c => { size += c.length; if (size > 1e6) { reject(new HttpError(413, 'Request too large.')); req.destroy(); } else chunks.push(c); });

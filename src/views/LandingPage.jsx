@@ -7,6 +7,7 @@ import { api } from '../lib/api';
 import { TERM_NAMES, isEmail, naira, pwChecklist, sessionNow, termNow } from '../lib/format';
 import { AlertBox, Field, Modal, PasswordRules, inputCls } from '../components/ui';
 import { coloursFromImage } from '../components/ReportCardSheet';
+import { GoogleSignInButton, readGoogleCredential } from '../components/GoogleSignIn';
 
 /* ------------------------------------------------------------------ data */
 const NAV_ITEMS = [['platform', 'Platform'], ['roles', 'Roles'], ['pricing', 'Pricing'], ['about', 'Why SIS'], ['contact', 'Contact']];
@@ -366,6 +367,7 @@ export function LandingPage({ authConfig, onOpenAuth, onSignedIn, onToast }) {
   const [regErrs, setRegErrs] = useState({});
   const [regBusy, setRegBusy] = useState(false);
   const [googleOpen, setGoogleOpen] = useState(false);
+  const [gCred, setGCred] = useState(null); // live Google: { credential, picture }
   const [gForm, setGForm] = useState({ email: '', name: '', schoolName: '', city: '', plan: 'Standard', term: termNow(), terms: false });
   const [gErrs, setGErrs] = useState({});
   const [contact, setContact] = useState({ name: '', email: '', schoolName: '', phone: '', message: '' });
@@ -442,7 +444,7 @@ export function LandingPage({ authConfig, onOpenAuth, onSignedIn, onToast }) {
   const submitGoogleSignup = async e => {
     e.preventDefault();
     const err = {};
-    if (!isEmail(gForm.email.trim())) err.email = 'Enter a valid Gmail or Google email address.';
+    if (!gCred && !isEmail(gForm.email.trim())) err.email = 'Enter a valid Gmail or Google email address.';
     if (gForm.schoolName.trim().length < 2) err.schoolName = 'Enter your school name.';
     if (gForm.name.trim().length < 2) err.name = 'Enter your full name.';
     if (!gForm.terms) err.terms = 'Accept the terms to continue.';
@@ -452,14 +454,14 @@ export function LandingPage({ authConfig, onOpenAuth, onSignedIn, onToast }) {
     try {
       const col = reg.logo ? await coloursFromImage(reg.logo) : null;
       const r = await api('POST', '/api/auth/google', {
-        intent: 'signup', email: gForm.email.trim(), name: gForm.name.trim(), schoolName: gForm.schoolName.trim(),
+        intent: 'signup', credential: gCred?.credential, email: gForm.email.trim(), name: gForm.name.trim(), schoolName: gForm.schoolName.trim(),
         city: gForm.city.trim(), plan: gForm.plan, term: gForm.term, logo: reg.logo, reportColor: col?.main, reportAccent: col?.accent, terms: true
       });
       setGoogleOpen(false);
       await onSignedIn(r.user);
       onToast(`School account created with Google (${r.user.email})`);
     } catch (ex) {
-      setGErrs({ top: ex.message });
+      setGErrs({ top: ex.status === 401 && gCred ? `${ex.message} Close this window and choose Sign up with Google again.` : ex.message });
     } finally {
       setRegBusy(false);
     }
@@ -799,10 +801,24 @@ export function LandingPage({ authConfig, onOpenAuth, onSignedIn, onToast }) {
           <div data-reveal className="lp-reveal rounded-3xl bg-white border border-[#E4EBF2] p-8 max-sm:p-5">
             <form onSubmit={submitRegister} noValidate className="flex flex-col gap-4">
               {regErrs.top ? <AlertBox kind="bad" title="Could not create your school">{regErrs.top}</AlertBox> : null}
-              <button type="button" onClick={() => setGoogleOpen(true)} className="h-12 rounded-full border border-[#D5DFEA] bg-white hover:bg-[#F2F5F7] flex items-center justify-center gap-3 text-[14px] font-semibold">
+              {authConfig?.googleClientId && !authConfig?.devGoogle ? (
+                <GoogleSignInButton
+                  clientId={authConfig.googleClientId}
+                  text="signup_with"
+                  onCredential={credential => {
+                    const g = readGoogleCredential(credential);
+                    setGCred({ credential, picture: g.picture });
+                    setGErrs({});
+                    setGForm(f => ({ ...f, email: g.email, name: reg.name.trim() || g.name, schoolName: f.schoolName || reg.schoolName, city: f.city || reg.city, plan: reg.plan, term: reg.term }));
+                    setGoogleOpen(true);
+                  }}
+                />
+              ) : (
+              <button type="button" onClick={() => { setGCred(null); setGoogleOpen(true); }} className="h-12 rounded-full border border-[#D5DFEA] bg-white hover:bg-[#F2F5F7] flex items-center justify-center gap-3 text-[14px] font-semibold">
                 <svg width="18" height="18" viewBox="0 0 48 48" aria-hidden="true"><path fill="#FFC107" d="M43.6 20.5H42V20H24v8h11.3C33.7 32.7 29.2 36 24 36c-6.6 0-12-5.4-12-12s5.4-12 12-12c3.1 0 5.9 1.2 8 3.1l5.7-5.7C34 6.1 29.3 4 24 4 12.9 4 4 12.9 4 24s8.9 20 20 20 20-8.9 20-20c0-1.3-.1-2.4-.4-3.5z" /><path fill="#FF3D00" d="M6.3 14.7l6.6 4.8C14.7 15.1 19 12 24 12c3.1 0 5.9 1.2 8 3.1l5.7-5.7C34 6.1 29.3 4 24 4 16.3 4 9.7 8.3 6.3 14.7z" /><path fill="#4CAF50" d="M24 44c5.2 0 9.9-2 13.4-5.2l-6.2-5.2C29.2 35.1 26.7 36 24 36c-5.2 0-9.6-3.3-11.3-7.9l-6.5 5C9.5 39.6 16.2 44 24 44z" /><path fill="#1976D2" d="M43.6 20.5H42V20H24v8h11.3c-.8 2.3-2.3 4.2-4.1 5.6l6.2 5.2C37 39.2 44 34 44 24c0-1.3-.1-2.4-.4-3.5z" /></svg>
                 Sign up with Google
               </button>
+              )}
               <div className="flex items-center gap-3 lp-mono text-[9px]! text-[#A5B2C1]"><span className="flex-1 h-px bg-[#E4EBF2]" />or with email<span className="flex-1 h-px bg-[#E4EBF2]" /></div>
               <Field label="School name *" id="lp-sname" error={regErrs.schoolName}>
                 <input id="lp-sname" placeholder="e.g. Royal Crown Academy" className={inputCls(regErrs.schoolName)} value={reg.schoolName} onChange={e => setReg(f => ({ ...f, schoolName: e.target.value }))} />
@@ -958,13 +974,20 @@ export function LandingPage({ authConfig, onOpenAuth, onSignedIn, onToast }) {
       </footer>
 
       {/* ================= Google sign-up ================= */}
-      <Modal open={googleOpen} onClose={() => !regBusy && setGoogleOpen(false)} title="Register school with Google">
+      <Modal open={googleOpen} onClose={() => !regBusy && setGoogleOpen(false)} title={gCred ? 'Finish setting up your school' : 'Register school with Google'}>
         <form onSubmit={submitGoogleSignup} noValidate className="flex flex-col gap-3.5">
           {authConfig?.devGoogle ? <AlertBox kind="info" title="Local Google Sign-In">Enter your Gmail account details below to create a school locally.</AlertBox> : null}
           {gErrs.top ? <AlertBox kind="bad" title="Could not continue">{gErrs.top}</AlertBox> : null}
-          <Field label="Google / Gmail address *" id="lpg-em" error={gErrs.email}>
-            <input id="lpg-em" type="email" placeholder="yourschool@gmail.com" className={inputCls(gErrs.email)} value={gForm.email} onChange={e => setGForm(f => ({ ...f, email: e.target.value }))} />
-          </Field>
+          {gCred ? (
+            <div className="flex items-center gap-3 p-3 rounded-xl border border-[#E4EBF2] bg-[#F2F5F7]">
+              {gCred.picture ? <img src={gCred.picture} alt="" className="w-9 h-9 rounded-full" referrerPolicy="no-referrer" /> : null}
+              <div className="min-w-0"><div className="text-[12px] text-[#5B6B80]">Signed in with Google as</div><strong className="block truncate">{gForm.email}</strong></div>
+            </div>
+          ) : (
+            <Field label="Google / Gmail address *" id="lpg-em" error={gErrs.email}>
+              <input id="lpg-em" type="email" placeholder="yourschool@gmail.com" className={inputCls(gErrs.email)} value={gForm.email} onChange={e => setGForm(f => ({ ...f, email: e.target.value }))} />
+            </Field>
+          )}
           <Field label="Your full name *" id="lpg-name" error={gErrs.name}>
             <input id="lpg-name" placeholder="e.g. Mr. Musa Ibrahim" className={inputCls(gErrs.name)} value={gForm.name} onChange={e => setGForm(f => ({ ...f, name: e.target.value }))} />
           </Field>
