@@ -135,7 +135,6 @@ const FEATURE_ROUTES = [
   [/^\/api\/(pickup\/|settings\/pickup$)/, 'pickup'],
   [/^\/api\/(gate\/|cards\/)/, 'gate'],
   [/^\/api\/(exams|attempts|questions)(\/|$)/, 'cbt'],
-  [/^\/api\/students\/import/, 'import'],
   [/^\/api\/profile-links(\/|$)/, 'parentLinks'],
   [/^\/api\/(settings\/notifications$|notifications\/)/, 'alerts']
 ];
@@ -145,7 +144,7 @@ const hasFeature = (s, k) => !!s && featuresOf(s.plan).includes(k);
 function needFeature(s, k) {
   if (hasFeature(s, k)) return;
   const [plan, label] = FEATURES[k];
-  fail(403, `${label} ${/s$/.test(label) && !/import$/.test(label) ? 'are' : 'is'} part of the ${plan} plan. The School Admin can change plan on the Billing page.`, { upgrade: plan, feature: k });
+  fail(403, `${label} ${/s$/.test(label) ? 'are' : 'is'} part of the ${plan} plan. The School Admin can change plan on the Billing page.`, { upgrade: plan, feature: k });
 }
 const own = (row, u) => { if (!row || row.school_id !== u.school_id) fail(404, 'Not found.'); return row; };
 

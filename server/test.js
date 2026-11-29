@@ -37,13 +37,6 @@ async function loginAs(email) {
   return r.cookie.split(';')[0];
 }
 
-// Run a step as if the school were on Premium (for tests about other things that use Premium features)
-async function asPremium(schoolId, fn) {
-  const was = dbm.one('SELECT plan FROM schools WHERE id=?', schoolId).plan;
-  dbm.run("UPDATE schools SET plan='Premium' WHERE id=?", schoolId);
-  try { return await fn(); } finally { dbm.run('UPDATE schools SET plan=? WHERE id=?', was, schoolId); }
-}
-
 describe('SIS full-stack integration', () => {
   before(async () => {
     await new Promise(resolve => {
@@ -740,13 +733,10 @@ describe('SIS full-stack integration', () => {
 
   it('imports students from a spreadsheet with row-by-row checks', async () => {
     const adminCookie = await loginAs('admin@greenfield.sch');
-    // bulk import is a Premium feature: Standard schools are told which plan they need, then upgrade
-    const locked = await req('POST', '/api/students/import', { rows: [] }, adminCookie);
-    assert.equal(locked.status, 403);
-    assert.equal(locked.json.upgrade, 'Premium');
+    // Greenfield moves to Premium (safe pick-up is tested later); import itself works on every plan
     const up = await req('POST', '/api/billing/plan', { plan: 'Premium' }, adminCookie);
     assert.equal(up.status, 200);
-    assert.ok(up.json.features.includes('import') && up.json.features.includes('pickup'));
+    assert.ok(up.json.features.includes('pickup') && !up.json.features.includes('import'));
     const rows = [
       { _row: 2, firstName: 'Ifeoma', surname: 'Nwankwo', gender: 'F', dob: '2013-02-14', cls: 'JSS 1A', guardianName: 'Mrs. Nwankwo', guardianPhone: '8031112222', guardianEmail: 'nwankwo@example.com' },
       { _row: 3, firstName: 'Musa', surname: 'Bello', gender: 'male', cls: 'JSS 4Z', guardianName: 'Mr. Bello', guardianPhone: '08051112222' },
@@ -913,8 +903,7 @@ describe('SIS full-stack integration', () => {
     assert.ok(gen.json.skipped.some(x => x.school === 'Billing Test College' && x.reason.startsWith('Already invoiced')));
 
     // a student who joins in Term 2 is billed one term as a late addition on the next invoice
-    const btc = dbm.one("SELECT id FROM schools WHERE name='Billing Test College'").id;
-    const imp = await asPremium(btc, () => req('POST', '/api/students/import', { rows: [{ firstName: 'Dayo', surname: 'Late', gender: 'M', cls: 'JSS 2A', guardianName: 'Mr. Late', guardianPhone: '08031110009' }] }, admin));
+    const imp = await req('POST', '/api/students/import', { rows: [{ firstName: 'Dayo', surname: 'Late', gender: 'M', cls: 'JSS 2A', guardianName: 'Mr. Late', guardianPhone: '08031110009' }] }, admin);
     assert.equal(imp.json.created, 1);
     assert.equal((await req('POST', '/api/promotion', { classTargets: { 'JSS 2A': 'JSS 3A' }, decisions: {} }, admin)).status, 200);
     gen = await req('POST', '/api/invoices/generate', {}, sup);
@@ -946,7 +935,7 @@ describe('SIS full-stack integration', () => {
     let ad = await req('GET', '/api/data', undefined, admin);
     assert.equal(ad.json.trial.daysLeft, 30);
     assert.equal(ad.json.billingAlert.trial, true);
-    assert.equal((await asPremium(sch.id, () => req('POST', '/api/students/import', { rows: [kid('Amara', '08032220001'), kid('Bisi', '08032220002')] }, admin))).json.created, 2);
+    assert.equal((await req('POST', '/api/students/import', { rows: [kid('Amara', '08032220001'), kid('Bisi', '08032220002')] }, admin)).json.created, 2);
 
     // reminders 7 days and 1 day before the end (each sent once)
     await billing.runDaily({ date: billing.addDays(sch.trial_ends, -7), force: true });
@@ -978,7 +967,7 @@ describe('SIS full-stack integration', () => {
     // a school can pay during the trial to become Active straight away
     const early = await onboard('Early Bird School', 'admin@earlybird.sch', 'Standard');
     assert.equal((await req('POST', '/api/billing/activate', {}, early.cookie)).status, 400); // no students yet
-    await asPremium(early.sch.id, () => req('POST', '/api/students/import', { rows: [kid('Dayo', '08032220004')] }, early.cookie));
+    await req('POST', '/api/students/import', { rows: [kid('Dayo', '08032220004')] }, early.cookie);
     const act = await req('POST', '/api/billing/activate', {}, early.cookie);
     assert.deepEqual([act.status, act.json.amount], [200, 1500]);
     assert.equal((await req('POST', `/api/billing/invoices/${act.json.invoiceId}/simulate`, {}, early.cookie)).status, 200);
@@ -1333,6 +1322,9 @@ describe('SIS full-stack integration', () => {
     assert.equal((await req('GET', '/api/profile-links', undefined, admin)).status, 403);
     assert.equal((await req('PUT', '/api/settings/notifications', {}, admin)).status, 403);
     assert.equal((await req('GET', '/api/pickup/today', undefined, admin)).status, 403);
+    // Excel import works on every plan, including Basic
+    const imp = await req('POST', '/api/students/import', { rows: [{ firstName: 'Tolu', surname: 'Basic', gender: 'F', cls: 'JSS 1A', guardianName: 'Mrs. Basic', guardianPhone: '08031119999' }] }, admin);
+    assert.equal(imp.status, 200, JSON.stringify(imp.json));
     // the class register still works on Basic, but no SMS goes out
     const before = dbm.one('SELECT COUNT(*) n FROM notifications WHERE school_id=?', sch).n;
     const cls = dbm.one('SELECT class_name FROM students WHERE id=?', cid).class_name;

@@ -146,9 +146,9 @@ Schools pay their plan price for each active student, **once per term** or **onc
 
 | Plan | Price per student / term | Includes |
 |---|---|---|
-| Basic | ₦900 | Student, staff and class records; score entry and result approvals; report cards in school colours; early-years skill ratings; class register; student portal; calendar; promotion |
+| Basic | ₦900 | Student, staff and class records; Excel bulk import; score entry and result approvals; report cards in school colours; early-years skill ratings; class register; student portal; calendar; promotion |
 | Standard | ₦1,500 | Everything in Basic + QR ID cards and gate scanner, parent SMS and email alerts, CBT exams, parent profile links |
-| Premium | ₦1,800 | Everything in Standard + safe pick-up, Excel bulk import, priority support |
+| Premium | ₦1,800 | Everything in Standard + safe pick-up, priority support |
 
 - **Plan features are enforced.** Screens that aren't in a school's plan show a lock in the menu and an upgrade page; the server refuses those actions with a message naming the plan needed. On Basic no parent SMS or email is sent.
 - **Changing plan:** the School Admin can upgrade or move down from **Billing → Your plan** (Super Admin can change it from the school's details). It applies straight away; the next invoice uses the new price. Moving down keeps all data.

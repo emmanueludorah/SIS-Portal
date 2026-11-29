@@ -3,7 +3,7 @@ export const PLAN_LIST = [
   {
     name: 'Basic', price: 900, badge: 'Results & records',
     desc: 'For schools that want results, report cards and records done properly, without gate scanning or SMS.',
-    features: ['Student, staff and class records', 'Teacher score entry and result approvals', 'Report cards in your school colours', 'Early-years skill-rating report cards', 'Class register for form teachers', 'Student portal, calendar and promotion']
+    features: ['Student, staff and class records', 'Excel bulk student import', 'Teacher score entry and result approvals', 'Report cards in your school colours', 'Early-years skill-rating report cards', 'Class register for form teachers', 'Student portal, calendar and promotion']
   },
   {
     name: 'Standard', price: 1500, popular: true, badge: 'Most popular',
@@ -12,8 +12,8 @@ export const PLAN_LIST = [
   },
   {
     name: 'Premium', price: 1800, badge: 'Safety & scale',
-    desc: 'For nursery, primary and large schools that need child safety at home time and fast onboarding.',
-    features: ['Everything in Standard', 'Safe pick-up with photo checks and pick-up cards', 'Excel bulk student import', 'Priority support desk']
+    desc: 'For nursery and primary schools that need child safety at home time, with support that answers first.',
+    features: ['Everything in Standard', 'Safe pick-up with photo checks and pick-up cards', 'Priority support desk']
   }
 ];
 
@@ -25,7 +25,6 @@ export const FEATURE_INFO = {
   cbt: ['Standard', 'CBT exams', 'Question banks, timed exams with autosave and tab-switch warnings. Objective questions mark themselves.'],
   parentLinks: ['Standard', 'Parent profile links', 'Send each parent a private link to add their child’s photo and details from their phone.'],
   pickup: ['Premium', 'Safe pick-up', 'Parents choose who can collect their child. Staff check the photo before releasing, and the parent gets an SMS.'],
-  import: ['Premium', 'Excel bulk student import', 'Add your whole school from one spreadsheet, with row-by-row checks.'],
   priority: ['Premium', 'Priority support', 'Your support requests are answered first.']
 };
 export const canUse = (data, k) => !data || !Array.isArray(data.features) || data.features.includes(k);

@@ -75,7 +75,7 @@ const subjectsOf = (c, dept) => {
   }
   return JUNIOR;
 };
-const PLANS = [['Basic', 900, 'Records, results and report cards'], ['Standard', 1500, 'Basic + gate attendance, parent alerts, CBT'], ['Premium', 1800, 'Standard + safe pick-up, bulk import, priority support']];
+const PLANS = [['Basic', 900, 'Records, Excel import, results and report cards'], ['Standard', 1500, 'Basic + gate attendance, parent alerts, CBT'], ['Premium', 1800, 'Standard + safe pick-up, priority support']];
 // Paid features and the lowest plan that includes them. Everything not listed here is in every plan.
 const FEATURES = {
   gate: ['Standard', 'QR ID cards and gate scanner'],
@@ -83,7 +83,6 @@ const FEATURES = {
   cbt: ['Standard', 'CBT exams'],
   parentLinks: ['Standard', 'Parent profile links'],
   pickup: ['Premium', 'Safe pick-up'],
-  import: ['Premium', 'Excel bulk student import'],
   priority: ['Premium', 'Priority support']
 };
 const PLAN_RANK = { Basic: 0, Standard: 1, Premium: 2 };

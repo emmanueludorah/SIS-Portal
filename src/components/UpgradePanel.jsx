@@ -14,7 +14,7 @@ export function UpgradePanel({ feature, current, onNav, compact = false }) {
         <span className="w-11 h-11 rounded-xl bg-sis-navy text-white flex items-center justify-center flex-none"><Lock size={20} /></span>
         <div className="min-w-0">
           <div className="text-[11px] font-extrabold uppercase tracking-[0.12em] text-sis-blue-hover">{plan} plan</div>
-          <h2 className="text-[20px] font-bold text-sis-navy leading-7">{title} {/s$/.test(title) && !/import$/.test(title) ? 'are' : 'is'} not in your plan</h2>
+          <h2 className="text-[20px] font-bold text-sis-navy leading-7">{title} {/s$/.test(title) ? 'are' : 'is'} not in your plan</h2>
           <p className="text-[14px] text-[#4A5C73] mt-1">{desc}</p>
         </div>
       </div>

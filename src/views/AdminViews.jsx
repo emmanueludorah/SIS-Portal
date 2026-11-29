@@ -885,7 +885,7 @@ export function AdminViews({ screen, data, onNav, onReload, onToast }) {
           actions={
             <div className="flex gap-2 flex-wrap">
               <Button variant="secondary" onClick={() => (canUse(data, 'parentLinks') ? setLinksOpen(true) : setUpgrade('parentLinks'))}>Parent links{canUse(data, 'parentLinks') ? null : <Lock size={14} className="opacity-60" />}</Button>
-              <Button variant="secondary" onClick={() => (canUse(data, 'import') ? setImportOpen(true) : setUpgrade('import'))}>Import from Excel{canUse(data, 'import') ? null : <Lock size={14} className="opacity-60" />}</Button>
+              <Button variant="secondary" onClick={() => setImportOpen(true)}>Import from Excel</Button>
               <Button onClick={() => openAddStudent()}>Register student</Button>
             </div>
           }
