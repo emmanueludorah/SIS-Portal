@@ -707,7 +707,7 @@ export function SuperViews({ screen, data, onNav, onReload, onToast }) {
     <>
       <PageHead title="Platform overview" sub={`All schools on SIS · ${fmtDate(new Date())}`} />
       {bad.length ? (
-        <AlertBox kind="warn" title={`${bad.map(s => s[0]).join(', ')} ${bad.length > 1 ? 'are' : 'is'} ${bad[0][1].toLowerCase()}`}>
+        <AlertBox kind="warn" label="Service status" title={`${bad.map(s => s[0]).join(', ')} ${bad.length > 1 ? 'are' : 'is'} ${bad[0][1].toLowerCase()}`}>
           Attendance records are unaffected.{' '}
           <button type="button" onClick={() => onNav('health')} className="text-sis-azure hover:text-sis-azure-hover underline">
             View service health

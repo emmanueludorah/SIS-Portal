@@ -84,7 +84,7 @@ function PickupSection({ token, first }) {
             </div>
           ))}
         </div>
-      ) : <p className="text-[13px] text-[#8A5300] bg-[#FFF6E5] rounded-lg px-3 py-2.5">Nobody is on the list yet. Add yourself and anyone else who collects {first}, like a driver or grandparent.</p>}
+      ) : <AlertBox kind="warn" label={null} title="Nobody is on the list yet">Add yourself and anyone else who collects {first}, like a driver or grandparent.</AlertBox>}
       {msg ? <p className="text-[13px] text-[#166534]" role="status">{msg}</p> : null}
 
       {adding ? (

@@ -220,11 +220,11 @@ export function SchoolBilling({ data, onReload, onToast }) {
 
       {data.billingLocked ? (
         data.lockReason === 'trial' ? (
-          <AlertBox kind="bad" title="Your free trial has ended">
+          <AlertBox kind="bad" label="Action needed" title="Your free trial has ended">
             Teachers and students cannot sign in until your first invoice is paid. All your data is safe. Pay below and your school becomes active again as soon as the payment is confirmed.
           </AlertBox>
         ) : (
-          <AlertBox kind="bad" title="Your school's access is paused">
+          <AlertBox kind="bad" label="Action needed" title="Your school's access is paused">
             An SIS invoice is unpaid past its grace period, so teachers and students cannot sign in for now. Pay the invoice below and access is restored automatically as soon as the payment is confirmed.
           </AlertBox>
         )

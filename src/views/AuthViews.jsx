@@ -466,7 +466,7 @@ export function AuthViews({ auth, setAuth, tokenInfo, clearTokenInfo, devLinks, 
           ) : auth === 'locked' ? (
             <>
               <h1 className="text-[24px] leading-8 font-bold">Account temporarily locked</h1>
-              <AlertBox kind="bad" title="Too many failed attempts">
+              <AlertBox kind="bad" label="Account locked" title="Too many failed attempts">
                 For your security this account is locked for 15 minutes. You can reset your password to unlock it sooner.
               </AlertBox>
               <Button onClick={() => goAuth('forgot')}>Reset password</Button>
@@ -483,7 +483,7 @@ export function AuthViews({ auth, setAuth, tokenInfo, clearTokenInfo, devLinks, 
           ) : auth === 'badlink' ? (
             <>
               <h1 className="text-[24px] leading-8 font-bold">This link has expired</h1>
-              <AlertBox kind="bad" title="The link has expired or was already used">
+              <AlertBox kind="bad" label="Link expired" title="The link has expired or was already used">
                 Reset links last 30 minutes and invitations last 7 days. Ask for a new one.
               </AlertBox>
               <Button onClick={() => goAuth('forgot')}>Request a new reset link</Button>

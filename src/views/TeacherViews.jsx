@@ -349,7 +349,7 @@ export function TeacherViews({ screen, data, onNav, onReload, onToast }) {
         ) : activeSheet.status === 'Published' ? (
           <AlertBox kind="ok" title="Published">These results are now visible to students.</AlertBox>
         ) : activeSheet.status === 'Returned' ? (
-          <AlertBox kind="warn" title="Returned by School Admin">{activeSheet.comment || 'Please review and correct the highlighted scores, then submit again.'}</AlertBox>
+          <AlertBox kind="warn" label="Needs changes" title="Returned by School Admin">{activeSheet.comment || 'Please review and correct the highlighted scores, then submit again.'}</AlertBox>
         ) : null}
 
         <Card>

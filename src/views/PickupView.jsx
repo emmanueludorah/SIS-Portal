@@ -1,9 +1,9 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { Camera, CameraOff, Phone, Printer, Search, ShieldAlert, ShieldCheck, Trash2, UserPlus } from 'lucide-react';
+import { Camera, CameraOff, Phone, Printer, Search, ShieldCheck, Trash2, UserPlus } from 'lucide-react';
 import { api } from '../lib/api';
 import { fmtHM, initials } from '../lib/format';
 import { shrinkPhoto } from '../lib/photo';
-import { AlertBox, Button, Card, Chip, ConfirmModal, EmptyBox, Field, Modal, PageHead, QrCode, Tabs, inputCls } from '../components/ui';
+import { AlertBox, AlertIcon, Button, Card, Chip, ConfirmModal, EmptyBox, Field, Modal, PageHead, QrCode, Tabs, inputCls } from '../components/ui';
 
 const RELS = ['Mother', 'Father', 'Guardian', 'Grandparent', 'Aunty', 'Uncle', 'Sibling', 'Driver', 'Nanny', 'Neighbour', 'Other'];
 const STAGES = ['Creche', 'Nursery', 'KG', 'Primary', 'JSS', 'SS'];
@@ -44,7 +44,7 @@ function AddPersonModal({ open, student, onClose, onSaved, onToast }) {
               className={`h-11 rounded-lg border text-[14px] font-semibold ${v.kind === k ? (k === 'blocked' ? 'bg-sis-danger text-white border-sis-danger' : 'bg-sis-blue text-white border-sis-blue') : 'bg-white border-sis-border text-[#0B2545]'}`}>{l}</button>
           ))}
         </div>
-        {blocked ? <AlertBox kind="bad" title="Only the school sees this list.">Parents never see it. Use it for court orders or anyone the parent says must never collect {student.firstName}.</AlertBox> : null}
+        {blocked ? <AlertBox kind="bad" label="School only" title="Only the school sees this list.">Parents never see it. Use it for court orders or anyone the parent says must never collect {student.firstName}.</AlertBox> : null}
         <Field label="Full name" id="ap-n" error={errs.pName}><input id="ap-n" className={inputCls(errs.pName)} value={v.name} onChange={e => set('name', e.target.value)} /></Field>
         <div className="grid grid-cols-2 max-sm:grid-cols-1 gap-4">
           <Field label={blocked ? 'Relationship (optional)' : 'Relationship'} id="ap-r" error={errs.pRel}>
@@ -85,7 +85,7 @@ function PhoneModal({ open, child, onClose, onRelease }) {
   return (
     <Modal open={open} onClose={onClose} title="Parent approved on the phone">
       <div className="flex flex-col gap-4">
-        <AlertBox kind="warn" title={`Call the parent first${child.guardian?.phone ? ` on ${child.guardian.phone}` : ''}.`}>
+        <AlertBox kind="warn" label="Before you release" title={`Call the parent first${child.guardian?.phone ? ` on ${child.guardian.phone}` : ''}.`}>
           Only release {child.firstName} if the parent says yes and describes the person in front of you. This is logged with your name.
         </AlertBox>
         <Field label="Name of the person collecting" id="pm-n" error={err}><input id="pm-n" className={inputCls(err)} value={v.name} onChange={e => { setErr(''); setV({ ...v, name: e.target.value }); }} /></Field>
@@ -122,12 +122,19 @@ function ChildPanel({ v, onRelease, onAdd, onRemove, onPhone }) {
       ) : null}
       {!v.enabled ? <AlertBox kind="info" title="Safe pick-up is off for this class.">You can still release {first} here and the parent will be told.</AlertBox> : null}
       {v.blocked.length ? (
-        <div className="border-2 border-sis-danger rounded-xl bg-sis-danger-tint p-3.5 flex flex-col gap-2.5">
-          <div className="flex items-center gap-2 text-sis-danger font-extrabold text-[15px] tracking-wide"><ShieldAlert size={18} /> DO NOT RELEASE {first.toUpperCase()} TO</div>
+        <div role="alert" className="border border-[#F7A8A3] rounded-xl bg-[#FEF3F2] px-4 py-3.5 max-sm:px-3.5 flex flex-col gap-3">
+          <div className="flex items-start gap-3.5">
+            <span className="w-9 h-9 rounded-[10px] flex items-center justify-center flex-none bg-[#DC2626] text-[#DC2626]"><AlertIcon kind="bad" /></span>
+            <div className="min-w-0 pt-px">
+              <div className="text-[11px] font-extrabold uppercase tracking-[0.12em] leading-4 text-[#A61B1B]">Do not release</div>
+              <strong className="block font-bold leading-5 mt-0.5 text-[#A61B1B]">Never release {first} to {v.blocked.length > 1 ? 'these people' : 'this person'}</strong>
+              <div className="text-[14px] leading-5.5 text-[#0B2545] mt-1">If they ask for {first}, call the parent and the School Admin straight away.</div>
+            </div>
+          </div>
           {v.blocked.map(p => (
-            <div key={p.id} className="flex items-center gap-3">
+            <div key={p.id} className="flex items-center gap-3 bg-white border border-[#F7A8A3] rounded-lg p-2 sm:ml-12.5">
               <Face src={p.photo} name={p.name} className="w-12 h-14" />
-              <div className="flex-1 min-w-0"><b className="text-[#7F1D1D]">{p.name}</b><div className="text-[12px] text-[#7F1D1D]">{[p.rel, p.phone].filter(Boolean).join(' · ')}</div></div>
+              <div className="flex-1 min-w-0"><b className="text-[#A61B1B]">{p.name}</b><div className="text-[12px] text-[#4A5C73]">{[p.rel, p.phone].filter(Boolean).join(' · ')}</div></div>
               <Button variant="ghost" size="sm" aria-label={`Remove ${p.name}`} onClick={() => onRemove(p)}><Trash2 size={15} /></Button>
             </div>
           ))}
@@ -153,7 +160,7 @@ function ChildPanel({ v, onRelease, onAdd, onRemove, onPhone }) {
             ))}
           </div>
         ) : (
-          <AlertBox kind="warn" title="Nobody is on the list yet.">Ask the parent to add people from their profile link, or call them and use “Approved on the phone”.</AlertBox>
+          <AlertBox kind="warn" label="No pick-up people" title="Nobody is on the list yet.">Ask the parent to add people from their profile link, or call them and use “Approved on the phone”.</AlertBox>
         )}
       </div>
       <div className="flex flex-wrap gap-2">
@@ -320,7 +327,7 @@ export function PickupView({ data, onToast }) {
             {!view ? (
               <EmptyBox title="Ready" msg="Scan the pick-up card the adult is holding, or scan or search for the child." />
             ) : view.type === 'error' ? (
-              <AlertBox kind="bad" title="Do not release yet">{view.msg}</AlertBox>
+              <AlertBox kind="bad" label="Do not release" title="Do not release yet">{view.msg}</AlertBox>
             ) : view.type === 'card' ? (
               <Card title="Pick-up card">
                 <div className="flex flex-col gap-4">
@@ -331,12 +338,12 @@ export function PickupView({ data, onToast }) {
                   </div>
                   <div className="flex flex-col gap-2.5">
                     {view.children.map(c => (
-                      <div key={c.id} className={`border rounded-xl p-3 flex items-center gap-3 ${c.blocked ? 'border-sis-danger bg-sis-danger-tint' : 'border-sis-border'}`}>
+                      <div key={c.id} className={`border rounded-xl p-3 flex items-center gap-3 ${c.blocked ? 'border-[#F7A8A3] bg-[#FEF3F2]' : 'border-sis-border'}`}>
                         <Face src={c.photo} name={c.name} />
                         <div className="flex-1 min-w-0">
                           <b className="text-[#0B2545]">{c.name}</b><div className="text-[12px] text-[#4A5C73]">{c.cls}{c.arrived ? ` · arrived ${fmtHM(c.arrived)}` : ' · not in school today'}</div>
                           {c.collected ? <div className="text-[12px] text-[#166534] font-semibold">Collected by {c.collected.name} at {timeOf(c.collected.at)}</div> : null}
-                          {c.blocked ? <div className="text-[12px] text-sis-danger font-bold">DO NOT RELEASE: call the parent and the School Admin</div> : null}
+                          {c.blocked ? <div className="flex items-center gap-1.5 mt-1"><span className="w-5 h-5 rounded-md flex items-center justify-center bg-[#DC2626] text-[#DC2626]"><AlertIcon kind="bad" size={13} /></span><span className="text-[11px] font-extrabold uppercase tracking-[0.1em] text-[#A61B1B]">Do not release</span><span className="text-[12px] text-[#0B2545]">· call the parent and the School Admin</span></div> : null}
                         </div>
                         {c.collected || c.blocked ? null : <Button size="sm" onClick={() => release(c, { personId: c.personId, method: 'card', who: view.person })}>Release</Button>}
                       </div>
