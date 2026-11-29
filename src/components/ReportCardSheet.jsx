@@ -1,14 +1,111 @@
 import React from 'react';
 import { fmtDay, initials, ordinal } from '../lib/format';
 
-export function SchoolLogo({ school, size = 'md' }) {
+/* ---------- school report card colours ---------- */
+export const RC_DEFAULT = { main: '#0B2545', accent: '#0F9DA8' };
+export const RC_PRESETS = [
+  ['SIS default', '#0B2545', '#0F9DA8'],
+  ['Navy & Gold', '#1E3A8A', '#EAB308'],
+  ['Maroon & Gold', '#7F1D1D', '#EAB308'],
+  ['Green & Gold', '#166534', '#FACC15'],
+  ['Royal Blue & Red', '#1D4ED8', '#DC2626'],
+  ['Purple & Gold', '#5B21B6', '#F59E0B'],
+  ['Black & Gold', '#111827', '#D4A017'],
+  ['Sky Blue & Navy', '#0284C7', '#0B2545']
+];
+export const isHex = h => /^#[0-9a-f]{6}$/i.test(h || '');
+const rgbOf = h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16));
+const toHex = a => '#' + a.map(v => Math.round(Math.max(0, Math.min(255, v))).toString(16).padStart(2, '0')).join('');
+const mix = (a, b, t) => { const x = rgbOf(a), y = rgbOf(b); return toHex(x.map((v, i) => v + (y[i] - v) * t)); }; // t = share of b
+const lum = h => {
+  const [r, g, b] = rgbOf(h).map(v => { v /= 255; return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4); });
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+};
+
+// Every colour the report card needs, worked out from the school's two colours
+export function reportTheme(school, override) {
+  const st = school?.settings || {};
+  const main = isHex(override?.main) ? override.main : isHex(st.reportColor) ? st.reportColor : RC_DEFAULT.main;
+  const accent = isHex(override?.accent) ? override.accent : isHex(st.reportAccent) ? st.reportAccent : RC_DEFAULT.accent;
+  const light = lum(main) > 0.4; // light main colour → dark header text
+  let ink = main;
+  for (let i = 0; i < 12 && lum(ink) > 0.1; i++) ink = mix(ink, '#000000', 0.18); // readable on white
+  return {
+    main, accent, ink, light,
+    head: `radial-gradient(circle at 100% 0%, ${accent}40 0, transparent 45%), linear-gradient(90deg, ${main} 0%, ${mix(main, light ? '#000000' : '#FFFFFF', 0.16)} 100%)`,
+    headText: light ? '#111827' : '#FFFFFF',
+    headSoft: light ? 'rgba(17,24,39,0.78)' : 'rgba(255,255,255,0.88)',
+    badgeBg: light ? 'rgba(17,24,39,0.08)' : 'rgba(255,255,255,0.15)',
+    badgeLine: light ? 'rgba(17,24,39,0.25)' : 'rgba(255,255,255,0.32)',
+    th: mix(main, '#FFFFFF', 0.88),
+    zebra: mix(main, '#FFFFFF', 0.965),
+    tint: mix(main, '#FFFFFF', 0.9),
+    line: mix(main, '#FFFFFF', 0.82)
+  };
+}
+
+/* Read a logo's main colours for the report card.
+   Ignores transparent, near-white and light-grey pixels, favours strong colours over black text,
+   and returns { main, accent } (main = the darker one, used for the header) or null. */
+export function coloursFromImage(src) {
+  return new Promise(resolve => {
+    if (!src || typeof window === 'undefined') return resolve(null);
+    const img = new Image();
+    img.crossOrigin = 'anonymous';
+    img.onerror = () => resolve(null);
+    img.onload = () => {
+      try {
+        const N = 72, c = document.createElement('canvas');
+        const k = Math.min(N / img.width, N / img.height, 1);
+        c.width = Math.max(1, Math.round(img.width * k)); c.height = Math.max(1, Math.round(img.height * k));
+        const ctx = c.getContext('2d', { willReadFrequently: true });
+        ctx.drawImage(img, 0, 0, c.width, c.height);
+        const px = ctx.getImageData(0, 0, c.width, c.height).data;
+        const buckets = new Map();
+        for (let i = 0; i < px.length; i += 4) {
+          const r = px[i], g = px[i + 1], b = px[i + 2], a = px[i + 3];
+          if (a < 160) continue;                                   // transparent
+          const max = Math.max(r, g, b), min = Math.min(r, g, b);
+          if (min > 225) continue;                                 // white / paper
+          if (max - min < 18 && max > 150) continue;               // light grey
+          const key = (r >> 5) * 64 + (g >> 5) * 8 + (b >> 5);     // 8 levels per channel
+          const e = buckets.get(key) || { n: 0, r: 0, g: 0, b: 0 };
+          e.n++; e.r += r; e.g += g; e.b += b; buckets.set(key, e);
+        }
+        const total = [...buckets.values()].reduce((t, e) => t + e.n, 0);
+        if (total < 20) return resolve(null);
+        const cands = [...buckets.values()].filter(e => e.n / total > 0.015).map(e => {
+          const rgb = [e.r / e.n, e.g / e.n, e.b / e.n];
+          const max = Math.max(...rgb), min = Math.min(...rgb), sat = max ? (max - min) / max : 0;
+          return { hex: toHex(rgb), rgb, sat, score: e.n * (0.3 + sat * 1.7) };
+        }).sort((x, y) => y.score - x.score);
+        if (!cands.length || cands[0].sat < 0.18) return resolve(null); // only black / grey: keep SIS colours
+        const dist = (x, y) => Math.hypot(x.rgb[0] - y.rgb[0], x.rgb[1] - y.rgb[1], x.rgb[2] - y.rgb[2]);
+        const first = cands[0];
+        const second = cands.find(x => x !== first && x.sat >= 0.18 && dist(x, first) > 90);
+        if (!second) {
+          const l = lum(first.hex);
+          const one = l > 0.4 ? { main: mix(first.hex, '#000000', 0.55), accent: first.hex } : { main: first.hex, accent: mix(first.hex, '#FFFFFF', 0.55) };
+          return resolve({ main: one.main.toUpperCase(), accent: one.accent.toUpperCase() });
+        }
+        const [main, accent] = lum(first.hex) <= lum(second.hex) ? [first.hex, second.hex] : [second.hex, first.hex];
+        resolve({ main: main.toUpperCase(), accent: accent.toUpperCase() });
+      } catch { resolve(null); }
+    };
+    img.src = src;
+  });
+}
+
+export function SchoolLogo({ school, size = 'md', theme }) {
+  const t = theme || reportTheme(school);
   const dim = size === 'lg' ? 'w-16 h-16' : 'w-12 h-12';
   if (school?.logo) {
     return (
       <img
         src={school.logo}
         alt={`${school.name || 'School'} logo`}
-        className={`${dim} rounded-xl object-contain bg-white p-1 border border-white/25 flex-none`}
+        className={`${dim} rounded-xl object-contain bg-white p-1 border-2 flex-none`}
+        style={{ borderColor: t.accent }}
       />
     );
   }
@@ -16,13 +113,45 @@ export function SchoolLogo({ school, size = 'md' }) {
   return (
     <div
       aria-label={`${school?.name || 'School'} crest`}
-      className={`${dim} rounded-xl bg-white text-sis-navy border-2 border-[#FACC15] flex flex-col items-center justify-center flex-none shadow-xs`}
+      className={`${dim} rounded-xl bg-white border-2 flex flex-col items-center justify-center flex-none shadow-xs`}
+      style={{ borderColor: t.accent, color: t.ink }}
     >
-      <svg className="w-5 h-5 text-sis-blue" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" aria-hidden="true">
+      <svg className="w-5 h-5" style={{ color: t.light ? t.ink : t.main }} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" aria-hidden="true">
         <path d="M12 2L4 5.5v6.2c0 5.1 3.4 9.6 8 10.8 4.6-1.2 8-5.7 8-10.8V5.5L12 2z" />
         <path d="M8.5 11.5l2.3 2.3 4.7-4.8" />
       </svg>
       <span className="text-[10px] font-extrabold leading-none tracking-tight">{letters}</span>
+    </div>
+  );
+}
+
+// Small live preview of the report card header, used in Settings
+export function ReportColourPreview({ school, colors }) {
+  const t = reportTheme(school, colors);
+  return (
+    <div className="rounded-xl overflow-hidden border shadow-xs bg-white" style={{ borderColor: t.line }} aria-label="Report card colour preview">
+      <div className="px-4 py-3.5 flex items-center justify-between gap-3 border-b-4" style={{ background: t.head, color: t.headText, borderBottomColor: t.accent }}>
+        <div className="flex items-center gap-3 min-w-0">
+          <SchoolLogo school={school} theme={t} />
+          <div className="min-w-0">
+            <div className="text-[14px] font-extrabold uppercase tracking-wide truncate" style={{ color: t.headText }}>{school?.name || 'Your school'}</div>
+            {school?.motto ? <div className="text-[11px] italic truncate" style={{ color: t.headSoft }}>&ldquo;{school.motto}&rdquo;</div> : null}
+          </div>
+        </div>
+        <span className="hidden sm:inline-block px-2 py-0.5 rounded-md border text-[9px] font-bold tracking-wider uppercase flex-none" style={{ background: t.badgeBg, borderColor: t.badgeLine, color: t.headText }}>Report card</span>
+      </div>
+      <div className="p-3 text-[12px]">
+        <div className="grid grid-cols-[1fr_auto_auto] gap-x-6 px-2.5 py-1.5 rounded-md font-semibold" style={{ background: t.th, color: t.ink }}>
+          <span>Subject</span><span>Total</span><span>Grade</span>
+        </div>
+        {[['Mathematics', 86, 'A'], ['English Language', 64, 'B']].map(([sub, n, g], i) => (
+          <div key={sub} className="grid grid-cols-[1fr_auto_auto] gap-x-6 items-center px-2.5 py-1.5" style={{ background: i % 2 ? t.zebra : '#FFFFFF' }}>
+            <span>{sub}</span>
+            <b className="text-center w-8" style={{ color: t.ink }}>{n}</b>
+            <span className={`inline-block px-2 rounded-full text-[10px] font-bold ${g === 'A' ? 'bg-[#DCFCE7] text-[#166534]' : ''}`} style={g === 'A' ? undefined : { background: t.tint, color: t.ink }}>{g}</span>
+          </div>
+        ))}
+      </div>
     </div>
   );
 }
@@ -35,13 +164,13 @@ const fmt = n => (n == null ? '—' : Number.isInteger(n) ? String(n) : Number(n
 const shortTerm = l => String(l).split(',')[0];
 
 function GradePill({ grade }) {
-  const tone = grade === 'A' ? 'bg-[#DCFCE7] text-[#166534]' : grade === 'F' ? 'bg-[#FEE2E2] text-[#B91C1C]' : 'bg-sis-tint text-[#0B2545]';
+  const tone = grade === 'A' ? 'bg-[#DCFCE7] text-[#166534]' : grade === 'F' ? 'bg-[#FEE2E2] text-[#B91C1C]' : 'bg-(--rc-tint) text-(color:--rc-ink)';
   return <span className={`inline-block px-2.5 py-0.5 rounded-full text-[11px] font-bold ${tone}`}>{grade}</span>;
 }
 
-function Stat({ label, value, tone = 'text-sis-navy' }) {
+function Stat({ label, value, tone = 'text-(color:--rc-ink)' }) {
   return (
-    <div className="bg-white border border-sis-border rounded-lg px-3 py-2 text-center">
+    <div className="bg-white border border-(color:--rc-line) rounded-lg px-3 py-2 text-center">
       <div className="text-[11px] text-[#4A5C73]">{label}</div>
       <div className={`text-[15px] font-extrabold ${tone}`}>{value}</div>
     </div>
@@ -51,62 +180,69 @@ function Stat({ label, value, tone = 'text-sis-navy' }) {
 const promotionText = p =>
   !p ? null : p.decision === 'graduate' ? 'Graduated' : p.decision === 'withdraw' ? 'Withdrawn' : p.decision === 'repeat' ? `To repeat ${p.to}` : `Promoted to ${p.to}`;
 
-export function ReportCardSheet({ school, student, cls, term, report }) {
+export function ReportCardSheet({ school, student, cls, term, report, colors }) {
+  const t = reportTheme(school, colors);
   const grades = school?.settings?.grades || DEFAULT_GRADES;
   const displayCls = cls || student?.cls || '';
   const th = 'py-2 px-2.5 font-semibold text-center';
-  const td = 'py-2 px-2.5 border-t border-sis-border text-center';
+  const td = 'py-2 px-2.5 border-t border-(color:--rc-line) text-center';
   const cum = report.cum;
   const att = report.attendance;
   const promo = promotionText(report.promotion);
 
   return (
-    <div className="sis-print-card bg-white border border-sis-border rounded-2xl overflow-hidden shadow-[0_6px_20px_rgba(11,37,69,0.08)]">
-      {/* School header */}
-      <div className="bg-linear-to-r from-sis-navy to-sis-blue text-white px-7 py-6 max-sm:px-4 max-sm:py-4 flex items-center justify-between gap-4 flex-wrap border-b-4 border-[#FACC15]">
+    <div
+      className="sis-print-card bg-white border border-(color:--rc-line) rounded-2xl overflow-hidden shadow-[0_6px_20px_rgba(11,37,69,0.08)]"
+      style={{ '--rc-ink': t.ink, '--rc-th': t.th, '--rc-zebra': t.zebra, '--rc-tint': t.tint, '--rc-line': t.line }}
+    >
+      {/* School header in the school's own colours */}
+      <div
+        className="px-7 py-6 max-sm:px-4 max-sm:py-4 flex items-center justify-between gap-4 flex-wrap border-b-4"
+        style={{ background: t.head, color: t.headText, borderBottomColor: t.accent }}
+      >
         <div className="flex items-center gap-4 min-w-0">
-          <SchoolLogo school={school} size="lg" />
+          <SchoolLogo school={school} size="lg" theme={t} />
           <div className="min-w-0">
-            <h2 className="text-[22px] max-sm:text-[18px] leading-7 font-extrabold tracking-wide uppercase text-white m-0">
+            <h2 className="text-[22px] max-sm:text-[18px] leading-7 font-extrabold tracking-wide uppercase m-0" style={{ color: t.headText }}>
               {school?.name || 'School Information System'}
             </h2>
-            {school?.motto ? <div className="text-[12px] italic text-white/90 mt-0.5">&ldquo;{school.motto}&rdquo;</div> : null}
-            <div className="text-[12px] text-white/85 mt-1">
+            {school?.motto ? <div className="text-[12px] italic mt-0.5" style={{ color: t.headSoft }}>&ldquo;{school.motto}&rdquo;</div> : null}
+            <div className="text-[12px] mt-1" style={{ color: t.headSoft }}>
               {[school?.address, school?.phone, school?.email].filter(Boolean).join(' · ') || school?.city || ''}
             </div>
           </div>
         </div>
         <div className="text-right max-sm:text-left">
-          <span className="inline-block px-3 py-1 rounded-md bg-white/15 border border-white/30 text-[11px] font-bold tracking-wider uppercase text-white">
+          <span className="inline-block px-3 py-1 rounded-md border text-[11px] font-bold tracking-wider uppercase" style={{ background: t.badgeBg, borderColor: t.badgeLine, color: t.headText }}>
             {cum ? 'Cumulative Report Card' : 'Terminal Report Card'}
           </span>
-          <div className="text-[14px] font-bold text-white mt-1.5">{term}</div>
+          <div className="text-[14px] font-bold mt-1.5" style={{ color: t.headText }}>{term}</div>
         </div>
       </div>
 
       <div className="p-6 max-sm:p-4 flex flex-col gap-5">
         {/* Student and summary */}
-        <div className="bg-sis-zebra border border-sis-border rounded-xl p-4 flex flex-col gap-3">
+        <div className="bg-(--rc-zebra) border border-(color:--rc-line) rounded-xl p-4 flex flex-col gap-3">
           <div className="flex items-center gap-3.5 min-w-0">
             {student?.photo ? (
-              <img src={student.photo} alt={student.name} className="w-14 h-16 rounded-lg object-cover border border-sis-border flex-none" />
+              <img src={student.photo} alt={student.name} className="w-14 h-16 rounded-lg object-cover border border-(color:--rc-line) flex-none" />
             ) : (
-              <div className="w-14 h-14 rounded-lg bg-sis-tint text-[#0B2545] font-bold text-[15px] flex items-center justify-center flex-none">
+              <div className="w-14 h-14 rounded-lg bg-(--rc-tint) text-(color:--rc-ink) font-bold text-[15px] flex items-center justify-center flex-none">
                 {initials(student?.name || report.name || '')}
               </div>
             )}
             <div className="min-w-0">
-              <div className="text-[18px] font-bold text-sis-navy">{student?.name || report.name}</div>
+              <div className="text-[18px] font-bold text-(color:--rc-ink)">{student?.name || report.name}</div>
               <div className="text-[12px] text-[#4A5C73]">
-                Admission No: <strong className="text-[#0B2545]">{student?.id || report.id}</strong>
-                {displayCls ? <> · Class: <strong className="text-[#0B2545]">{displayCls}</strong></> : null}
-                {report.formTeacher ? <> · Form teacher: <strong className="text-[#0B2545]">{report.formTeacher}</strong></> : null}
+                Admission No: <strong className="text-(color:--rc-ink)">{student?.id || report.id}</strong>
+                {displayCls ? <> · Class: <strong className="text-(color:--rc-ink)">{displayCls}</strong></> : null}
+                {report.formTeacher ? <> · Form teacher: <strong className="text-(color:--rc-ink)">{report.formTeacher}</strong></> : null}
               </div>
             </div>
           </div>
           <div className="grid grid-cols-6 max-md:grid-cols-3 max-sm:grid-cols-2 gap-2.5">
             <Stat label="Total score" value={`${fmt(report.total)} / ${report.max}`} />
-            <Stat label="Average" value={`${fmt(report.avg)}%`} tone="text-sis-blue" />
+            <Stat label="Average" value={`${fmt(report.avg)}%`} tone="text-(color:--rc-ink)" />
             <Stat label="Position" value={`${ordinal(report.pos)} of ${report.of}`} />
             <Stat label="Overall grade" value={report.grade} tone="text-[#166534]" />
             <Stat label="Class average" value={report.classAvg == null ? '—' : `${fmt(report.classAvg)}%`} />
@@ -115,10 +251,10 @@ export function ReportCardSheet({ school, student, cls, term, report }) {
         </div>
 
         {/* Subjects */}
-        <div className="border border-sis-border rounded-xl overflow-x-auto">
+        <div className="border border-(color:--rc-line) rounded-xl overflow-x-auto">
           <table className="w-full border-collapse text-[12.5px]">
             <thead>
-              <tr className="bg-sis-th text-sis-navy">
+              <tr className="bg-(--rc-th) text-(color:--rc-ink)">
                 <th className="py-2 px-2.5 font-semibold text-left">Subject</th>
                 <th className={th}>CA<div className="font-normal text-[10px]">50</div></th>
                 <th className={th}>Exam<div className="font-normal text-[10px]">50</div></th>
@@ -133,17 +269,17 @@ export function ReportCardSheet({ school, student, cls, term, report }) {
             </thead>
             <tbody>
               {(report.rows || []).map((r, idx) => (
-                <tr key={r.subject} className={idx % 2 ? 'bg-sis-zebra' : 'bg-white'}>
-                  <td className="py-2 px-2.5 border-t border-sis-border font-medium text-left">{r.subject}</td>
+                <tr key={r.subject} className={idx % 2 ? 'bg-(--rc-zebra)' : 'bg-white'}>
+                  <td className="py-2 px-2.5 border-t border-(color:--rc-line) font-medium text-left">{r.subject}</td>
                   <td className={td}>{fmt(r.ca)}</td>
                   <td className={td}>{fmt(r.exam)}</td>
-                  <td className={`${td} font-bold text-sis-navy`}>{fmt(r.total)}</td>
+                  <td className={`${td} font-bold text-(color:--rc-ink)`}>{fmt(r.total)}</td>
                   <td className={td}><GradePill grade={r.grade} /></td>
                   <td className={td}>{fmt(r.classAvg)}</td>
                   <td className={td}>{fmt(r.high)}</td>
                   <td className={td}>{fmt(r.low)}</td>
                   <td className={td}>{ordinal(r.pos)} of {r.of}</td>
-                  <td className="py-2 px-2.5 border-t border-sis-border text-[#4A5C73] text-left">{r.remark || '—'}</td>
+                  <td className="py-2 px-2.5 border-t border-(color:--rc-line) text-[#4A5C73] text-left">{r.remark || '—'}</td>
                 </tr>
               ))}
             </tbody>
@@ -154,16 +290,16 @@ export function ReportCardSheet({ school, student, cls, term, report }) {
         {cum ? (
           <div className="flex flex-col gap-2">
             <div className="flex flex-wrap items-baseline justify-between gap-2">
-              <strong className="text-sis-navy text-[14px]">Cumulative result, {String(term).split(', ')[1]} session</strong>
+              <strong className="text-(color:--rc-ink) text-[14px]">Cumulative result, {String(term).split(', ')[1]} session</strong>
               <span className="text-[12px] text-[#4A5C73]">
-                Cumulative average <strong className="text-[#0B2545]">{fmt(cum.avg)}%</strong> · Position{' '}
-                <strong className="text-[#0B2545]">{ordinal(cum.pos)} of {cum.of}</strong> · Grade <strong className="text-[#0B2545]">{cum.grade}</strong>
+                Cumulative average <strong className="text-(color:--rc-ink)">{fmt(cum.avg)}%</strong> · Position{' '}
+                <strong className="text-(color:--rc-ink)">{ordinal(cum.pos)} of {cum.of}</strong> · Grade <strong className="text-(color:--rc-ink)">{cum.grade}</strong>
               </span>
             </div>
-            <div className="border border-sis-border rounded-xl overflow-x-auto">
+            <div className="border border-(color:--rc-line) rounded-xl overflow-x-auto">
               <table className="w-full border-collapse text-[12.5px]">
                 <thead>
-                  <tr className="bg-sis-th text-sis-navy">
+                  <tr className="bg-(--rc-th) text-(color:--rc-ink)">
                     <th className="py-2 px-2.5 font-semibold text-left">Subject</th>
                     {cum.terms.map(t => <th key={t} className={th}>{shortTerm(t)}</th>)}
                     <th className={th}>Average</th>
@@ -171,16 +307,16 @@ export function ReportCardSheet({ school, student, cls, term, report }) {
                 </thead>
                 <tbody>
                   {cum.subjects.map((r, idx) => (
-                    <tr key={r.subject} className={idx % 2 ? 'bg-sis-zebra' : 'bg-white'}>
-                      <td className="py-2 px-2.5 border-t border-sis-border font-medium text-left">{r.subject}</td>
+                    <tr key={r.subject} className={idx % 2 ? 'bg-(--rc-zebra)' : 'bg-white'}>
+                      <td className="py-2 px-2.5 border-t border-(color:--rc-line) font-medium text-left">{r.subject}</td>
                       {r.scores.map((v, i) => <td key={i} className={td}>{fmt(v)}</td>)}
-                      <td className={`${td} font-bold text-sis-navy`}>{fmt(r.avg)}</td>
+                      <td className={`${td} font-bold text-(color:--rc-ink)`}>{fmt(r.avg)}</td>
                     </tr>
                   ))}
-                  <tr className="bg-sis-th/60">
-                    <td className="py-2 px-2.5 border-t border-sis-border font-semibold text-left">Term average</td>
+                  <tr className="bg-(--rc-th)">
+                    <td className="py-2 px-2.5 border-t border-(color:--rc-line) font-semibold text-left">Term average</td>
                     {cum.termAvgs.map((v, i) => <td key={i} className={`${td} font-semibold`}>{v == null ? '—' : `${fmt(v)}%`}</td>)}
-                    <td className={`${td} font-bold text-sis-navy`}>{fmt(cum.avg)}%</td>
+                    <td className={`${td} font-bold text-(color:--rc-ink)`}>{fmt(cum.avg)}%</td>
                   </tr>
                 </tbody>
               </table>
@@ -190,11 +326,11 @@ export function ReportCardSheet({ school, student, cls, term, report }) {
 
         {/* Comments */}
         <div className="grid grid-cols-2 max-sm:grid-cols-1 gap-3 text-[13px]">
-          <div className="border border-sis-border rounded-xl p-3">
+          <div className="border border-(color:--rc-line) rounded-xl p-3">
             <div className="text-[11px] font-semibold uppercase tracking-wide text-[#4A5C73] mb-1">Form teacher&rsquo;s comment</div>
             <div className="min-h-10">{report.comments?.teacher || <span className="text-[#94A3B8]">—</span>}</div>
           </div>
-          <div className="border border-sis-border rounded-xl p-3">
+          <div className="border border-(color:--rc-line) rounded-xl p-3">
             <div className="text-[11px] font-semibold uppercase tracking-wide text-[#4A5C73] mb-1">Principal&rsquo;s comment</div>
             <div className="min-h-10">{report.comments?.principal || <span className="text-[#94A3B8]">—</span>}</div>
           </div>
@@ -209,7 +345,7 @@ export function ReportCardSheet({ school, student, cls, term, report }) {
         <div className="flex flex-wrap gap-2 items-center text-[11px]">
           <span className="font-semibold text-[#4A5C73]">Grading key:</span>
           {grades.map(g => (
-            <span key={g[0]} className="bg-sis-bg border border-sis-border px-2.5 py-0.5 rounded-md text-[#0B2545]">
+            <span key={g[0]} className="bg-(--rc-zebra) border border-(color:--rc-line) px-2.5 py-0.5 rounded-md text-(color:--rc-ink)">
               <b>{g[0]}</b>: {g[1]}+ ({g[2]})
             </span>
           ))}
@@ -226,7 +362,7 @@ export function ReportCardSheet({ school, student, cls, term, report }) {
             Principal / Head Signature &amp; Stamp
           </div>
           <div>
-            <div className="h-7 border-b border-[#94A3B8] mb-1.5 flex items-end font-semibold text-[#0B2545]">
+            <div className="h-7 border-b border-[#94A3B8] mb-1.5 flex items-end font-semibold text-(color:--rc-ink)">
               {new Date().toLocaleDateString('en-GB')}
             </div>
             Date Issued

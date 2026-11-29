@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { api } from '../lib/api';
 import { TERM_NAMES, isEmail, plural, pwChecklist, sessionNow, termNow } from '../lib/format';
 import { AlertBox, Button, Field, Modal, PasswordRules, inputCls } from '../components/ui';
+import { coloursFromImage } from '../components/ReportCardSheet';
 
 function GoogleButton({ label, onClick, disabled }) {
   return (
@@ -144,12 +145,15 @@ export function AuthViews({ auth, setAuth, tokenInfo, clearTokenInfo, devLinks, 
 
     setBusy(true);
     try {
+      const col = schoolLogo ? await coloursFromImage(schoolLogo) : null; // report card colours from the logo
       const r = await api('POST', '/api/auth/signup', {
         schoolName: schoolName.trim(),
         city: city.trim(),
         plan,
         term,
         logo: schoolLogo,
+        reportColor: col?.main,
+        reportAccent: col?.accent,
         name: fullName.trim(),
         email,
         password: pw,
@@ -199,8 +203,11 @@ export function AuthViews({ auth, setAuth, tokenInfo, clearTokenInfo, devLinks, 
 
     setBusy(true);
     try {
+      const col = intent === 'signup' && schoolLogo ? await coloursFromImage(schoolLogo) : null;
       const r = await api('POST', '/api/auth/google', {
         intent,
+        reportColor: col?.main,
+        reportAccent: col?.accent,
         email,
         name: gForm.name.trim(),
         schoolName: gForm.schoolName.trim(),

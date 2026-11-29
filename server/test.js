@@ -307,6 +307,24 @@ describe('SIS full-stack integration', () => {
     assert.equal(emailData.status, 200);
     assert.equal(emailData.json.school.name, 'Sunrise Academy');
     assert.ok(emailData.json.term);
+    assert.equal(emailData.json.school.settings.reportColor || '', ''); // no logo → SIS colours
+
+    // sign-up with a logo keeps the colours read from it
+    const tinyPng = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
+    const logoSignup = await req('POST', '/api/auth/signup', {
+      schoolName: 'Crown Heights College', city: 'Abuja', plan: 'Standard', logo: tinyPng,
+      reportColor: '#800020', reportAccent: '#e6b41e', name: 'Mr. Bayo Ade', email: 'crown.heights@gmail.com', password: 'Password123', terms: true
+    });
+    assert.equal(logoSignup.status, 200);
+    const crownCookie = logoSignup.cookie.split(';')[0];
+    let crown = (await req('GET', '/api/data', undefined, crownCookie)).json.school.settings;
+    assert.equal(crown.reportColor, '#800020');
+    assert.equal(crown.reportAccent, '#E6B41E');
+    // uploading a new logo with colours updates them; junk colours are ignored
+    assert.equal((await req('PUT', '/api/settings/logo', { logo: tinyPng, reportColor: '#006E32', reportAccent: 'gold' }, crownCookie)).status, 200);
+    crown = (await req('GET', '/api/data', undefined, crownCookie)).json.school.settings;
+    assert.equal(crown.reportColor, '#006E32');
+    assert.equal(crown.reportAccent, '');
 
     // sign-up can start in any term; Settings can change the current term later
     const termSignup = await req('POST', '/api/auth/signup', {
@@ -470,6 +488,20 @@ describe('SIS full-stack integration', () => {
     }, adminCookie);
     assert.equal(saveSch.status, 200);
     assert.equal(dbm.one('SELECT logo FROM schools WHERE id=1').logo, logoUrl);
+
+    // report card colours: saved per school, bad values rejected, empty = SIS default
+    const schBase = { name: 'Greenfield Secondary School', motto: 'Knowledge and character', email: 'info@greenfield.sch', phone: '', address: '12 School Road, Ikeja, Lagos' };
+    const badColour = await req('PUT', '/api/settings/school', { ...schBase, reportColor: 'red', reportAccent: '#EAB308' }, adminCookie);
+    assert.equal(badColour.status, 400);
+    assert.ok(badColour.json.fields.rcMain);
+    const goodColour = await req('PUT', '/api/settings/school', { ...schBase, reportColor: '#7f1d1d', reportAccent: '#EAB308' }, adminCookie);
+    assert.equal(goodColour.status, 200);
+    let schData = (await req('GET', '/api/data', undefined, adminCookie)).json.school.settings;
+    assert.equal(schData.reportColor, '#7F1D1D');
+    assert.equal(schData.reportAccent, '#EAB308');
+    assert.equal((await req('PUT', '/api/settings/school', { ...schBase, reportColor: '', reportAccent: '' }, adminCookie)).status, 200);
+    schData = (await req('GET', '/api/data', undefined, adminCookie)).json.school.settings;
+    assert.equal(schData.reportColor, '');
 
     const postEv = await req('POST', '/api/events', {
       title: 'Inter-House Sports Day',

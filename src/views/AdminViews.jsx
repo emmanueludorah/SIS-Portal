@@ -17,7 +17,7 @@ import {
   RegistrationConfirmationModal, StudentRegistrationModal
 } from '../components/StudentRegistrationModal';
 import { GateView } from './GateView';
-import { ReportCardSheet, SchoolLogo, downloadReportCardHtml } from '../components/ReportCardSheet';
+import { RC_DEFAULT, RC_PRESETS, ReportCardSheet, ReportColourPreview, SchoolLogo, coloursFromImage, downloadReportCardHtml, isHex } from '../components/ReportCardSheet';
 import { ReportCardsPanel } from './ReportCardsPanel';
 import { StudentImportModal } from './StudentImportModal';
 import { ParentLinksModal } from './ParentLinksModal';
@@ -2161,7 +2161,9 @@ export function AdminViews({ screen, data, onNav, onReload, onToast }) {
     phone: data.school.phone || '',
     address: data.school.address || '',
     logo: data.school.logo || '',
-    requireBirthCert: !!data.school.settings.requireBirthCert
+    requireBirthCert: !!data.school.settings.requireBirthCert,
+    reportColor: data.school.settings.reportColor || '',
+    reportAccent: data.school.settings.reportAccent || ''
   };
   const winVal = winForm || {
     arrOpen: data.school.settings.arrOpen,
@@ -2259,11 +2261,12 @@ export function AdminViews({ screen, data, onNav, onReload, onToast }) {
                         c.height = Math.max(1, Math.round(img.height * scale));
                         c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
                         const dataUrl = c.toDataURL('image/png');
-                        setSchForm({ ...schVal, logo: dataUrl });
+                        const col = await coloursFromImage(dataUrl); // report card colours from the logo
+                        setSchForm({ ...schVal, logo: dataUrl, ...(col ? { reportColor: col.main, reportAccent: col.accent } : {}) });
                         try {
-                          await api('PUT', '/api/settings/logo', { logo: dataUrl });
+                          await api('PUT', '/api/settings/logo', { logo: dataUrl, ...(col ? { reportColor: col.main, reportAccent: col.accent } : {}) });
                           await onReload();
-                          onToast('School logo saved.');
+                          onToast(col ? 'School logo saved. Report card colours now match your logo.' : 'School logo saved.');
                         } catch (err) {
                           onToast(err.message);
                         }
@@ -2295,6 +2298,85 @@ export function AdminViews({ screen, data, onNav, onReload, onToast }) {
               ) : null}
             </div>
           </div>
+          {/* Report card colours */}
+          {(() => {
+            const main = schVal.reportColor || RC_DEFAULT.main, accent = schVal.reportAccent || RC_DEFAULT.accent;
+            const setColours = (m, a) => setSchForm({ ...schVal, reportColor: m, reportAccent: a });
+            const colourField = (key, label, id, val, err) => (
+              <Field label={label} id={id} error={err}>
+                <div className="flex items-center gap-2">
+                  <input
+                    type="color"
+                    aria-label={`${label} picker`}
+                    value={isHex(val) ? val : key === 'reportColor' ? RC_DEFAULT.main : RC_DEFAULT.accent}
+                    onChange={e => setSchForm({ ...schVal, [key]: e.target.value.toUpperCase() })}
+                    className="w-12 h-12 p-1 rounded-lg border border-[#CBD7E1] bg-white cursor-pointer flex-none"
+                  />
+                  <input
+                    id={id}
+                    className={inputCls(err)}
+                    value={schVal[key] || (key === 'reportColor' ? RC_DEFAULT.main : RC_DEFAULT.accent)}
+                    maxLength={7}
+                    onChange={e => setSchForm({ ...schVal, [key]: e.target.value.trim() })}
+                  />
+                </div>
+              </Field>
+            );
+            return (
+              <div className="flex flex-col gap-4 p-4 rounded-xl border border-sis-border bg-sis-zebra">
+                <div className="flex items-start justify-between gap-3 flex-wrap">
+                  <div>
+                    <strong className="block text-[14px] text-sis-navy">Report card colours</strong>
+                    <span className="text-[12px] text-[#4A5C73]">Taken from your logo when you upload it. You can also pick a ready-made pair or choose exact colours.</span>
+                  </div>
+                  {schVal.logo ? (
+                    <Button
+                      variant="secondary"
+                      size="sm"
+                      onClick={async () => {
+                        const col = await coloursFromImage(schVal.logo);
+                        if (col) { setColours(col.main, col.accent); onToast('Colours taken from your logo. Click Save changes to keep them.'); }
+                        else onToast('Your logo has no clear colours (only black, white or grey), so the SIS colours are used.');
+                      }}
+                    >
+                      Use colours from logo
+                    </Button>
+                  ) : null}
+                </div>
+                <div className="flex flex-wrap gap-2" role="group" aria-label="Colour pairs">
+                  {RC_PRESETS.map(([name, m, a]) => {
+                    const on = main.toUpperCase() === m && accent.toUpperCase() === a;
+                    return (
+                      <button
+                        key={name}
+                        type="button"
+                        aria-pressed={on}
+                        onClick={() => setColours(name === 'SIS default' ? '' : m, name === 'SIS default' ? '' : a)}
+                        className={`inline-flex items-center gap-2 pl-1.5 pr-3 py-1.5 rounded-full border text-[12px] font-semibold bg-white transition-all cursor-pointer ${on ? 'border-sis-blue ring-2 ring-sis-blue/30 text-sis-navy' : 'border-[#CBD7E1] text-[#4A5C73] hover:border-sis-blue/60'}`}
+                      >
+                        <span className="flex -space-x-1.5">
+                          <span className="w-5 h-5 rounded-full border-2 border-white shadow-xs" style={{ background: m }} />
+                          <span className="w-5 h-5 rounded-full border-2 border-white shadow-xs" style={{ background: a }} />
+                        </span>
+                        {name}
+                      </button>
+                    );
+                  })}
+                </div>
+                <div className="grid grid-cols-[1fr_1fr_1.4fr] max-lg:grid-cols-2 max-sm:grid-cols-1 gap-4 items-start">
+                  {colourField('reportColor', 'Main colour (header)', 's-rcm', schVal.reportColor, schErrs.rcMain)}
+                  {colourField('reportAccent', 'Accent colour (stripe and logo frame)', 's-rca', schVal.reportAccent, schErrs.rcAccent)}
+                  <div className="max-lg:col-span-2 max-sm:col-span-1">
+                    <span className="block text-[13px] font-semibold mb-1.5">Preview</span>
+                    <ReportColourPreview
+                      school={{ name: schVal.name, motto: schVal.motto, logo: schVal.logo }}
+                      colors={{ main: isHex(main) ? main : undefined, accent: isHex(accent) ? accent : undefined }}
+                    />
+                  </div>
+                </div>
+              </div>
+            );
+          })()}
           <Switch
             label="Require birth certificate during new student registration"
             checked={schVal.requireBirthCert}
