@@ -10,23 +10,23 @@ export const CH = {
   Live: ['ok', 'circle'], Yes: ['ok', 'circle'], Marked: ['ok', 'circle'],
   Ready: ['ok', 'circle'], Generated: ['ok', 'circle'], Released: ['ok', 'circle'],
   'Open exam': ['ok', 'circle'], 'Open CA test': ['ok', 'circle'],
-  Late: ['warn', 'tri'], Pending: ['warn', 'tri'], Queued: ['warn', 'tri'],
-  Emerging: ['warn', 'tri'], Developing: ['info', 'circle'], Achieved: ['ok', 'circle'], Degraded: ['warn', 'tri'], 'Needs marking': ['warn', 'tri'], Due: ['bad', 'sq'], Unpaid: ['bad', 'sq'], Outstanding: ['bad', 'sq'], Open: ['ok', 'circle'],
-  'Upcoming CA test': ['warn', 'tri'], 'CA Test': ['warn', 'tri'],
-  Absent: ['bad', 'sq'], Rejected: ['bad', 'sq'], Failed: ['bad', 'sq'],
-  Returned: ['bad', 'sq'], Overdue: ['bad', 'sq'], Suspended: ['bad', 'circle'],
-  Outage: ['bad', 'sq'], Deactivated: ['bad', 'circle'], Offline: ['bad', 'sq'],
-  'Not allowed': ['bad', 'sq'], No: ['neutral', 'sq'],
+  Late: ['warn', 'circle'], Pending: ['warn', 'circle'], Queued: ['warn', 'circle'],
+  Emerging: ['warn', 'circle'], Developing: ['info', 'circle'], Achieved: ['ok', 'circle'], Degraded: ['warn', 'circle'], 'Needs marking': ['warn', 'circle'], Due: ['bad', 'circle'], Unpaid: ['bad', 'circle'], Outstanding: ['bad', 'circle'], Open: ['ok', 'circle'],
+  'Upcoming CA test': ['warn', 'circle'], 'CA Test': ['warn', 'circle'],
+  Absent: ['bad', 'circle'], Rejected: ['bad', 'circle'], Failed: ['bad', 'circle'],
+  Returned: ['bad', 'circle'], Overdue: ['bad', 'circle'], Suspended: ['bad', 'circle'],
+  Outage: ['bad', 'circle'], Deactivated: ['bad', 'circle'], Offline: ['bad', 'circle'],
+  'Not allowed': ['bad', 'circle'], No: ['neutral', 'circle'],
   Info: ['info', 'circle'], Submitted: ['info', 'circle'], Retrying: ['info', 'circle'],
-  Departed: ['info', 'circle'], Arrival: ['info', 'circle'], 'Late arrival': ['warn', 'tri'],
+  Departed: ['info', 'circle'], Arrival: ['info', 'circle'], 'Late arrival': ['warn', 'circle'],
   Departure: ['info', 'circle'], 'Early release': ['info', 'circle'], Scheduled: ['info', 'circle'],
   'Upcoming exam': ['info', 'circle'], Exam: ['info', 'circle'],
   Invited: ['info', 'circle'], Trial: ['info', 'circle'], 'Own classes': ['info', 'circle'],
   'Own school': ['info', 'circle'], 'In progress': ['info', 'circle'],
-  'Not arrived': ['neutral', 'sq'], Draft: ['neutral', 'sq'], Manual: ['neutral', 'sq'],
-  'Not issued': ['neutral', 'sq'], Closed: ['neutral', 'sq'], 'Not started': ['neutral', 'sq'],
-  Resolved: ['neutral', 'sq'], Graduated: ['info', 'circle'], Answered: ['info', 'circle'], 'New reply': ['info', 'circle'], Withdrawn: ['neutral', 'sq'], Imported: ['info', 'circle'],
-  Promote: ['ok', 'circle'], Repeat: ['warn', 'tri'], Graduate: ['info', 'circle'], Withdraw: ['neutral', 'sq'], Error: ['bad', 'sq']
+  'Not arrived': ['neutral', 'circle'], Draft: ['neutral', 'circle'], Manual: ['neutral', 'circle'],
+  'Not issued': ['neutral', 'circle'], Closed: ['neutral', 'circle'], 'Not started': ['neutral', 'circle'],
+  Resolved: ['neutral', 'circle'], Graduated: ['info', 'circle'], Answered: ['info', 'circle'], 'New reply': ['info', 'circle'], Withdrawn: ['neutral', 'circle'], Imported: ['info', 'circle'],
+  Promote: ['ok', 'circle'], Repeat: ['warn', 'circle'], Graduate: ['info', 'circle'], Withdraw: ['neutral', 'circle'], Error: ['bad', 'circle']
 };
 
 const CHIP_TONE = {
@@ -37,26 +37,13 @@ const CHIP_TONE = {
   neutral: 'bg-[#F1F5F8] text-[#4A5C73] ring-1 ring-inset ring-[#CBD7E1]'
 };
 
-export function Marker({ shape = 'sq', className = '' }) {
-  if (shape === 'tri') {
-    return (
-      <span
-        aria-hidden="true"
-        className={`inline-block w-2.5 h-2.25 bg-current ${className}`}
-        style={{ clipPath: 'polygon(50% 0, 100% 100%, 0 100%)' }}
-      />
-    );
-  }
-  return (
-    <span
-      aria-hidden="true"
-      className={`inline-block w-2 h-2 bg-current ${shape === 'circle' ? 'rounded-full' : ''} ${className}`}
-    />
-  );
+// Small status dot. Every status uses a circle; the colour carries the meaning (with the label beside it).
+export function Marker({ className = '' }) {
+  return <span aria-hidden="true" className={`inline-block w-2 h-2 rounded-full bg-current flex-none ${className}`} />;
 }
 
 export function Chip({ label, big = false, kindOverride }) {
-  const [tone, shape] = kindOverride ? CH[kindOverride] : CH[label] || ['neutral', 'sq'];
+  const [tone, shape] = kindOverride ? CH[kindOverride] : CH[label] || ['neutral', 'circle'];
   return (
     <span
       className={`inline-flex items-center gap-1.5 rounded-full font-semibold whitespace-nowrap leading-4 ${CHIP_TONE[tone]} ${
@@ -414,7 +401,7 @@ export function PasswordRules({ pw, pw2 }) {
         <li key={text} className={`flex items-center gap-2 ${ok ? 'text-[#0A6B5F] font-semibold' : ''}`}>
           <span
             aria-hidden="true"
-            className={`inline-block w-2.5 h-2.5 ${ok ? 'bg-[#0A6B5F] rounded-full' : 'bg-[#6F7C8D]'}`}
+            className={`inline-block w-2.5 h-2.5 rounded-full flex-none ${ok ? 'bg-[#0A6B5F]' : 'border-2 border-[#9AA7B6]'}`}
           />
           {text}
           <span className="sr-only"> — {ok ? 'met' : 'not met'}</span>
