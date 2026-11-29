@@ -2505,7 +2505,7 @@ export function AdminViews({ screen, data, onNav, onReload, onToast }) {
                             })
                           });
                         }}
-                        className={`relative text-left rounded-xl border-2 px-4 py-3.5 transition-all cursor-pointer disabled:cursor-wait ${on ? 'border-sis-blue bg-white shadow-[0_8px_20px_-10px_rgba(15,157,168,0.7)]' : 'border-sis-border bg-white hover:border-sis-blue/50'}`}
+                        className={`relative text-left rounded-xl border-2 px-4 py-3.5 transition-all cursor-pointer disabled:cursor-wait ${on ? 'border-sis-blue bg-white shadow-[0_2px_6px_-3px_rgba(15,157,168,0.3)]' : 'border-sis-border bg-white hover:border-sis-blue/50'}`}
                       >
                         <span className="flex items-center justify-between gap-2">
                           <b className="text-[16px] text-sis-navy">{t.name}</b>
