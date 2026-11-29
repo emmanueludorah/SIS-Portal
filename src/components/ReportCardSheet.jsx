@@ -44,6 +44,58 @@ export function reportTheme(school, override) {
   };
 }
 
+/* Read a logo's main colours for the report card.
+   Ignores transparent, near-white and light-grey pixels, favours strong colours over black text,
+   and returns { main, accent } (main = the darker one, used for the header) or null. */
+export function coloursFromImage(src) {
+  return new Promise(resolve => {
+    if (!src || typeof window === 'undefined') return resolve(null);
+    const img = new Image();
+    img.crossOrigin = 'anonymous';
+    img.onerror = () => resolve(null);
+    img.onload = () => {
+      try {
+        const N = 72, c = document.createElement('canvas');
+        const k = Math.min(N / img.width, N / img.height, 1);
+        c.width = Math.max(1, Math.round(img.width * k)); c.height = Math.max(1, Math.round(img.height * k));
+        const ctx = c.getContext('2d', { willReadFrequently: true });
+        ctx.drawImage(img, 0, 0, c.width, c.height);
+        const px = ctx.getImageData(0, 0, c.width, c.height).data;
+        const buckets = new Map();
+        for (let i = 0; i < px.length; i += 4) {
+          const r = px[i], g = px[i + 1], b = px[i + 2], a = px[i + 3];
+          if (a < 160) continue;                                   // transparent
+          const max = Math.max(r, g, b), min = Math.min(r, g, b);
+          if (min > 225) continue;                                 // white / paper
+          if (max - min < 18 && max > 150) continue;               // light grey
+          const key = (r >> 5) * 64 + (g >> 5) * 8 + (b >> 5);     // 8 levels per channel
+          const e = buckets.get(key) || { n: 0, r: 0, g: 0, b: 0 };
+          e.n++; e.r += r; e.g += g; e.b += b; buckets.set(key, e);
+        }
+        const total = [...buckets.values()].reduce((t, e) => t + e.n, 0);
+        if (total < 20) return resolve(null);
+        const cands = [...buckets.values()].filter(e => e.n / total > 0.015).map(e => {
+          const rgb = [e.r / e.n, e.g / e.n, e.b / e.n];
+          const max = Math.max(...rgb), min = Math.min(...rgb), sat = max ? (max - min) / max : 0;
+          return { hex: toHex(rgb), rgb, sat, score: e.n * (0.3 + sat * 1.7) };
+        }).sort((x, y) => y.score - x.score);
+        if (!cands.length || cands[0].sat < 0.18) return resolve(null); // only black / grey: keep SIS colours
+        const dist = (x, y) => Math.hypot(x.rgb[0] - y.rgb[0], x.rgb[1] - y.rgb[1], x.rgb[2] - y.rgb[2]);
+        const first = cands[0];
+        const second = cands.find(x => x !== first && x.sat >= 0.18 && dist(x, first) > 90);
+        if (!second) {
+          const l = lum(first.hex);
+          const one = l > 0.4 ? { main: mix(first.hex, '#000000', 0.55), accent: first.hex } : { main: first.hex, accent: mix(first.hex, '#FFFFFF', 0.55) };
+          return resolve({ main: one.main.toUpperCase(), accent: one.accent.toUpperCase() });
+        }
+        const [main, accent] = lum(first.hex) <= lum(second.hex) ? [first.hex, second.hex] : [second.hex, first.hex];
+        resolve({ main: main.toUpperCase(), accent: accent.toUpperCase() });
+      } catch { resolve(null); }
+    };
+    img.src = src;
+  });
+}
+
 export function SchoolLogo({ school, size = 'md', theme }) {
   const t = theme || reportTheme(school);
   const dim = size === 'lg' ? 'w-16 h-16' : 'w-12 h-12';

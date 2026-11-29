@@ -17,7 +17,7 @@ import {
   RegistrationConfirmationModal, StudentRegistrationModal
 } from '../components/StudentRegistrationModal';
 import { GateView } from './GateView';
-import { RC_DEFAULT, RC_PRESETS, ReportCardSheet, ReportColourPreview, SchoolLogo, downloadReportCardHtml, isHex } from '../components/ReportCardSheet';
+import { RC_DEFAULT, RC_PRESETS, ReportCardSheet, ReportColourPreview, SchoolLogo, coloursFromImage, downloadReportCardHtml, isHex } from '../components/ReportCardSheet';
 import { ReportCardsPanel } from './ReportCardsPanel';
 import { StudentImportModal } from './StudentImportModal';
 import { ParentLinksModal } from './ParentLinksModal';
@@ -2261,11 +2261,12 @@ export function AdminViews({ screen, data, onNav, onReload, onToast }) {
                         c.height = Math.max(1, Math.round(img.height * scale));
                         c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
                         const dataUrl = c.toDataURL('image/png');
-                        setSchForm({ ...schVal, logo: dataUrl });
+                        const col = await coloursFromImage(dataUrl); // report card colours from the logo
+                        setSchForm({ ...schVal, logo: dataUrl, ...(col ? { reportColor: col.main, reportAccent: col.accent } : {}) });
                         try {
-                          await api('PUT', '/api/settings/logo', { logo: dataUrl });
+                          await api('PUT', '/api/settings/logo', { logo: dataUrl, ...(col ? { reportColor: col.main, reportAccent: col.accent } : {}) });
                           await onReload();
-                          onToast('School logo saved.');
+                          onToast(col ? 'School logo saved. Report card colours now match your logo.' : 'School logo saved.');
                         } catch (err) {
                           onToast(err.message);
                         }
@@ -2323,9 +2324,24 @@ export function AdminViews({ screen, data, onNav, onReload, onToast }) {
             );
             return (
               <div className="flex flex-col gap-4 p-4 rounded-xl border border-sis-border bg-sis-zebra">
-                <div>
-                  <strong className="block text-[14px] text-sis-navy">Report card colours</strong>
-                  <span className="text-[12px] text-[#4A5C73]">Use your school colours on report cards. Pick a ready-made pair or choose your exact colours.</span>
+                <div className="flex items-start justify-between gap-3 flex-wrap">
+                  <div>
+                    <strong className="block text-[14px] text-sis-navy">Report card colours</strong>
+                    <span className="text-[12px] text-[#4A5C73]">Taken from your logo when you upload it. You can also pick a ready-made pair or choose exact colours.</span>
+                  </div>
+                  {schVal.logo ? (
+                    <Button
+                      variant="secondary"
+                      size="sm"
+                      onClick={async () => {
+                        const col = await coloursFromImage(schVal.logo);
+                        if (col) { setColours(col.main, col.accent); onToast('Colours taken from your logo. Click Save changes to keep them.'); }
+                        else onToast('Your logo has no clear colours (only black, white or grey), so the SIS colours are used.');
+                      }}
+                    >
+                      Use colours from logo
+                    </Button>
+                  ) : null}
                 </div>
                 <div className="flex flex-wrap gap-2" role="group" aria-label="Colour pairs">
                   {RC_PRESETS.map(([name, m, a]) => {
