@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { api } from '../lib/api';
 import { TERM_NAMES, isEmail, plural, pwChecklist, sessionNow, termNow } from '../lib/format';
 import { AlertBox, Button, Field, Modal, PasswordRules, QrCode, inputCls } from '../components/ui';
+import { SisMark, SisTile } from '../components/SisLogo';
 import { coloursFromImage } from '../components/ReportCardSheet';
 import { GoogleSignInButton, readGoogleCredential } from '../components/GoogleSignIn';
 
@@ -48,9 +49,8 @@ function SisOrb({ size = 'lg' }) {
           <span className={`absolute ${big ? 'w-2.5 h-2.5 -bottom-1.25' : 'w-2 h-2 -bottom-1'} left-1/3 rounded-full bg-sis-azure shadow-[0_0_12px_3px_rgba(45,156,219,0.8)]`} />
         </div>
       </div>
-      <div className={`sis-tile relative ${big ? 'w-24 h-24 rounded-3xl text-[34px]' : 'w-16 h-16 rounded-2xl text-[22px]'} bg-white text-sis-navy font-extrabold flex items-center justify-center shadow-[0_18px_40px_-10px_rgba(15,157,168,0.75),inset_0_-4px_0_rgba(11,37,69,0.08)]`}>
-        SIS
-        <span className={`absolute ${big ? '-top-1.5 -right-1.5 w-5 h-5' : '-top-1 -right-1 w-3.5 h-3.5'} rounded-full bg-sis-blue border-[3px] border-white`} />
+      <div className={`sis-tile relative ${big ? 'w-24 h-24 rounded-3xl' : 'w-16 h-16 rounded-2xl'} bg-white flex items-center justify-center shadow-[0_18px_40px_-10px_rgba(15,157,168,0.75),inset_0_-4px_0_rgba(11,37,69,0.08)]`}>
+        <SisMark size={big ? 64 : 44} />
       </div>
     </div>
   );
@@ -88,7 +88,7 @@ function AuthScene() {
         <div className="sis-orbit absolute left-1/2 top-1/2 w-80 h-80 -ml-40 -mt-40 rounded-full border border-dashed border-sis-accent/35 max-md:w-60 max-md:h-60 max-md:-ml-30 max-md:-mt-30" />
         {/* ID card (back) */}
         <div className="sis-float3d absolute left-0 top-4 w-44 rounded-2xl bg-white text-sis-navy overflow-hidden shadow-[0_24px_40px_-18px_rgba(0,0,0,0.55)]" style={{ '--z': '-40px', '--r': '-8deg', '--fd': '7s' }}>
-          <div className="h-9 bg-sis-navy flex items-center gap-2 px-3"><span className="w-5 h-5 rounded-md bg-white text-sis-navy text-[8px] font-extrabold flex items-center justify-center">SIS</span><span className="text-white text-[10px] font-semibold">Student ID</span></div>
+          <div className="h-9 bg-sis-navy flex items-center gap-2 px-3"><SisTile size={20} tile="white" radius={5} /><span className="text-white text-[10px] font-semibold">Student ID</span></div>
           <div className="p-3 flex gap-2.5 items-center">
             <span className="w-10 h-12 rounded-lg bg-sis-tint" />
             <span className="flex flex-col gap-1.5"><span className="w-20 h-2 rounded bg-sis-navy/80" /><span className="w-14 h-1.5 rounded bg-[#C6D1DD]" /><span className="w-16 h-1.5 rounded bg-[#C6D1DD]" /></span>
@@ -399,10 +399,7 @@ export function AuthViews({ auth, setAuth, tokenInfo, clearTokenInfo, devLinks, 
         <BrandBackdrop />
 
         <div className="sis-rise relative z-10 flex items-center gap-3 text-[16px]">
-          <span className="relative w-10 h-10 rounded-xl bg-white text-sis-navy font-extrabold text-[15px] flex items-center justify-center flex-none shadow-[0_8px_22px_-6px_rgba(15,157,168,0.9)]">
-            SIS
-            <span aria-hidden="true" className="absolute -top-1 -right-1 w-3 h-3 rounded-full bg-sis-blue border-2 border-sis-navy" />
-          </span>
+          <SisTile size={40} tile="white" radius={12} className="shadow-[0_8px_22px_-6px_rgba(15,157,168,0.9)]" />
           <strong>School Information System</strong>
         </div>
 
@@ -438,7 +435,7 @@ export function AuthViews({ auth, setAuth, tokenInfo, clearTokenInfo, devLinks, 
         <div key={auth} className={`sis-rise relative bg-white border border-sis-border rounded-2xl w-full ${auth === 'signup' ? 'max-w-125' : 'max-w-110'} p-8 max-md:p-5 flex flex-col gap-4 shadow-[0_24px_48px_-28px_rgba(11,37,69,0.35),0_2px_6px_rgba(11,37,69,0.05)] before:absolute before:inset-x-8 before:top-0 before:h-0.75 before:rounded-b-full before:bg-linear-to-r before:from-sis-blue before:via-sis-accent before:to-sis-azure`}>
           <div className="flex justify-between items-center gap-3">
             <div className="flex gap-3 items-center">
-              <span className="font-bold text-[22px] text-sis-navy">SIS</span>
+              <SisMark size={34} title="SIS" />
               <div>
                 <strong className="block">
                   {auth === 'invite' ? 'Welcome' : auth === 'signup' ? 'Register your school' : 'Welcome back'}

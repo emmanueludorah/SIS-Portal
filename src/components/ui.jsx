@@ -1,6 +1,7 @@
 import React, { useEffect, useRef } from 'react';
 import QRCode from 'qrcode';
 import { initials, pwChecklist } from '../lib/format';
+import { SisMark } from './SisLogo';
 
 export const CH = {
   Present: ['ok', 'circle'], Approved: ['ok', 'circle'], Published: ['ok', 'circle'],
@@ -536,7 +537,7 @@ export function IdCard({ student, schoolName, schoolLogo, termLabel }) {
         {schoolLogo ? (
           <img src={schoolLogo} alt="" className="w-6 h-6 rounded bg-white object-contain p-0.5 flex-none" />
         ) : (
-          <span className="font-bold text-[16px]">SIS</span>
+          <SisMark size={24} tone="light" title="SIS" />
         )}
         <b className="truncate">{schoolName}</b>
       </div>

@@ -8,6 +8,7 @@ import { TERM_NAMES, isEmail, naira, pwChecklist, sessionNow, termNow } from '..
 import { AlertBox, Field, Modal, PasswordRules, inputCls } from '../components/ui';
 import { coloursFromImage } from '../components/ReportCardSheet';
 import { PLAN_LIST } from '../lib/plans';
+import { SisMark, SisTile } from '../components/SisLogo';
 import { GoogleSignInButton, readGoogleCredential } from '../components/GoogleSignIn';
 
 /* ------------------------------------------------------------------ data */
@@ -225,7 +226,7 @@ function HeroOrbit() {
         <div className="lp-z" style={{ '--z': '80px', left: '50%', top: '50%', width: '25%', height: '25%', marginLeft: '-12.5%', marginTop: '-12.5%' }}>
           <span className="absolute inset-0 rounded-full bg-[#0F9DA8]/25 lp-ping" />
           <div className="relative w-full h-full rounded-full lp-sphere flex flex-col items-center justify-center">
-            <span className="text-[clamp(16px,2.4vw,26px)] font-extrabold tracking-tight text-[#0B2545]">SIS</span>
+            <SisMark title="SIS" className="w-[42%]! h-auto!" />
             <span className="lp-mono text-[8px]! text-[#0F9DA8] tracking-[.25em]!">Core</span>
           </div>
         </div>
@@ -272,7 +273,7 @@ function ModuleVisual({ k }) {
       <div className="lp-stage w-56 h-72 mx-auto">
         <div className="lp-flip relative w-full h-full">
           <div className="lp-face absolute inset-0 rounded-2xl bg-white border border-[#E4EBF2] shadow-[0_14px_28px_-22px_rgba(11,37,69,.3)] overflow-hidden">
-            <div className="h-16 bg-[#0B2545] flex items-center px-4 gap-2"><span className="w-7 h-7 rounded-lg bg-white text-[#0B2545] text-[10px] font-extrabold flex items-center justify-center">SIS</span><span className="text-white text-[12px] font-semibold">Student ID card</span></div>
+            <div className="h-16 bg-[#0B2545] flex items-center px-4 gap-2"><SisTile size={28} tile="white" radius={8} /><span className="text-white text-[12px] font-semibold">Student ID card</span></div>
             <div className="p-4 flex gap-3 items-center"><span className="w-14 h-16 rounded-lg bg-[#E8F1F2]" /><span className="flex flex-col gap-1.5"><span className="w-24 h-2.5 rounded bg-[#0B2545]/80" /><span className="w-16 h-2 rounded bg-[#C6D1DD]" /><span className="w-20 h-2 rounded bg-[#C6D1DD]" /></span></div>
             <div className="mx-4 grid grid-cols-6 gap-1 p-2 rounded-lg bg-[#F2F5F7]">{Array.from({ length: 36 }, (_, i) => <span key={i} className={`aspect-square rounded-[2px] ${(i * 7 + (i % 5)) % 3 ? 'bg-[#0B2545]' : 'bg-transparent'}`} />)}</div>
           </div>
@@ -515,9 +516,7 @@ export function LandingPage({ authConfig, onOpenAuth, onSignedIn, onToast }) {
       <header className={`fixed top-0 inset-x-0 z-50 transition-all duration-300 ${scrolled ? 'py-2.5 bg-white/95 backdrop-blur-md border-b border-[#E4EBF2]' : 'py-4'}`}>
         <div className="max-w-330 mx-auto px-6 max-sm:px-4 flex items-center justify-between gap-4">
           <button type="button" onClick={() => scrollTo('home')} className="flex items-center gap-2.5 bg-transparent border-0 p-0" aria-label="SIS home">
-            <span className="relative w-10 h-10 rounded-xl bg-[#0B2545] text-white font-extrabold text-[14px] flex items-center justify-center">
-              SIS<span className="absolute -top-1 -right-1 w-3 h-3 rounded-full bg-[#0F9DA8] border-2 border-white" />
-            </span>
+            <SisTile size={40} tile="navy" radius={12} />
             <span className="max-sm:hidden text-left leading-tight"><b className="block text-[15px] tracking-tight">SIS</b><span className="lp-mono text-[9px]! text-[#8796A8]">School OS</span></span>
           </button>
 
@@ -979,7 +978,7 @@ export function LandingPage({ authConfig, onOpenAuth, onSignedIn, onToast }) {
       {/* ================= FOOTER ================= */}
       <footer className="border-t border-[#E4EBF2] py-8">
         <div className="max-w-330 mx-auto px-6 max-sm:px-4 flex flex-wrap items-center justify-between gap-6">
-          <div className="flex items-center gap-3"><span className="w-8 h-8 rounded-lg bg-[#0B2545] text-white text-[11px] font-extrabold flex items-center justify-center">SIS</span><span className="lp-mono text-[9px]! text-[#8796A8]">The school operating system</span></div>
+          <div className="flex items-center gap-3"><SisTile size={32} tile="navy" radius={9} /><span className="lp-mono text-[9px]! text-[#8796A8]">The school operating system</span></div>
           <nav aria-label="Footer" className="flex flex-wrap gap-5 text-[14px]">
             {NAV_ITEMS.map(([id, label]) => <a key={id} href={`#${id}`} onClick={e => { e.preventDefault(); scrollTo(id); }} className="text-[#5B6B80]! hover:text-[#2D9CDB]! no-underline">{label}</a>)}
             <button type="button" onClick={() => onOpenAuth('signin')} className="text-[#0F9DA8] font-semibold bg-transparent hover:underline">Sign in</button>

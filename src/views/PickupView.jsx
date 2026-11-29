@@ -8,6 +8,8 @@ import { AlertBox, AlertIcon, Button, Card, Chip, ConfirmModal, EmptyBox, Field,
 const RELS = ['Mother', 'Father', 'Guardian', 'Grandparent', 'Aunty', 'Uncle', 'Sibling', 'Driver', 'Nanny', 'Neighbour', 'Other'];
 const STAGES = ['Creche', 'Nursery', 'KG', 'Primary', 'JSS', 'SS'];
 const timeOf = iso => fmtHM(new Date(iso).toTimeString().slice(0, 5));
+// "Mr. Emeka Obi" → "Mr. Emeka": keep a title with the first name so buttons read naturally
+const shortName = n => { const w = String(n || '').trim().split(/\s+/); return /^(mr|mrs|ms|miss|dr|chief|prof|pastor|alhaji|alhaja|engr|barr)\.?$/i.test(w[0]) && w[1] ? `${w[0]} ${w[1]}` : w[0]; };
 
 // A face photo, or initials when there is none
 export function Face({ src, name, className = 'w-14 h-16', text = 'text-[14px]' }) {
@@ -152,7 +154,7 @@ function ChildPanel({ v, onRelease, onAdd, onRemove, onPhone }) {
                   <span className="text-[13px] text-[#4A5C73]">{p.rel}{p.phone ? ` · ${p.phone}` : ''}</span>
                   {p.oneDay ? <span><Chip label="Today only" kindOverride="Pending" /></span> : null}
                   <div className="mt-auto flex items-center gap-1.5 pt-1">
-                    <Button size="sm" disabled={!!v.collected} onClick={() => onRelease({ personId: p.id, method: 'list', who: p })}>Release to {p.name.split(' ')[0]}</Button>
+                    <Button size="sm" disabled={!!v.collected} onClick={() => onRelease({ personId: p.id, method: 'list', who: p })}>Release to {shortName(p.name)}</Button>
                     <Button variant="ghost" size="sm" aria-label={`Remove ${p.name}`} onClick={() => onRemove(p)}><Trash2 size={15} /></Button>
                   </div>
                 </div>
@@ -274,7 +276,7 @@ export function PickupView({ data, onToast }) {
       } catch (e) { onToast(e.message); setConfirm(null); refresh(); } finally { setBusy(false); }
     };
     if (opts.method === 'phone') return run();
-    setConfirm({ title: `Release ${child.firstName}?`, msg: `Release ${child.name} to ${who}. Only confirm if their face matches the photo.`, label: `Release to ${who.split(' ')[0]}`, run });
+    setConfirm({ title: `Release ${child.firstName}?`, msg: `Release ${child.name} to ${who}. Only confirm if their face matches the photo.`, label: `Release to ${shortName(opts.who ? opts.who.name : who)}`, run });
     return null;
   };
   const remove = p => setConfirm({

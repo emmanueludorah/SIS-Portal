@@ -6,6 +6,7 @@ import {
   Settings, UserCircle, Users, X, ArrowUpCircle, MessageSquareText, LifeBuoy, Megaphone, ShieldCheck, Lock
 } from 'lucide-react';
 import { ROLE_LABEL, fmtDay, fmtWhen } from '../lib/format';
+import { SisMark, SisTile } from './SisLogo';
 
 const NAV_ICONS = {
   overview: LayoutDashboard,
@@ -106,9 +107,8 @@ export function Shell({
                 className="w-10 h-10 max-md:w-8.5 max-md:h-8.5 rounded-xl bg-white object-contain p-0.5 flex-none"
               />
             ) : (
-              <span className="relative w-10 h-10 max-md:w-8.5 max-md:h-8.5 rounded-xl bg-white text-sis-navy font-extrabold text-[15px] max-md:text-[13px] flex items-center justify-center flex-none tracking-tight shadow-[0_6px_18px_-6px_rgba(15,157,168,0.8)]">
-                SIS
-                <span aria-hidden="true" className="absolute -top-1 -right-1 w-3 h-3 rounded-full bg-sis-blue border-2 border-sis-navy" />
+              <span className="w-10 h-10 max-md:w-8.5 max-md:h-8.5 rounded-xl bg-white flex items-center justify-center flex-none shadow-[0_6px_18px_-6px_rgba(15,157,168,0.8)]" role="img" aria-label="SIS">
+                <SisMark size={28} className="max-md:w-6 max-md:h-6" />
               </span>
             )}
             <div className="flex flex-col min-w-0 leading-4.5 text-white/80">
@@ -233,7 +233,7 @@ export function Shell({
               {logo ? (
                 <img src={logo} alt={sub} className="w-8 h-8 rounded-lg bg-white object-contain p-0.5 flex-none" />
               ) : (
-                <span className="w-8 h-8 rounded-lg bg-white text-sis-navy font-extrabold text-[13px] flex items-center justify-center flex-none">SIS</span>
+                <SisTile size={32} tile="white" radius={8} />
               )}
               <div className="flex flex-col min-w-0 leading-4 text-white/80">
                 <b className="text-white text-[13px] truncate">{ROLE_LABEL[role]}</b>
