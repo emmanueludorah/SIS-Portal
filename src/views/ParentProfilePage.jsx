@@ -2,7 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { api } from '../lib/api';
 import { fmtDay, initials } from '../lib/format';
 import { AlertBox, Button, Field, inputCls } from '../components/ui';
-import { SchoolLogo } from '../components/ReportCardSheet';
+import { SchoolLogo, reportTheme } from '../components/ReportCardSheet';
 
 const STATES = ['Abia', 'Adamawa', 'Akwa Ibom', 'Anambra', 'Bauchi', 'Bayelsa', 'Benue', 'Borno', 'Cross River', 'Delta', 'Ebonyi', 'Edo', 'Ekiti', 'Enugu',
   'FCT (Abuja)', 'Gombe', 'Imo', 'Jigawa', 'Kaduna', 'Kano', 'Katsina', 'Kebbi', 'Kogi', 'Kwara', 'Lagos', 'Nasarawa', 'Niger', 'Ogun', 'Ondo', 'Osun', 'Oyo',
@@ -103,14 +103,15 @@ export function ParentProfilePage({ token }) {
     }
   };
 
+  const theme = reportTheme(d?.school); // the school's colours, same as its report cards
   const wrap = children => (
     <div className="min-h-screen bg-sis-bg">
-      <header className="bg-linear-to-r from-sis-navy to-sis-blue text-white border-b-4 border-[#FACC15]">
+      <header className="border-b-4" style={{ background: theme.head, color: theme.headText, borderBottomColor: theme.accent }}>
         <div className="max-w-160 mx-auto px-5 py-5 flex items-center gap-3.5">
-          <SchoolLogo school={d?.school} />
+          <SchoolLogo school={d?.school} theme={theme} />
           <div className="min-w-0">
-            <div className="text-[17px] font-extrabold leading-6">{d?.school?.name || 'School profile'}</div>
-            {d?.school?.motto ? <div className="text-[12px] italic text-white/85">&ldquo;{d.school.motto}&rdquo;</div> : null}
+            <div className="text-[17px] font-extrabold leading-6" style={{ color: theme.headText }}>{d?.school?.name || 'School profile'}</div>
+            {d?.school?.motto ? <div className="text-[12px] italic" style={{ color: theme.headSoft }}>&ldquo;{d.school.motto}&rdquo;</div> : null}
           </div>
         </div>
       </header>

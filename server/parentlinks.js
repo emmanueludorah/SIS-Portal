@@ -137,7 +137,8 @@ module.exports = function createParentLinks(ctx) {
     if (!l.opened) run('UPDATE profile_links SET opened=? WHERE token_hash=?', nowIso(), l.token_hash);
     const g = one('SELECT * FROM guardians WHERE student_id=?', s.id) || {}, med = J(s.medical, {});
     return {
-      school: { name: sc.name, logo: sc.logo || '', motto: sc.motto || '' },
+      // school colours (same as the report card) so the parent's page matches the school's branding
+      school: { name: sc.name, logo: sc.logo || '', motto: sc.motto || '', settings: (({ reportColor, reportAccent }) => ({ reportColor: reportColor || '', reportAccent: reportAccent || '' }))(J(sc.settings, {})) },
       student: {
         id: s.id, name: s.name, firstName: firstName(s), cls: s.class_name, gender: s.gender === 'M' ? 'Male' : s.gender === 'F' ? 'Female' : s.gender || '',
         dob: s.dob || '', photo: s.photo || '', nationality: s.nationality || 'Nigerian', stateOrigin: s.state_origin || '', lga: s.lga || '', address: s.address || '',

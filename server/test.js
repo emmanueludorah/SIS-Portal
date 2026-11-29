@@ -823,6 +823,8 @@ describe('SIS full-stack integration', () => {
     assert.equal(open.status, 200);
     assert.equal(open.json.student.name, 'Ifeoma Nwankwo');
     assert.equal(open.json.guardian.phone, '08031112222');
+    // the parent's page gets the school's colours (same as its report cards), but nothing else from settings
+    assert.deepEqual(Object.keys(open.json.school.settings).sort(), ['reportAccent', 'reportColor']);
     assert.equal((await req('GET', '/api/profile-link?t=not-a-real-token')).status, 404);
 
     // missing answers are reported field by field
