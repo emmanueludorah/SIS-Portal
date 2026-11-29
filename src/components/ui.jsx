@@ -134,11 +134,11 @@ export function AlertStrip({ kind = 'warn', label, children }) {
 }
 
 const BTN_VARIANTS = {
-  primary: 'bg-sis-blue hover:bg-sis-blue-hover text-white border-transparent shadow-[0_6px_16px_-6px_rgba(15,157,168,0.65)] hover:shadow-[0_8px_20px_-6px_rgba(15,157,168,0.75)]',
+  primary: 'bg-sis-blue hover:bg-sis-blue-hover text-white border-transparent shadow-[0_1px_2px_rgba(11,37,69,0.08)] hover:shadow-[0_3px_8px_-3px_rgba(15,157,168,0.35)]',
   secondary: 'bg-white hover:bg-sis-tint hover:border-sis-blue/50 text-sis-navy border-[#CBD7E1]',
   ghost: 'bg-transparent hover:bg-[#EEF7FC] text-sis-azure hover:text-sis-azure-hover border-transparent',
-  navy: 'bg-sis-navy hover:bg-sis-navy-2 text-white border-transparent shadow-[0_6px_16px_-6px_rgba(11,37,69,0.6)]',
-  danger: 'bg-sis-danger hover:bg-sis-danger-hover text-white border-transparent shadow-[0_6px_16px_-6px_rgba(220,38,38,0.6)]',
+  navy: 'bg-sis-navy hover:bg-sis-navy-2 text-white border-transparent shadow-[0_1px_2px_rgba(11,37,69,0.12)]',
+  danger: 'bg-sis-danger hover:bg-sis-danger-hover text-white border-transparent shadow-[0_1px_2px_rgba(11,37,69,0.08)]',
   dangerSoft: 'bg-sis-danger-tint hover:bg-sis-danger text-sis-danger hover:text-white border-[#FECACA] hover:border-transparent'
 };
 
@@ -171,7 +171,7 @@ export function Button({
 
 export function Card({ title, action, children, className = '' }) {
   return (
-    <section className={`bg-white border border-sis-border rounded-2xl p-5 flex flex-col gap-4 min-w-0 shadow-[0_1px_2px_rgba(11,37,69,0.04),0_8px_24px_-12px_rgba(11,37,69,0.12)] ${className}`}>
+    <section className={`bg-white border border-sis-border rounded-2xl p-5 flex flex-col gap-4 min-w-0 shadow-[0_1px_2px_rgba(11,37,69,0.04),0_4px_12px_-8px_rgba(11,37,69,0.08)] ${className}`}>
       {title ? (
         <div className="flex items-center justify-between gap-3 flex-wrap">
           <h3 className="text-[16px] leading-6 font-bold text-sis-navy flex items-center gap-2.5 tracking-[-0.01em]">
@@ -190,7 +190,7 @@ export function Card({ title, action, children, className = '' }) {
 export function StatCard({ label, value, sub, tone }) {
   const danger = tone === 'danger';
   return (
-    <div className={`relative overflow-hidden bg-white border rounded-2xl px-5 py-4 flex flex-col gap-0.5 min-w-0 transition-all duration-200 hover:-translate-y-0.5 shadow-[0_1px_2px_rgba(11,37,69,0.04),0_8px_24px_-12px_rgba(11,37,69,0.14)] hover:shadow-[0_14px_30px_-14px_rgba(11,37,69,0.25)] ${danger ? 'border-[#FECACA]' : 'border-sis-border'}`}>
+    <div className={`relative overflow-hidden bg-white border rounded-2xl px-5 py-4 flex flex-col gap-0.5 min-w-0 transition-all duration-200 hover:-translate-y-0.5 shadow-[0_1px_2px_rgba(11,37,69,0.04),0_4px_12px_-8px_rgba(11,37,69,0.08)] hover:shadow-[0_6px_16px_-10px_rgba(11,37,69,0.16)] ${danger ? 'border-[#FECACA]' : 'border-sis-border'}`}>
       <span aria-hidden="true" className={`absolute inset-x-0 top-0 h-1 ${danger ? 'bg-sis-danger' : 'bg-linear-to-r from-sis-blue to-sis-azure'}`} />
       <span aria-hidden="true" className={`absolute -right-6 -top-6 w-20 h-20 rounded-full ${danger ? 'bg-sis-danger-tint' : 'bg-sis-tint/70'}`} />
       <div className={`relative text-[11px] font-semibold uppercase tracking-[0.08em] ${danger ? 'text-sis-danger' : 'text-[#4A5C73]'}`}>{label}</div>
@@ -457,7 +457,7 @@ export function Modal({ open, onClose, title, maxWidth = 'max-w-125', children }
         role="dialog"
         aria-modal="true"
         aria-labelledby={title ? 'mtitle' : undefined}
-        className={`sis-modal-panel bg-white rounded-2xl shadow-[0_24px_60px_-12px_rgba(11,37,69,0.35)] border-t-4 border-sis-blue p-6 w-full ${maxWidth} flex flex-col gap-4 max-h-[90vh] overflow-auto`}
+        className={`sis-modal-panel bg-white rounded-2xl shadow-[0_16px_40px_-16px_rgba(11,37,69,0.25)] border-t-4 border-sis-blue p-6 w-full ${maxWidth} flex flex-col gap-4 max-h-[90vh] overflow-auto`}
       >
         {title ? (
           <h2 id="mtitle" className="no-print text-[20px] leading-7 font-bold text-sis-navy tracking-[-0.01em] -mb-1">
@@ -491,7 +491,7 @@ export function Toast({ message }) {
     <div
       role="status"
       aria-live="polite"
-      className={`fixed bottom-6 left-1/2 -translate-x-1/2 bg-sis-navy text-white px-5 py-3 rounded-xl border-l-4 border-sis-blue shadow-[0_16px_40px_-12px_rgba(11,37,69,0.5)] z-60 max-w-[90vw] pointer-events-none transition-all duration-200 ${
+      className={`fixed bottom-6 left-1/2 -translate-x-1/2 bg-sis-navy text-white px-5 py-3 rounded-xl border-l-4 border-sis-blue shadow-[0_10px_24px_-12px_rgba(11,37,69,0.3)] z-60 max-w-[90vw] pointer-events-none transition-all duration-200 ${
         message ? 'opacity-100 translate-y-0' : 'opacity-0 translate-y-10'
       }`}
     >

@@ -87,7 +87,7 @@ function Composer({ value, onChange, att, onAtt, onSend, busy, placeholder, minL
           className="flex-1 resize-none bg-transparent border-0 outline-none py-2.5 text-[15px] leading-5.5 text-[#0B2545] placeholder:text-[#8796A8] max-h-40"
         />
         <button type="button" onClick={onSend} disabled={!ready} aria-label="Send"
-          className={`w-10 h-10 rounded-xl flex items-center justify-center flex-none transition-all ${ready ? 'bg-sis-blue text-white hover:bg-sis-blue-hover shadow-[0_6px_14px_-6px_rgba(15,157,168,0.9)]' : 'bg-[#E1E7EF] text-[#8796A8]'}`}>
+          className={`w-10 h-10 rounded-xl flex items-center justify-center flex-none transition-all ${ready ? 'bg-sis-blue text-white hover:bg-sis-blue-hover shadow-[0_2px_6px_-3px_rgba(15,157,168,0.4)]' : 'bg-[#E1E7EF] text-[#8796A8]'}`}>
           {busy ? <span className="w-4 h-4 rounded-full border-2 border-white/50 border-t-white animate-spin" /> : <SendHorizontal size={18} />}
         </button>
       </div>
@@ -240,7 +240,7 @@ function ConvItem({ t, active, side, onClick }) {
 // Two-pane inbox: conversations on the left, the open chat on the right (one pane on phones)
 function Inbox({ listTop, list, empty, right, showRight }) {
   return (
-    <div className={`grid grid-cols-[360px_minmax(0,1fr)] max-lg:grid-cols-1 bg-white border border-sis-border rounded-2xl overflow-hidden shadow-[0_18px_40px_-30px_rgba(11,37,69,0.35)] h-[calc(100dvh-210px)] min-h-140 ${showRight ? 'max-lg:h-[calc(100dvh-112px)] max-lg:min-h-100 max-lg:-mx-1' : 'max-lg:h-[calc(100dvh-230px)] max-lg:min-h-100'}`}>
+    <div className={`grid grid-cols-[360px_minmax(0,1fr)] max-lg:grid-cols-1 bg-white border border-sis-border rounded-2xl overflow-hidden shadow-[0_1px_3px_rgba(11,37,69,0.05)] h-[calc(100dvh-210px)] min-h-140 ${showRight ? 'max-lg:h-[calc(100dvh-112px)] max-lg:min-h-100 max-lg:-mx-1' : 'max-lg:h-[calc(100dvh-230px)] max-lg:min-h-100'}`}>
       <aside className={`flex flex-col min-h-0 border-r border-sis-border ${showRight ? 'max-lg:hidden' : ''}`}>
         {listTop}
         <div className="flex-1 min-h-0 overflow-y-auto">{list && list.length ? list : empty}</div>

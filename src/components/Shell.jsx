@@ -107,7 +107,7 @@ export function Shell({
                 className="w-10 h-10 max-md:w-8.5 max-md:h-8.5 rounded-xl bg-white object-contain p-0.5 flex-none"
               />
             ) : (
-              <span className="w-10 h-10 max-md:w-8.5 max-md:h-8.5 rounded-xl bg-white flex items-center justify-center flex-none shadow-[0_6px_18px_-6px_rgba(15,157,168,0.8)]" role="img" aria-label="SIS">
+              <span className="w-10 h-10 max-md:w-8.5 max-md:h-8.5 rounded-xl bg-white flex items-center justify-center flex-none shadow-[0_2px_6px_-2px_rgba(0,0,0,0.25)]" role="img" aria-label="SIS">
                 <SisMark size={28} className="max-md:w-6 max-md:h-6" />
               </span>
             )}
@@ -140,7 +140,7 @@ export function Shell({
             <div
               role="region"
               aria-label="Notifications"
-              className="absolute top-full left-0 md:left-2 right-0 md:right-auto md:w-90 mt-2 bg-white text-[#0B2545] rounded-xl shadow-[0_12px_32px_rgba(11,37,69,0.22)] border border-sis-border p-3 z-40 flex flex-col gap-3 max-h-[75vh] overflow-auto"
+              className="absolute top-full left-0 md:left-2 right-0 md:right-auto md:w-90 mt-2 bg-white text-[#0B2545] rounded-xl shadow-[0_10px_24px_-10px_rgba(11,37,69,0.18)] border border-sis-border p-3 z-40 flex flex-col gap-3 max-h-[75vh] overflow-auto"
             >
               {(role === 'admin' || role === 'super') ? (
                 <section className="flex flex-col gap-1.5">
@@ -224,7 +224,7 @@ export function Shell({
           id="sis-nav-menu"
           className={`${
             menuOpen
-              ? 'max-md:fixed max-md:inset-y-0 max-md:left-0 max-md:w-64 max-md:bg-sis-navy max-md:p-3 max-md:z-50 max-md:shadow-[4px_0_24px_rgba(11,37,69,0.35)] max-md:overflow-auto flex'
+              ? 'max-md:fixed max-md:inset-y-0 max-md:left-0 max-md:w-64 max-md:bg-sis-navy max-md:p-3 max-md:z-50 max-md:shadow-[4px_0_16px_rgba(11,37,69,0.2)] max-md:overflow-auto flex'
               : 'hidden'
           } flex-col gap-1 md:flex md:flex-1 md:overflow-auto md:p-0 md:border-0 md:bg-transparent`}
         >
@@ -263,14 +263,14 @@ export function Shell({
                 aria-current={active ? 'page' : undefined}
                 className={`flex items-center justify-between w-full text-left px-3 py-2 rounded-lg text-[14px] leading-5 relative whitespace-nowrap transition-all ${
                   active
-                    ? 'bg-sis-blue text-white font-semibold shadow-[0_8px_22px_-8px_rgba(15,157,168,0.95)]'
+                    ? 'bg-sis-blue text-white font-semibold shadow-[0_2px_8px_-4px_rgba(15,157,168,0.45)]'
                     : 'text-white/80 font-normal hover:bg-white/8 hover:text-white hover:translate-x-0.5'
                 }`}
               >
                 {active ? (
                   <span
                     aria-hidden="true"
-                    className="absolute -left-3 top-2 bottom-2 w-1 rounded-r bg-sis-accent shadow-[0_0_12px_2px_rgba(95,211,219,0.7)] max-md:hidden"
+                    className="absolute -left-3 top-2 bottom-2 w-1 rounded-r bg-sis-accent shadow-[0_0_6px_rgba(95,211,219,0.35)] max-md:hidden"
                   />
                 ) : null}
                 <span className="flex items-center gap-2.5 min-w-0">
@@ -308,7 +308,7 @@ export function Shell({
               setMenuOpen(false);
               onSignOut();
             }}
-            className="flex items-center justify-center gap-2 w-full px-3 py-2.5 rounded-lg text-[14px] font-semibold leading-5 bg-sis-danger hover:bg-sis-danger-hover text-white whitespace-nowrap transition-colors cursor-pointer shadow-[0_8px_20px_-8px_rgba(220,38,38,0.8)]"
+            className="flex items-center justify-center gap-2 w-full px-3 py-2.5 rounded-lg text-[14px] font-semibold leading-5 bg-sis-danger hover:bg-sis-danger-hover text-white whitespace-nowrap transition-colors cursor-pointer shadow-[0_2px_6px_-3px_rgba(220,38,38,0.35)]"
           >
             <LogOut className="w-4 h-4 flex-none" aria-hidden="true" />
             <span>Sign out</span>
