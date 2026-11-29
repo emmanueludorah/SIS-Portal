@@ -3,7 +3,7 @@ import {
   Activity, Award, BarChart3, Bell, BookOpen, Building2, CalendarDays,
   CheckCircle2, ClipboardCheck, CreditCard, GraduationCap, IdCard,
   LayoutDashboard, LogOut, Menu, Monitor, PenLine, QrCode, ScrollText,
-  Settings, UserCircle, Users, X, ArrowUpCircle, MessageSquareText, LifeBuoy, Megaphone, ShieldCheck
+  Settings, UserCircle, Users, X, ArrowUpCircle, MessageSquareText, LifeBuoy, Megaphone, ShieldCheck, Lock
 } from 'lucide-react';
 import { ROLE_LABEL, fmtDay, fmtWhen } from '../lib/format';
 
@@ -249,7 +249,7 @@ export function Shell({
               <X className="w-4 h-4" aria-hidden="true" />
             </button>
           </div>
-          {navItems.map(([k, label]) => {
+          {navItems.map(([k, label, lock]) => {
             const active = k === screen;
             const Icon = NAV_ICONS[k] || LayoutDashboard;
             return (
@@ -277,6 +277,7 @@ export function Shell({
                   <Icon className={`w-4 h-4 flex-none ${active ? 'opacity-100' : 'opacity-75'}`} aria-hidden="true" />
                   <span className="truncate">{label}</span>
                 </span>
+                {lock ? <Lock className={`w-3.5 h-3.5 flex-none ${active ? 'opacity-90' : 'opacity-50'}`} aria-label="Not in your plan" /> : null}
                 {k === 'support' && supportUnread > 0 ? (
                   <span className="ml-2 min-w-5 h-5 px-1.5 rounded-full bg-[#DC2626] text-white text-[11px] font-bold inline-flex items-center justify-center">
                     {supportUnread > 9 ? '9+' : supportUnread}

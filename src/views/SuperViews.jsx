@@ -258,7 +258,19 @@ export function SuperViews({ screen, data, onNav, onReload, onToast }) {
               <DefinitionList
                 items={[
                   ['City', viewSchool.city],
-                  ['Plan', viewSchool.plan],
+                  ['Plan', (
+                    <span key="pl" className="flex items-center gap-2">
+                      <select aria-label="Plan" className={`${inputCls(false)} h-9! py-1! w-auto`} value={viewSchool.plan} disabled={busy}
+                        onChange={async e => {
+                          const plan = e.target.value;
+                          setBusy(true);
+                          try { await api('POST', `/api/schools/${viewSchool.id}/plan`, { plan }); setViewSchool(v => ({ ...v, plan })); onToast(`${viewSchool.name} is now on ${plan}.`); onReload(); }
+                          catch (er) { onToast(er.message); } finally { setBusy(false); }
+                        }}>
+                        {data.constants.PLANS.map(p => <option key={p[0]} value={p[0]}>{p[0]} · ₦{p[1].toLocaleString('en-NG')}</option>)}
+                      </select>
+                    </span>
+                  )],
                   ['Students', viewSchool.students.toLocaleString()],
                   ['Staff', viewSchool.staff],
                   ['School Admin', viewSchool.admin],

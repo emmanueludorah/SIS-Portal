@@ -16,7 +16,7 @@ const FIELD_LABELS = {
 };
 
 module.exports = function createParentLinks(ctx) {
-  const { route, fail, one, all, run, tx, nowIso, today, str, school, audit, isPhone, isEmail, sendMessage, PUBLIC_URL, ADMIN, storage } = ctx;
+  const { route, fail, one, all, run, tx, nowIso, today, str, school, audit, isPhone, isEmail, sendMessage, PUBLIC_URL, ADMIN, storage, hasFeature } = ctx;
 
   run(`CREATE TABLE IF NOT EXISTS profile_links(token_hash TEXT PRIMARY KEY, student_id TEXT NOT NULL REFERENCES students(id) ON DELETE CASCADE,
     school_id INTEGER NOT NULL, created TEXT NOT NULL, expires TEXT NOT NULL, sent_via TEXT, sent_to TEXT, opened TEXT, submitted TEXT, revoked INTEGER NOT NULL DEFAULT 0)`);
@@ -62,7 +62,7 @@ module.exports = function createParentLinks(ctx) {
     if (!l || l.revoked || l.expires < nowIso()) fail(404, 'This link has expired or is no longer valid. Please ask the school to send you a new one.');
     const s = one('SELECT * FROM students WHERE id=? AND school_id=?', l.student_id, l.school_id);
     const sc = s && school(s.school_id);
-    if (!s || s.status === 'Draft' || !sc || sc.status === 'Suspended') fail(404, 'This link is no longer available. Please contact the school.');
+    if (!s || s.status === 'Draft' || !sc || sc.status === 'Suspended' || !hasFeature(sc, 'parentLinks')) fail(404, 'This link is no longer available. Please contact the school.');
     return { l, s, sc };
   }
 

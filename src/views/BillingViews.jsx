@@ -1,4 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { Check } from 'lucide-react';
+import { PLAN_LIST } from '../lib/plans';
 import { api, enc } from '../lib/api';
 import { fmtDay, fmtStamp, naira, plural } from '../lib/format';
 import { AlertBox, Button, Card, Chip, ConfirmModal, DataTable, EmptyBox, Field, Modal, PageHead, Skeleton, StatCard, inputCls } from '../components/ui';
@@ -24,6 +26,62 @@ function daysUntil(iso) {
 
 /* Big promo-style banner for payment reminders and the free trial.
    States: trial (info / warn), payment due soon (warn), overdue (bad). */
+// Choose Basic, Standard or Premium. Upgrades unlock features straight away; the next invoice uses the new price.
+function PlanCard({ data, onReload, onToast }) {
+  const cur = data.school?.plan || 'Standard';
+  const students = data.pricing?.students || 0;
+  const [pick, setPick] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const rank = n => PLAN_LIST.findIndex(p => p.name === n);
+  const losing = pick && rank(pick.name) < rank(cur)
+    ? PLAN_LIST.slice(rank(pick.name) + 1, rank(cur) + 1).flatMap(p => p.features.filter(f => !f.startsWith('Everything')))
+    : [];
+  const go = async () => {
+    setBusy(true);
+    try { await api('POST', '/api/billing/plan', { plan: pick.name }); onToast(`You're now on the ${pick.name} plan.`); setPick(null); await onReload(); }
+    catch (e) { onToast(e.message); } finally { setBusy(false); }
+  };
+  return (
+    <Card title="Your plan">
+      <div className="grid grid-cols-3 max-lg:grid-cols-1 gap-4">
+        {PLAN_LIST.map(p => {
+          const on = p.name === cur, up = rank(p.name) > rank(cur);
+          return (
+            <div key={p.name} className={`rounded-xl border p-4 flex flex-col gap-3 ${on ? 'border-sis-blue bg-sis-tint ring-1 ring-sis-blue' : 'border-sis-border bg-white'}`}>
+              <div className="flex items-center justify-between gap-2">
+                <b className="text-[16px] text-sis-navy">{p.name}</b>
+                {on ? <span className="text-[11px] font-extrabold uppercase tracking-[0.1em] text-sis-blue-hover">Your plan</span> : p.popular ? <span className="text-[11px] font-bold text-[#4A5C73]">Most popular</span> : null}
+              </div>
+              <div>
+                <span className="text-[24px] font-extrabold text-sis-navy">{naira(p.price)}</span>
+                <span className="text-[12px] text-[#4A5C73]"> per student per term</span>
+                {students ? <div className="text-[12px] text-[#4A5C73]">About {naira(p.price * students)} a term for {students.toLocaleString('en-NG')} students, before discounts</div> : null}
+              </div>
+              <ul className="flex flex-col gap-1.5 flex-1">
+                {p.features.map(f => <li key={f} className="flex gap-2 text-[13px] text-[#0B2545]"><Check size={15} className="mt-0.5 flex-none text-sis-blue" />{f}</li>)}
+              </ul>
+              {on ? null : <Button variant={up ? 'primary' : 'secondary'} onClick={() => setPick(p)}>{up ? `Upgrade to ${p.name}` : `Move to ${p.name}`}</Button>}
+            </div>
+          );
+        })}
+      </div>
+      <p className="text-[12px] text-[#4A5C73] mt-3">Changes apply straight away. Your next invoice is charged at the new plan&rsquo;s price; invoices already sent don&rsquo;t change.</p>
+      <ConfirmModal
+        open={!!pick}
+        title={pick ? `${rank(pick.name) > rank(cur) ? 'Upgrade' : 'Move'} to ${pick.name}?` : ''}
+        msg={pick ? (losing.length
+          ? `These will stop working straight away: ${losing.join(', ')}. Your data is kept, and comes back if you upgrade again.`
+          : `${pick.name} costs ${naira(pick.price)} per student per term. The new features unlock straight away.`) : ''}
+        label={pick ? (rank(pick.name) > rank(cur) ? `Upgrade to ${pick.name}` : `Move to ${pick.name}`) : ''}
+        tone={losing.length ? 'danger' : 'primary'}
+        busy={busy}
+        onCancel={() => setPick(null)}
+        onConfirm={go}
+      />
+    </Card>
+  );
+}
+
 export function BillingBanner({ alert, onOpenBilling }) {
   if (!alert) return null;
   const overdue = alert.level === 'bad';
@@ -240,6 +298,7 @@ export function SchoolBilling({ data, onReload, onToast }) {
         <StatCard label="Paid" value={naira(invs.filter(i => i.status === 'Paid').reduce((a, i) => a + i.amount, 0))} sub="All time" />
       </div>
 
+      {data.billingLocked ? null : <PlanCard data={data} onReload={onReload} onToast={onToast} />}
       {data.pricing ? <PricingCard pricing={data.pricing} onReload={onReload} onToast={onToast} /> : null}
 
       <Card title="Invoices">

@@ -733,6 +733,10 @@ describe('SIS full-stack integration', () => {
 
   it('imports students from a spreadsheet with row-by-row checks', async () => {
     const adminCookie = await loginAs('admin@greenfield.sch');
+    // Greenfield moves to Premium (safe pick-up is tested later); import itself works on every plan
+    const up = await req('POST', '/api/billing/plan', { plan: 'Premium' }, adminCookie);
+    assert.equal(up.status, 200);
+    assert.ok(up.json.features.includes('pickup') && !up.json.features.includes('import'));
     const rows = [
       { _row: 2, firstName: 'Ifeoma', surname: 'Nwankwo', gender: 'F', dob: '2013-02-14', cls: 'JSS 1A', guardianName: 'Mrs. Nwankwo', guardianPhone: '8031112222', guardianEmail: 'nwankwo@example.com' },
       { _row: 3, firstName: 'Musa', surname: 'Bello', gender: 'male', cls: 'JSS 4Z', guardianName: 'Mr. Bello', guardianPhone: '08051112222' },
@@ -1298,5 +1302,48 @@ describe('SIS full-stack integration', () => {
     assert.equal((await req('PUT', '/api/settings/pickup', { stages: ['Creche', 'Nursery', 'KG', 'Primary'] }, admin)).status, 200);
     const teacher = await loginAs('teacher@greenfield.sch');
     assert.equal((await req('GET', '/api/pickup/today', undefined, teacher)).status, 403);
+  });
+
+  it('gives each plan its own features', async () => {
+    const sup = await loginAs('super@sis.app');
+    const sch = dbm.one("SELECT id FROM schools WHERE name='Kings Crest College'").id;
+    const admin = await loginAs('admin@kingscrest.sch');
+    const stu = dbm.one("SELECT id FROM students WHERE school_id=? AND status='Active' LIMIT 1", sch);
+    const cid = stu ? stu.id : (dbm.run("INSERT INTO students(id,school_id,name,class_name,status) VALUES('KCC/26/001',?,'Kemi Ade','JSS 1A','Active')", sch), 'KCC/26/001');
+
+    // Basic: records and results only; no gate scanner, CBT, parent links or alerts
+    assert.equal((await req('POST', `/api/schools/${sch}/plan`, { plan: 'Basic' }, sup)).status, 200);
+    let d = (await req('GET', '/api/data', undefined, admin)).json;
+    assert.deepEqual(d.features, []);
+    const gate = await req('POST', '/api/gate/scan', { mode: 'Arrival', code: cid }, admin);
+    assert.equal(gate.status, 403);
+    assert.equal(gate.json.upgrade, 'Standard');
+    assert.match(gate.json.error, /Standard plan/);
+    assert.equal((await req('GET', '/api/profile-links', undefined, admin)).status, 403);
+    assert.equal((await req('PUT', '/api/settings/notifications', {}, admin)).status, 403);
+    assert.equal((await req('GET', '/api/pickup/today', undefined, admin)).status, 403);
+    // Excel import works on every plan, including Basic
+    const imp = await req('POST', '/api/students/import', { rows: [{ firstName: 'Tolu', surname: 'Basic', gender: 'F', cls: 'JSS 1A', guardianName: 'Mrs. Basic', guardianPhone: '08031119999' }] }, admin);
+    assert.equal(imp.status, 200, JSON.stringify(imp.json));
+    // the class register still works on Basic, but no SMS goes out
+    const before = dbm.one('SELECT COUNT(*) n FROM notifications WHERE school_id=?', sch).n;
+    const cls = dbm.one('SELECT class_name FROM students WHERE id=?', cid).class_name;
+    dbm.run('INSERT OR IGNORE INTO classes(school_id,name) VALUES(?,?)', sch, cls);
+    dbm.run('DELETE FROM attendance WHERE student_id=? AND date=?', cid, dbm.ymd(new Date()));
+    const reg = await req('POST', '/api/register', { cls, marks: [{ id: cid, status: 'Present' }] }, admin);
+    assert.equal(reg.status, 200, JSON.stringify(reg.json));
+    assert.equal(reg.json.alerts, 0);
+    assert.equal(dbm.one('SELECT COUNT(*) n FROM notifications WHERE school_id=?', sch).n, before);
+
+    // Standard: gate, alerts and CBT unlocked; pick-up and import still Premium
+    assert.equal((await req('POST', '/api/billing/plan', { plan: 'Standard' }, admin)).status, 200);
+    d = (await req('GET', '/api/data', undefined, admin)).json;
+    assert.deepEqual(d.features.sort(), ['alerts', 'cbt', 'gate', 'parentLinks']);
+    assert.notEqual((await req('POST', '/api/gate/scan', { mode: 'Arrival', code: 'NOPE' }, admin)).status, 403);
+    assert.equal((await req('GET', '/api/pickup/today', undefined, admin)).json.upgrade, 'Premium');
+    assert.equal((await req('POST', '/api/billing/plan', { plan: 'Gold' }, admin)).status, 400);
+    assert.ok(dbm.one("SELECT msg FROM audit WHERE msg LIKE 'Changed Kings Crest College from the Basic plan to Standard%' ORDER BY id DESC LIMIT 1"));
+    // the next invoice uses the new plan's price
+    assert.equal(dbm.one('SELECT plan FROM schools WHERE id=?', sch).plan, 'Standard');
   });
 });

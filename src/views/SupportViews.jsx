@@ -294,7 +294,7 @@ export function SuperSupport({ data, openTicketId, onClearOpenTicket, onReload, 
           <DataTable heads={['School', 'Subject', 'Type', 'Status', 'Last update', '']}>
             {list.map(t => (
               <tr key={t.id}>
-                <td><strong>{t.school}</strong><div className="text-[12px] text-[#4A5C73]">{t.by}</div></td>
+                <td><strong>{t.school}</strong>{t.priority ? <span className="ml-2 align-middle text-[10px] font-extrabold uppercase tracking-[0.1em] px-1.5 py-0.5 rounded bg-sis-navy text-white">Priority</span> : null}<div className="text-[12px] text-[#4A5C73]">{t.by}</div></td>
                 <td>
                   <span className="flex items-center gap-2">
                     {t.unread ? <span className="w-2 h-2 rounded-full bg-[#DC2626] flex-none" aria-label="Unread" /> : null}
