@@ -447,10 +447,16 @@ function ensureSheets(u) {
       .forEach(s => run('INSERT OR IGNORE INTO scores(sheet_id,student_id) VALUES(?,?)', sh.id, s.id));
   });
 }
+// Early years classes (Creche, Nursery, KG) are rated on skills, not scored
+const isEarlyCls = c => /^(?:Creche|Nursery|KG)\b/i.test(String(c || '').trim()) || /^(?:Nursery|KG)\s*\d/i.test(String(c || '').trim());
+const RATINGS = ['Emerging', 'Developing', 'Achieved'];
 function sheetRow(sh, withScores) {
   const t = sh.teacher_id ? one('SELECT name FROM users WHERE id=?', sh.teacher_id) : null, term = one('SELECT * FROM terms WHERE id=?', sh.term_id);
   const r = { id: sh.id, cls: sh.class_name, subject: sh.subject, teacher: t ? t.name : '—', teacherId: sh.teacher_id, status: sh.status, submitted: sh.submitted, comment: sh.comment, term: termLabel(term), termOpen: term.status === 'Active' };
-  if (withScores) r.scores = all('SELECT sc.*, s.name FROM scores sc JOIN students s ON s.id=sc.student_id WHERE sc.sheet_id=? ORDER BY s.id', sh.id).map(x => ({ adm: x.student_id, name: x.name, ca1: x.ca1, ca2: x.ca2, test: x.test, assign: x.assign, exam: x.exam }));
+  r.early = isEarlyCls(sh.class_name);
+  if (withScores) r.scores = all('SELECT sc.*, s.name FROM scores sc JOIN students s ON s.id=sc.student_id WHERE sc.sheet_id=? ORDER BY s.id', sh.id).map(x => r.early
+    ? { adm: x.student_id, name: x.name, rating: x.rating || '', remark: x.remark || '' }
+    : { adm: x.student_id, name: x.name, ca1: x.ca1, ca2: x.ca2, test: x.test, assign: x.assign, exam: x.exam });
   return r;
 }
 
@@ -1145,12 +1151,30 @@ route('POST', '/api/questions', STAFF_EXAM, ({ user, body }) => {
 /* ======================= teacher scores ======================= */
 const MAX = { ca1: 10, ca2: 10, test: 20, assign: 10, exam: 50 };
 function saveScores(user, sh, rows, requireComplete) {
+  if (isEarlyCls(sh.class_name)) return saveRatings(sh, rows, requireComplete);
   const allowed = new Set(all('SELECT student_id FROM scores WHERE sheet_id=?', sh.id).map(r => r.student_id)); let errors = 0, changes = 0;
   const clean = (Array.isArray(rows) ? rows : []).filter(r => allowed.has(r.adm)).map(r => { const o = { adm: r.adm }; Object.keys(MAX).forEach(f => { const v = r[f]; if (v === '' || v == null) { o[f] = null; if (requireComplete) errors++; } else if (!(+v >= 0 && +v <= MAX[f])) { errors++; o[f] = null; } else o[f] = +v; }); return o; });
   if (errors) fail(400, `${errors} score${errors > 1 ? 's are' : ' is'} missing or out of range.`);
   tx(() => clean.forEach(o => {
     const old = one('SELECT * FROM scores WHERE sheet_id=? AND student_id=?', sh.id, o.adm); Object.keys(MAX).forEach(f => { if (old[f] !== o[f]) changes++; });
     run('UPDATE scores SET ca1=?, ca2=?, test=?, assign=?, exam=? WHERE sheet_id=? AND student_id=?', o.ca1, o.ca2, o.test, o.assign, o.exam, sh.id, o.adm);
+  }));
+  return changes;
+}
+// Early years: one rating (Emerging / Developing / Achieved) and a short remark per child
+function saveRatings(sh, rows, requireComplete) {
+  const allowed = new Set(all('SELECT student_id FROM scores WHERE sheet_id=?', sh.id).map(r => r.student_id));
+  const clean = (Array.isArray(rows) ? rows : []).filter(r => allowed.has(r.adm)).map(r => ({ adm: r.adm, rating: RATINGS.includes(r.rating) ? r.rating : null, remark: str(r.remark, 200) }));
+  if (requireComplete) {
+    const missing = clean.filter(o => !o.rating).length + (allowed.size - new Set(clean.map(o => o.adm)).size);
+    if (missing) fail(400, `${missing} child${missing > 1 ? 'ren have' : ' has'} no rating yet. Choose Emerging, Developing or Achieved for everyone.`);
+  }
+  let changes = 0;
+  tx(() => clean.forEach(o => {
+    const old = one('SELECT rating, remark FROM scores WHERE sheet_id=? AND student_id=?', sh.id, o.adm);
+    if ((old.rating || null) !== o.rating) changes++;
+    if ((old.remark || '') !== o.remark) changes++;
+    run('UPDATE scores SET rating=?, remark=? WHERE sheet_id=? AND student_id=?', o.rating, o.remark || null, sh.id, o.adm);
   }));
   return changes;
 }
@@ -1252,7 +1276,7 @@ route('POST', '/api/gate/scan', ['admin'], ({ user, body }) => {
 });
 
 /* ---------- report cards, promotion, bulk import (see server/academics.js) ---------- */
-const academics = require('./academics')({ route, fail, one, all, run, tx, nowIso, today, str, school, activeTerm, termLabel, settingsOf, gradeOf, audit, isPhone, isEmail, nextAdm, subjectsOf, ADMIN });
+const academics = require('./academics')({ route, fail, one, all, run, tx, nowIso, today, str, school, activeTerm, termLabel, settingsOf, gradeOf, audit, isPhone, isEmail, nextAdm, subjectsOf, isEarlyCls, RATINGS, ADMIN });
 
 /* ---------- parent profile links (see server/parentlinks.js) ---------- */
 const parentLinks = require('./parentlinks')({ route, fail, one, all, run, tx, nowIso, today, str, school, audit, isPhone, isEmail, sendMessage, PUBLIC_URL, ADMIN, storage });

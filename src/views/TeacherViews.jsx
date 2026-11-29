@@ -25,6 +25,12 @@ const SMAX = { ca1: 10, ca2: 10, test: 20, assign: 10, exam: 50 };
 const SLBL = { ca1: 'CA 1', ca2: 'CA 2', test: 'Test', assign: 'Assignment', exam: 'Exam' };
 const rowErrors = r => Object.keys(SMAX).filter(f => r[f] === '' || r[f] == null || isNaN(+r[f]) || +r[f] < 0 || +r[f] > SMAX[f]);
 const rowTotal = r => Object.keys(SMAX).reduce((a, f) => a + (+r[f] || 0), 0);
+// Early years (Creche, Nursery, KG): a skill rating per child instead of scores
+const RATINGS = [
+  ['Emerging', 'Just starting to show this skill', 'bg-[#FFF6E5] text-[#8A5300] border-[#F5D9A8]'],
+  ['Developing', 'Can do it with some help', 'bg-[#EEF7FC] text-[#1B6FA3] border-[#B9DDF2]'],
+  ['Achieved', 'Can do it confidently on their own', 'bg-[#E9F8F5] text-[#0A6B5F] border-[#A8E0D5]']
+];
 
 export function TeacherViews({ screen, data, onNav, onReload, onToast }) {
   const mySubjects = [...new Set(data.assignments.map(a => a.subject))];
@@ -259,10 +265,11 @@ export function TeacherViews({ screen, data, onNav, onReload, onToast }) {
 
     const rows = draftSheet && draftSheet.sheetId === activeSheet.id ? draftSheet.rows : activeSheet.scores;
     const locked = !['Draft', 'Returned'].includes(activeSheet.status) || !activeSheet.termOpen;
-    const nerr = rows.reduce((acc, r) => acc + rowErrors(r).length, 0);
+    const early = !!activeSheet.early;
+    const nerr = early ? rows.filter(r => !r.rating).length : rows.reduce((acc, r) => acc + rowErrors(r).length, 0);
 
     const updateCell = (idx, field, val) => {
-      const next = rows.map((r, i) => (i === idx ? { ...r, [field]: val === '' ? '' : Number(val) } : r));
+      const next = rows.map((r, i) => (i === idx ? { ...r, [field]: early || val === '' ? val : Number(val) } : r));
       setDraftSheet({ sheetId: activeSheet.id, rows: next });
     };
 
@@ -301,9 +308,11 @@ export function TeacherViews({ screen, data, onNav, onReload, onToast }) {
                 variant="secondary"
                 onClick={() => downloadCsv(
                   `scores-${activeSheet.cls}-${activeSheet.subject}.csv`,
-                  [['Admission No', 'Student', 'CA1', 'CA2', 'Test', 'Assignment', 'Exam', 'Total', 'Grade']].concat(
-                    rows.map(r => [r.adm, r.name, r.ca1 ?? '', r.ca2 ?? '', r.test ?? '', r.assign ?? '', r.exam ?? '', rowTotal(r), gradeOf(rowTotal(r), data.school)])
-                  )
+                  early
+                    ? [['Admission No', 'Child', 'Rating', 'Remark']].concat(rows.map(r => [r.adm, r.name, r.rating || '', r.remark || '']))
+                    : [['Admission No', 'Student', 'CA1', 'CA2', 'Test', 'Assignment', 'Exam', 'Total', 'Grade']].concat(
+                      rows.map(r => [r.adm, r.name, r.ca1 ?? '', r.ca2 ?? '', r.test ?? '', r.assign ?? '', r.exam ?? '', rowTotal(r), gradeOf(rowTotal(r), data.school)])
+                    )
                 )}
               >
                 Export CSV
@@ -342,6 +351,51 @@ export function TeacherViews({ screen, data, onNav, onReload, onToast }) {
         ) : null}
 
         <Card>
+          {early ? (
+            <>
+              <div className="flex flex-wrap gap-2 text-[12px]" aria-label="Rating key">
+                {RATINGS.map(([k, d, cls]) => <span key={k} className={`px-2.5 py-1 rounded-full border ${cls}`}><b>{k}</b>: {d}</span>)}
+              </div>
+              <div className="flex flex-col divide-y divide-sis-border border border-sis-border rounded-xl">
+                {rows.map((r, i) => (
+                  <div key={r.adm} className={`grid grid-cols-[minmax(160px,1fr)_auto_minmax(200px,1.2fr)] max-lg:grid-cols-1 gap-3 items-center px-4 py-3 ${i % 2 ? 'bg-sis-zebra' : 'bg-white'}`}>
+                    <div className="min-w-0">
+                      <div className="font-semibold truncate">{r.name}</div>
+                      <div className="text-[12px] text-[#4A5C73]">{r.adm}</div>
+                    </div>
+                    <div className="flex gap-1.5 flex-wrap" role="radiogroup" aria-label={`${r.name}: rating for ${activeSheet.subject}`}>
+                      {RATINGS.map(([k, , cls]) => {
+                        const on = r.rating === k;
+                        return (
+                          <button
+                            key={k}
+                            type="button"
+                            role="radio"
+                            aria-checked={on}
+                            disabled={locked}
+                            onClick={() => updateCell(i, 'rating', k)}
+                            className={`px-3 py-1.5 rounded-lg border text-[13px] font-semibold transition-colors cursor-pointer disabled:cursor-not-allowed ${on ? cls + ' ring-2 ring-offset-1 ring-current' : 'bg-white border-[#CBD7E1] text-[#4A5C73] hover:border-sis-blue/60'}`}
+                          >
+                            {k}
+                          </button>
+                        );
+                      })}
+                    </div>
+                    <input
+                      type="text"
+                      maxLength={200}
+                      disabled={locked}
+                      aria-label={`${r.name}: remark for ${activeSheet.subject} (optional)`}
+                      placeholder="Short remark (optional), e.g. Knows letters A to M"
+                      className={inputCls(false)}
+                      value={r.remark || ''}
+                      onChange={e => updateCell(i, 'remark', e.target.value)}
+                    />
+                  </div>
+                ))}
+              </div>
+            </>
+          ) : (
           <div className="overflow-x-auto border border-sis-border rounded-lg">
             <table className="w-full min-w-220 border-collapse">
               <thead>
@@ -406,10 +460,13 @@ export function TeacherViews({ screen, data, onNav, onReload, onToast }) {
               </tbody>
             </table>
           </div>
+          )}
           <div className="flex justify-between items-center flex-wrap gap-3">
             <span className="text-[12px] text-[#4A5C73]">
-              {nerr ? `${plural(nerr, 'validation error')} to fix · ` : 'All scores valid · '}
-              {plural(rows.length, 'student')}
+              {early
+                ? (nerr ? `${plural(nerr, 'child', 'children')} still to rate · ` : 'Everyone rated · ')
+                : (nerr ? `${plural(nerr, 'validation error')} to fix · ` : 'All scores valid · ')}
+              {(early ? plural(rows.length, 'child', 'children') : plural(rows.length, 'student'))}
             </span>
             <div className="flex gap-3">
               <Button variant="secondary" disabled={locked || busy} onClick={saveDraft}>Save draft</Button>

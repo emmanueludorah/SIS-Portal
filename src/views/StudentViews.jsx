@@ -401,7 +401,7 @@ export function StudentViews({ screen, data, onNav, onReload, onStartExam, examD
         <PageHead title={`Welcome, ${s.name.split(' ')[0]}`} sub={`${s.cls} · ${fmtDate(new Date())}`} />
         <div className="grid grid-cols-4 max-md:grid-cols-2 gap-4">
           <StatCard label="Today" value={todayStatus} sub={todayRow && todayRow.arr ? `Arrived ${fmtHM(todayRow.arr)}` : 'Not scanned yet'} />
-          <StatCard label="Latest average" value={latest ? `${latest.avg}%` : '—'} sub={latest ? latest.term : 'No published results'} />
+          <StatCard label={latest && latest.early ? 'Latest report' : 'Latest average'} value={latest ? (latest.early ? `${latest.counts.Achieved} of ${latest.subjects} achieved` : `${latest.avg}%`) : '—'} sub={latest ? latest.term : 'No published results'} />
           <StatCard label="Position" value={latest ? ordinal(latest.pos) : '—'} sub={latest ? `of ${latest.of}` : '—'} />
           <StatCard
             label="Open exams"
@@ -529,7 +529,7 @@ export function StudentViews({ screen, data, onNav, onReload, onStartExam, examD
                 <div key={x.term} className="flex justify-between items-center gap-3">
                   <div>
                     <strong className="block">{x.term}</strong>
-                    <div className="text-[12px] text-[#4A5C73]">Average {x.avg}% · {ordinal(x.pos)} of {x.of}</div>
+                    <div className="text-[12px] text-[#4A5C73]">{x.early ? `Achieved ${x.counts.Achieved} of ${x.subjects}` : `Average ${x.avg}% · ${ordinal(x.pos)} of ${x.of}`}</div>
                   </div>
                   {x.term === r.term ? (
                     <Chip label="Published" />

@@ -725,9 +725,9 @@ export function AdminViews({ screen, data, onNav, onReload, onToast }) {
                   {det.results.map(r => (
                     <tr key={r.term}>
                       <td>{r.term}</td>
-                      <td>{r.avg}%</td>
-                      <td>{ordinal(r.pos)} of {r.of}</td>
-                      <td><Chip label={r.grade} kindOverride={r.grade === 'A' ? 'Published' : 'Info'} /></td>
+                      <td>{r.early ? `Achieved ${r.counts.Achieved} of ${r.subjects}` : `${r.avg}%`}</td>
+                      <td>{r.early ? '—' : `${ordinal(r.pos)} of ${r.of}`}</td>
+                      <td>{r.early ? <Chip label="Early years" kindOverride="Info" /> : <Chip label={r.grade} kindOverride={r.grade === 'A' ? 'Published' : 'Info'} />}</td>
                       <td><Button variant="secondary" size="sm" onClick={() => setResModal(r)}>View breakdown</Button></td>
                     </tr>
                   ))}
@@ -1600,6 +1600,17 @@ export function AdminViews({ screen, data, onNav, onReload, onToast }) {
                 <span>{sheetPreview.teacher} · {sheetPreview.term}</span>
                 <Chip label={sheetPreview.status} />
               </div>
+              {sheetPreview.early ? (
+                <DataTable heads={['Child', 'Rating', 'Remark']}>
+                  {sheetPreview.scores.map(r => (
+                    <tr key={r.adm}>
+                      <td>{r.name}<div className="text-[12px] text-[#4A5C73]">{r.adm}</div></td>
+                      <td>{r.rating ? <Chip label={r.rating} /> : '—'}</td>
+                      <td className="text-[13px]">{r.remark || '—'}</td>
+                    </tr>
+                  ))}
+                </DataTable>
+              ) : (
               <DataTable heads={['Student', { label: 'CA1', num: true }, { label: 'CA2', num: true }, { label: 'Test', num: true }, { label: 'Assign', num: true }, { label: 'Exam', num: true }, { label: 'Total', num: true }, { label: 'Grade', num: true }]}>
                 {sheetPreview.scores.map(r => {
                   const tot = (r.ca1 || 0) + (r.ca2 || 0) + (r.test || 0) + (r.assign || 0) + (r.exam || 0);
@@ -1617,6 +1628,7 @@ export function AdminViews({ screen, data, onNav, onReload, onToast }) {
                   );
                 })}
               </DataTable>
+              )}
               <div className="flex justify-end"><Button variant="secondary" onClick={() => setSheetPreview(null)}>Close</Button></div>
             </>
           ) : null}
@@ -2064,7 +2076,9 @@ export function AdminViews({ screen, data, onNav, onReload, onToast }) {
         const rows = repResultData.rows || [];
         downloadCsv(`attendance-${repResultData.cls}.csv`, [['ID', 'Student', 'Arrival', 'Departure', 'Status']].concat(rows.map(s => { const a = s.att || {}; return [s.id, s.name, a.arr || '', a.dep || '', s.attStatus]; })));
       } else if (repResultData.type === 'Results summary') {
-        downloadCsv(`results-${repResultData.cls}.csv`, [['ID', 'Student', 'Average (%)', 'Position', 'Grade']].concat((repResultData.students || []).map(s => [s.id, s.name, s.avg, s.pos, s.grade])));
+        const st = repResultData.students || [];
+        if (st.length && st[0].early) downloadCsv(`results-${repResultData.cls}.csv`, [['ID', 'Child', 'Achieved', 'Developing', 'Emerging']].concat(st.map(s => [s.id, s.name, s.counts.Achieved, s.counts.Developing, s.counts.Emerging])));
+        else downloadCsv(`results-${repResultData.cls}.csv`, [['ID', 'Student', 'Average (%)', 'Position', 'Grade']].concat(st.map(s => [s.id, s.name, s.avg, s.pos, s.grade])));
       } else {
         downloadCsv('notifications.csv', [['Time', 'Student', 'Message', 'Channels', 'Status']].concat(data.notifs.map(n => [n.created, n.student || '', n.kind, n.channels || '', n.status])));
       }
@@ -2139,6 +2153,21 @@ export function AdminViews({ screen, data, onNav, onReload, onToast }) {
         })() : repResultData.type === 'Results summary' ? (() => {
           const list = repResultData.students || [];
           if (!list.length) return <Card title={`Results summary · ${repResultData.cls}`} action={repActions}><EmptyBox title={`No published results for ${repResultData.cls} in ${repResultData.term}`} /></Card>;
+          if (list[0].early) {
+            const tot = k => list.reduce((a, s) => a + (s.counts[k] || 0), 0), all = tot('Achieved') + tot('Developing') + tot('Emerging');
+            return (
+              <>
+                <div className="grid grid-cols-3 max-md:grid-cols-1 gap-4">
+                  {['Achieved', 'Developing', 'Emerging'].map(k => <StatCard key={k} label={k} value={`${all ? Math.round((tot(k) / all) * 100) : 0}%`} sub={`${tot(k)} of ${all} ratings`} />)}
+                </div>
+                <Card title={`Early years summary · ${repResultData.cls}`} action={repActions}>
+                  <DataTable heads={['Child', { label: 'Achieved', num: true }, { label: 'Developing', num: true }, { label: 'Emerging', num: true }]}>
+                    {list.map(s => <tr key={s.id}><td>{s.name}</td><td className="text-center">{s.counts.Achieved}</td><td className="text-center">{s.counts.Developing}</td><td className="text-center">{s.counts.Emerging}</td></tr>)}
+                  </DataTable>
+                </Card>
+              </>
+            );
+          }
           const avg = Math.round(list.reduce((acc, s) => acc + s.avg, 0) / list.length);
           const pass = Math.round((list.filter(s => s.avg >= 40).length / list.length) * 100);
           const top = list.slice().sort((a, b) => b.avg - a.avg)[0];

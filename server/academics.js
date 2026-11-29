@@ -18,6 +18,19 @@ function principalSuggestion(avg) {
   if (avg >= 40) return 'A fair result. More effort is needed next term.';
   return 'A weak result. Needs serious improvement and close support at home and in school.';
 }
+// Early years comments, based on how many skills are Achieved
+function earlyTeacherSuggestion(c, n) {
+  const a = n ? (c.Achieved || 0) / n : 0;
+  if (a >= 0.7) return 'A happy, confident learner who is doing very well in class. Keep it up!';
+  if (a >= 0.4) return 'Making good progress and growing in confidence. Keep practising at home.';
+  return 'Settling in well and learning step by step. Reading and counting together at home will help.';
+}
+function earlyPrincipalSuggestion(c, n) {
+  const a = n ? (c.Achieved || 0) / n : 0;
+  if (a >= 0.7) return 'Wonderful progress this term. Well done!';
+  if (a >= 0.4) return 'Good progress. We are proud of the growth shown this term.';
+  return 'We will keep supporting this child closely. Thank you for working with us.';
+}
 function teacherSuggestion(avg) {
   if (avg == null) return '';
   if (avg >= 75) return 'An excellent, hardworking student. Well done.';
@@ -28,7 +41,7 @@ function teacherSuggestion(avg) {
 }
 
 module.exports = function createAcademics(ctx) {
-  const { route, fail, one, all, run, tx, nowIso, today, str, school, activeTerm, termLabel, settingsOf, gradeOf, audit, isPhone, isEmail, nextAdm, subjectsOf, ADMIN } = ctx;
+  const { route, fail, one, all, run, tx, nowIso, today, str, school, activeTerm, termLabel, settingsOf, gradeOf, audit, isPhone, isEmail, nextAdm, subjectsOf, isEarlyCls, RATINGS, ADMIN } = ctx;
 
   run(`CREATE TABLE IF NOT EXISTS report_comments(school_id INTEGER NOT NULL, term TEXT NOT NULL, student_id TEXT NOT NULL, teacher_comment TEXT, principal_comment TEXT,
     updated TEXT NOT NULL, PRIMARY KEY(school_id, term, student_id))`);
@@ -103,15 +116,30 @@ module.exports = function createAcademics(ctx) {
     return out.sort((a, b) => a.pos - b.pos || a.name.localeCompare(b.name));
   }
 
+  // Early years: skill ratings per subject, no totals, averages or positions
+  function earlyResults(sid, label, cls) {
+    const t = termByLabel(sid, label);
+    if (!t) return [];
+    const byStudent = {};
+    all("SELECT sc.student_id, sc.rating, sc.remark, sh.subject FROM scores sc JOIN sheets sh ON sh.id=sc.sheet_id WHERE sh.school_id=? AND sh.term_id=? AND sh.class_name=? AND sh.status='Published' AND sc.rating IS NOT NULL", sid, t.id, cls)
+      .forEach(r => (byStudent[r.student_id] = byStudent[r.student_id] || []).push({ subject: r.subject, rating: r.rating, remark: r.remark || '' }));
+    return Object.keys(byStudent).map(id => {
+      const st = one('SELECT name FROM students WHERE id=?', id), rows = byStudent[id].sort((a, b) => a.subject.localeCompare(b.subject));
+      const counts = {}; RATINGS.forEach(k => { counts[k] = rows.filter(r => r.rating === k).length; });
+      return { id, name: st ? st.name : id, early: true, rows, subjects: rows.length, counts };
+    }).sort((a, b) => a.name.localeCompare(b.name));
+  }
+
   // Full report cards: base results + cumulative session results, attendance, comments, next term, promotion
   function termResults(sid, label, cls) {
-    const out = baseResults(sid, label, cls);
+    const early = isEarlyCls(cls);
+    const out = early ? earlyResults(sid, label, cls) : baseResults(sid, label, cls);
     if (!out.length) return out;
     const grades = settingsOf(school(sid)).grades;
     const t = termByLabel(sid, label), session = sessionOf(label);
 
     // cumulative: earlier published terms of the same session, same class (classes don't change within a session)
-    const earlier = termLabels(sid).filter(l => sessionOf(l) === session && TERM_ORDER(l) < TERM_ORDER(label)).sort((a, b) => TERM_ORDER(a) - TERM_ORDER(b));
+    const earlier = early ? [] : termLabels(sid).filter(l => sessionOf(l) === session && TERM_ORDER(l) < TERM_ORDER(label)).sort((a, b) => TERM_ORDER(a) - TERM_ORDER(b));
     if (earlier.length) {
       const sessionTerms = earlier.concat(label), byTerm = {};
       earlier.forEach(l => { byTerm[l] = {}; baseResults(sid, l, cls).forEach(s => { byTerm[l][s.id] = s; }); });
@@ -145,7 +173,9 @@ module.exports = function createAcademics(ctx) {
     out.forEach(s => {
       const c = one('SELECT * FROM report_comments WHERE school_id=? AND term=? AND student_id=?', sid, label, s.id);
       s.comments = { teacher: c ? c.teacher_comment || '' : '', principal: c ? c.principal_comment || '' : '' };
-      s.suggested = { teacher: teacherSuggestion(s.avg), principal: principalSuggestion(s.avg) }; // based on this term's average
+      s.suggested = early // based on this term's ratings / average
+        ? { teacher: earlyTeacherSuggestion(s.counts, s.subjects), principal: earlyPrincipalSuggestion(s.counts, s.subjects) }
+        : { teacher: teacherSuggestion(s.avg), principal: principalSuggestion(s.avg) };
       s.nextTermBegins = next && next.starts ? next.starts : null;
       s.formTeacher = ft ? ft.name : null;
       const p = one('SELECT decision, to_class FROM promotions WHERE school_id=? AND session=? AND student_id=? ORDER BY id DESC LIMIT 1', sid, session, s.id);

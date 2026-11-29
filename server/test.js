@@ -1139,4 +1139,40 @@ describe('SIS full-stack integration', () => {
       assert.equal((await req('GET', path, undefined, admin)).status, 403);
     }
   });
+
+  it('rates early years classes on skills (no scores or positions) and shows them on the report card', async () => {
+    const admin = await loginAs('admin@greenfield.sch');
+    const teacher = await loginAs('teacher@greenfield.sch');
+    const teacherId = dbm.one("SELECT id FROM users WHERE email='teacher@greenfield.sch'").id;
+    assert.equal((await req('POST', '/api/classes', { name: 'Nursery 1' }, admin)).status, 200);
+    dbm.run("INSERT INTO students(id,school_id,name,class_name,status) VALUES('NUR/26/001',1,'Ada Obi','Nursery 1','Active'),('NUR/26/002',1,'Tobi Bello','Nursery 1','Active')");
+    assert.equal((await req('PUT', '/api/assignments', { cls: 'Nursery 1', subject: 'Numeracy', teacherId }, admin)).status, 200); // nursery classes come with early-years subjects
+
+    const sheet = (await req('GET', '/api/data', undefined, teacher)).json.sheets.find(x => x.cls === 'Nursery 1' && x.subject === 'Numeracy');
+    assert.ok(sheet && sheet.early);
+    assert.deepEqual(Object.keys(sheet.scores[0]).sort(), ['adm', 'name', 'rating', 'remark']);
+
+    // can't submit until every child is rated; bad ratings are ignored
+    assert.equal((await req('PUT', `/api/sheets/${sheet.id}/scores`, { rows: [{ adm: 'NUR/26/001', rating: 'Achieved', remark: 'Counts to 20' }, { adm: 'NUR/26/002', rating: 'Excellent' }] }, teacher)).status, 200);
+    const early = await req('POST', `/api/sheets/${sheet.id}/submit`, { rows: [{ adm: 'NUR/26/001', rating: 'Achieved', remark: 'Counts to 20' }] }, teacher);
+    assert.equal(early.status, 400);
+    assert.match(early.json.error, /no rating/i);
+    const rows = [{ adm: 'NUR/26/001', rating: 'Achieved', remark: 'Counts to 20' }, { adm: 'NUR/26/002', rating: 'Developing', remark: '' }];
+    assert.equal((await req('POST', `/api/sheets/${sheet.id}/submit`, { rows }, teacher)).status, 200);
+    assert.equal((await req('POST', `/api/sheets/${sheet.id}/approve`, {}, admin)).status, 200);
+    assert.equal((await req('POST', `/api/sheets/${sheet.id}/publish`, {}, admin)).status, 200);
+
+    const rc = (await req('GET', `/api/reportcards?cls=${encodeURIComponent('Nursery 1')}&term=${encodeURIComponent(sheet.term)}`, undefined, admin)).json.students;
+    assert.equal(rc.length, 2);
+    const ada = rc.find(x => x.id === 'NUR/26/001');
+    assert.equal(ada.early, true);
+    assert.equal(ada.pos, undefined); // no class position for young children
+    assert.equal(ada.avg, undefined);
+    assert.deepEqual(ada.counts, { Emerging: 0, Developing: 0, Achieved: 1 });
+    assert.deepEqual(ada.rows[0], { subject: 'Numeracy', rating: 'Achieved', remark: 'Counts to 20' });
+    assert.ok(ada.suggested.teacher.length > 10);
+    // promotion still works for nursery children (recommended to move up)
+    const promo = (await req('GET', '/api/promotion', undefined, admin)).json;
+    assert.equal(promo.students.find(x => x.id === 'NUR/26/001').recommend, 'promote');
+  });
 });

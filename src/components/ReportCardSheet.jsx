@@ -156,6 +156,23 @@ export function ReportColourPreview({ school, colors }) {
   );
 }
 
+// Early years skill ratings (Creche, Nursery, KG)
+const EARLY_RATINGS = [
+  ['Emerging', 'Just starting to show this skill', '#FFF6E5', '#8A5300'],
+  ['Developing', 'Can do it with some help', '#EEF7FC', '#1B6FA3'],
+  ['Achieved', 'Can do it confidently on their own', '#E9F8F5', '#0A6B5F']
+];
+function RatingDots({ rating }) {
+  const at = EARLY_RATINGS.findIndex(r => r[0] === rating);
+  return (
+    <span className="inline-flex items-center gap-1" aria-label={rating || 'Not rated'}>
+      {EARLY_RATINGS.map((r, i) => (
+        <span key={r[0]} className="w-3.5 h-3.5 rounded-full border" style={i <= at ? { background: EARLY_RATINGS[at][3], borderColor: EARLY_RATINGS[at][3] } : { borderColor: '#CBD7E1' }} />
+      ))}
+    </span>
+  );
+}
+
 const DEFAULT_GRADES = [
   ['A', 70, 'Excellent'], ['B', 60, 'Very good'], ['C', 50, 'Good'],
   ['D', 45, 'Fair'], ['E', 40, 'Pass'], ['F', 0, 'Fail']
@@ -214,7 +231,7 @@ export function ReportCardSheet({ school, student, cls, term, report, colors }) 
         </div>
         <div className="text-right max-sm:text-left">
           <span className="inline-block px-3 py-1 rounded-md border text-[11px] font-bold tracking-wider uppercase" style={{ background: t.badgeBg, borderColor: t.badgeLine, color: t.headText }}>
-            {cum ? 'Cumulative Report Card' : 'Terminal Report Card'}
+            {report.early ? 'Early Years Report' : cum ? 'Cumulative Report Card' : 'Terminal Report Card'}
           </span>
           <div className="text-[14px] font-bold mt-1.5" style={{ color: t.headText }}>{term}</div>
         </div>
@@ -240,6 +257,14 @@ export function ReportCardSheet({ school, student, cls, term, report, colors }) 
               </div>
             </div>
           </div>
+          {report.early ? (
+          <div className="grid grid-cols-4 max-md:grid-cols-2 gap-2.5">
+            <Stat label="Achieved" value={`${report.counts.Achieved} of ${report.subjects}`} tone="text-[#0A6B5F]" />
+            <Stat label="Developing" value={report.counts.Developing} />
+            <Stat label="Emerging" value={report.counts.Emerging} />
+            <Stat label="Attendance" value={att ? `${att.present} / ${att.opened}` : '—'} />
+          </div>
+          ) : (
           <div className="grid grid-cols-6 max-md:grid-cols-3 max-sm:grid-cols-2 gap-2.5">
             <Stat label="Total score" value={`${fmt(report.total)} / ${report.max}`} />
             <Stat label="Average" value={`${fmt(report.avg)}%`} tone="text-(color:--rc-ink)" />
@@ -248,9 +273,39 @@ export function ReportCardSheet({ school, student, cls, term, report, colors }) 
             <Stat label="Class average" value={report.classAvg == null ? '—' : `${fmt(report.classAvg)}%`} />
             <Stat label="Attendance" value={att ? `${att.present} / ${att.opened}` : '—'} />
           </div>
+          )}
         </div>
 
-        {/* Subjects */}
+        {/* Learning areas (early years) */}
+        {report.early ? (
+        <div className="border border-(color:--rc-line) rounded-xl overflow-x-auto">
+          <table className="w-full border-collapse text-[12.5px]">
+            <thead>
+              <tr className="bg-(--rc-th) text-(color:--rc-ink)">
+                <th className="py-2 px-2.5 font-semibold text-left">Learning area</th>
+                <th className="py-2 px-2.5 font-semibold text-left">Progress</th>
+                <th className="py-2 px-2.5 font-semibold text-left">Rating</th>
+                <th className="py-2 px-2.5 font-semibold text-left">Teacher&rsquo;s remark</th>
+              </tr>
+            </thead>
+            <tbody>
+              {(report.rows || []).map((r, idx) => {
+                const k = EARLY_RATINGS.find(x => x[0] === r.rating);
+                return (
+                  <tr key={r.subject} className={idx % 2 ? 'bg-(--rc-zebra)' : 'bg-white'}>
+                    <td className="py-2.5 px-2.5 border-t border-(color:--rc-line) font-medium">{r.subject}</td>
+                    <td className="py-2.5 px-2.5 border-t border-(color:--rc-line)"><RatingDots rating={r.rating} /></td>
+                    <td className="py-2.5 px-2.5 border-t border-(color:--rc-line)">
+                      {k ? <span className="inline-block px-2 py-0.5 rounded-full text-[11px] font-bold" style={{ background: k[2], color: k[3] }}>{k[0]}</span> : '—'}
+                    </td>
+                    <td className="py-2.5 px-2.5 border-t border-(color:--rc-line) text-[#4A5C73]">{r.remark || '—'}</td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+        ) : (
         <div className="border border-(color:--rc-line) rounded-xl overflow-x-auto">
           <table className="w-full border-collapse text-[12.5px]">
             <thead>
@@ -285,6 +340,7 @@ export function ReportCardSheet({ school, student, cls, term, report, colors }) 
             </tbody>
           </table>
         </div>
+        )}
 
         {/* Cumulative (session to date) */}
         {cum ? (
@@ -343,12 +399,16 @@ export function ReportCardSheet({ school, student, cls, term, report, colors }) 
 
         {/* Grading key */}
         <div className="flex flex-wrap gap-2 items-center text-[11px]">
-          <span className="font-semibold text-[#4A5C73]">Grading key:</span>
-          {grades.map(g => (
-            <span key={g[0]} className="bg-(--rc-zebra) border border-(color:--rc-line) px-2.5 py-0.5 rounded-md text-(color:--rc-ink)">
-              <b>{g[0]}</b>: {g[1]}+ ({g[2]})
-            </span>
-          ))}
+          <span className="font-semibold text-[#4A5C73]">{report.early ? 'Rating key:' : 'Grading key:'}</span>
+          {report.early
+            ? EARLY_RATINGS.map(r => (
+              <span key={r[0]} className="px-2.5 py-0.5 rounded-md" style={{ background: r[2], color: r[3] }}><b>{r[0]}</b>: {r[1]}</span>
+            ))
+            : grades.map(g => (
+              <span key={g[0]} className="bg-(--rc-zebra) border border-(color:--rc-line) px-2.5 py-0.5 rounded-md text-(color:--rc-ink)">
+                <b>{g[0]}</b>: {g[1]}+ ({g[2]})
+              </span>
+            ))}
         </div>
 
         {/* Signatures */}
