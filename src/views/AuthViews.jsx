@@ -3,6 +3,7 @@ import { api } from '../lib/api';
 import { TERM_NAMES, isEmail, plural, pwChecklist, sessionNow, termNow } from '../lib/format';
 import { AlertBox, Button, Field, Modal, PasswordRules, inputCls } from '../components/ui';
 import { coloursFromImage } from '../components/ReportCardSheet';
+import { GoogleSignInButton, readGoogleCredential } from '../components/GoogleSignIn';
 
 function GoogleButton({ label, onClick, disabled }) {
   return (
@@ -181,19 +182,45 @@ export function AuthViews({ auth, setAuth, tokenInfo, clearTokenInfo, devLinks, 
       schoolName: schoolName.trim(),
       city: city.trim(),
       plan,
+      term,
       terms: false
     });
     setGoogleModal({ intent });
+  };
+
+  // Live Google: Google's own button gives a signed token; the server checks it with Google
+  const liveGoogle = !!authConfig?.googleClientId && !authConfig?.devGoogle;
+  const signInWithGoogle = async credential => {
+    setBusy(true);
+    setErrs({});
+    try {
+      const r = await api('POST', '/api/auth/google', { intent: 'signin', credential });
+      await onSignedIn(r.user);
+      onToast(`Signed in with Google (${r.user.email})`);
+    } catch (err) {
+      setErrs({ top: { t: err.message, m: err.status === 404 ? 'New school? Choose "Create a school account" below.' : err.hint || '' } });
+    } finally {
+      setBusy(false);
+    }
+  };
+  const startGoogleSignup = credential => {
+    const g = readGoogleCredential(credential);
+    setGErrs({});
+    setGForm({ email: g.email, name: fullName.trim() || g.name, schoolName: schoolName.trim(), city: city.trim(), plan, term, terms: false });
+    setGoogleModal({ intent: 'signup', credential, picture: g.picture });
   };
 
   const handleGoogleSubmit = async e => {
     e.preventDefault();
     if (busy || !googleModal) return;
     const intent = googleModal.intent;
+    const credential = googleModal.credential || null;
     const email = gForm.email.trim().toLowerCase();
     const nextErr = {};
-    if (!email) nextErr.email = 'Enter your Google / Gmail address.';
-    else if (!isEmail(email)) nextErr.email = 'Enter a valid Gmail or Google email address.';
+    if (!credential) {
+      if (!email) nextErr.email = 'Enter your Google / Gmail address.';
+      else if (!isEmail(email)) nextErr.email = 'Enter a valid Gmail or Google email address.';
+    }
     if (intent === 'signup') {
       if (gForm.schoolName.trim().length < 2) nextErr.schoolName = 'Enter your school name.';
       if (gForm.name.trim().length < 2) nextErr.name = 'Enter your full name.';
@@ -206,6 +233,7 @@ export function AuthViews({ auth, setAuth, tokenInfo, clearTokenInfo, devLinks, 
       const col = intent === 'signup' && schoolLogo ? await coloursFromImage(schoolLogo) : null;
       const r = await api('POST', '/api/auth/google', {
         intent,
+        credential: credential || undefined,
         reportColor: col?.main,
         reportAccent: col?.accent,
         email,
@@ -221,7 +249,7 @@ export function AuthViews({ auth, setAuth, tokenInfo, clearTokenInfo, devLinks, 
       await onSignedIn(r.user);
       onToast(intent === 'signup' ? `School account created with Google (${r.user.email})` : `Signed in with Google (${r.user.email})`);
     } catch (err) {
-      setGErrs({ top: err.message });
+      setGErrs({ top: err.status === 401 && credential ? `${err.message} Close this window and choose Sign up with Google again.` : err.message });
     } finally {
       setBusy(false);
     }
@@ -471,7 +499,11 @@ export function AuthViews({ auth, setAuth, tokenInfo, clearTokenInfo, devLinks, 
               </div>
               {errs.top ? <AlertBox kind="bad" title={errs.top.t}>{errs.top.m}</AlertBox> : null}
 
-              <GoogleButton label="Sign up with Google" onClick={() => openGoogleAuth('signup')} disabled={busy} />
+              {liveGoogle ? (
+                <GoogleSignInButton clientId={authConfig.googleClientId} text="signup_with" onCredential={startGoogleSignup} />
+              ) : (
+                <GoogleButton label="Sign up with Google" onClick={() => openGoogleAuth('signup')} disabled={busy} />
+              )}
 
               <div className="flex items-center gap-3 text-[12px] text-[#4A5C73]" aria-hidden="true">
                 <span className="flex-1 h-px bg-sis-border" />
@@ -608,7 +640,11 @@ export function AuthViews({ auth, setAuth, tokenInfo, clearTokenInfo, devLinks, 
               <h1 className="text-[24px] leading-8 font-bold">Sign in</h1>
               <p className="text-[#4A5C73]">Sign in with your Gmail, school email, or Google account.</p>
               {errs.top ? <AlertBox kind="bad" title={errs.top.t}>{errs.top.m}</AlertBox> : null}
-              <GoogleButton label="Continue with Google" onClick={() => openGoogleAuth('signin')} disabled={busy} />
+              {liveGoogle ? (
+                <GoogleSignInButton clientId={authConfig.googleClientId} text="continue_with" onCredential={signInWithGoogle} />
+              ) : (
+                <GoogleButton label="Continue with Google" onClick={() => openGoogleAuth('signin')} disabled={busy} />
+              )}
               <div className="flex items-center gap-3 text-[12px] text-[#4A5C73]" aria-hidden="true">
                 <span className="flex-1 h-px bg-sis-border" />
                 <span>or with email</span>
@@ -669,7 +705,7 @@ export function AuthViews({ auth, setAuth, tokenInfo, clearTokenInfo, devLinks, 
         <Modal
           open={!!googleModal}
           onClose={() => !busy && setGoogleModal(null)}
-          title={googleModal?.intent === 'signup' ? 'Sign up with Google' : 'Continue with Google'}
+          title={googleModal?.credential ? 'Finish setting up your school' : googleModal?.intent === 'signup' ? 'Sign up with Google' : 'Continue with Google'}
         >
           <form onSubmit={handleGoogleSubmit} noValidate className="flex flex-col gap-3.5">
             {authConfig?.devGoogle ? (
@@ -678,16 +714,26 @@ export function AuthViews({ auth, setAuth, tokenInfo, clearTokenInfo, devLinks, 
               </AlertBox>
             ) : null}
             {gErrs.top ? <AlertBox kind="bad" title="Could not continue">{gErrs.top}</AlertBox> : null}
-            <Field label="Google / Gmail address" id="gem" error={gErrs.email}>
-              <input
-                id="gem"
-                type="email"
-                placeholder="yourschool@gmail.com"
-                className={inputCls(gErrs.email)}
-                value={gForm.email}
-                onChange={e => setGForm(f => ({ ...f, email: e.target.value }))}
-              />
-            </Field>
+            {googleModal?.credential ? (
+              <div className="flex items-center gap-3 p-3 rounded-xl border border-sis-border bg-sis-zebra">
+                {googleModal.picture ? <img src={googleModal.picture} alt="" className="w-9 h-9 rounded-full" referrerPolicy="no-referrer" /> : null}
+                <div className="min-w-0">
+                  <div className="text-[12px] text-[#4A5C73]">Signed in with Google as</div>
+                  <strong className="block truncate">{gForm.email}</strong>
+                </div>
+              </div>
+            ) : (
+              <Field label="Google / Gmail address" id="gem" error={gErrs.email}>
+                <input
+                  id="gem"
+                  type="email"
+                  placeholder="yourschool@gmail.com"
+                  className={inputCls(gErrs.email)}
+                  value={gForm.email}
+                  onChange={e => setGForm(f => ({ ...f, email: e.target.value }))}
+                />
+              </Field>
+            )}
             {googleModal?.intent === 'signup' ? (
               <>
                 <Field label="Your full name" id="gname" error={gErrs.name}>
