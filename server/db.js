@@ -75,7 +75,19 @@ const subjectsOf = (c, dept) => {
   }
   return JUNIOR;
 };
-const PLANS = [['Basic', 900, 'Attendance, results, 500 SMS'], ['Standard', 1500, 'Basic + CBT, ID cards, 2,000 SMS'], ['Premium', 1800, 'Standard + unlimited SMS, priority support']];
+const PLANS = [['Basic', 900, 'Records, results and report cards'], ['Standard', 1500, 'Basic + gate attendance, parent alerts, CBT'], ['Premium', 1800, 'Standard + safe pick-up, bulk import, priority support']];
+// Paid features and the lowest plan that includes them. Everything not listed here is in every plan.
+const FEATURES = {
+  gate: ['Standard', 'QR ID cards and gate scanner'],
+  alerts: ['Standard', 'Parent SMS and email alerts'],
+  cbt: ['Standard', 'CBT exams'],
+  parentLinks: ['Standard', 'Parent profile links'],
+  pickup: ['Premium', 'Safe pick-up'],
+  import: ['Premium', 'Excel bulk student import'],
+  priority: ['Premium', 'Priority support']
+};
+const PLAN_RANK = { Basic: 0, Standard: 1, Premium: 2 };
+const featuresOf = plan => Object.keys(FEATURES).filter(k => (PLAN_RANK[plan] ?? 1) >= PLAN_RANK[FEATURES[k][0]]);
 const DEFAULT_SETTINGS = {
   arrOpen: '06:30', lateAfter: '08:30', arrClose: '12:00', depOpen: '13:00',
   requireBirthCert: false,
@@ -424,4 +436,4 @@ function seed() {
   return true;
 }
 
-module.exports = { DB_FILE, db, one, all, run, tx, hashPw, checkPw, seed, ymd, hhmm, pad, EARLY_CHILDHOOD, PRIMARY, JUNIOR, SENIOR, SS_COMMON, SS_SCIENCE, SS_ARTS, SS_COMMERCIAL, DEPARTMENTS, subjectsOf, PLANS, DEFAULT_SETTINGS };
+module.exports = { FEATURES, PLAN_RANK, featuresOf, DB_FILE, db, one, all, run, tx, hashPw, checkPw, seed, ymd, hhmm, pad, EARLY_CHILDHOOD, PRIMARY, JUNIOR, SENIOR, SS_COMMON, SS_SCIENCE, SS_ARTS, SS_COMMERCIAL, DEPARTMENTS, subjectsOf, PLANS, DEFAULT_SETTINGS };

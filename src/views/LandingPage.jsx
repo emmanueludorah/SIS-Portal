@@ -1,18 +1,19 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowDownRight, ArrowRight, Award, Bell, BookOpen, Building2, Check, Clock, CreditCard, FileText,
-  GraduationCap, LifeBuoy, Mail, MapPin, Menu, MonitorCheck, Phone, QrCode, ShieldCheck, Smartphone, Sparkles, Users, X, Zap
+  Baby, GraduationCap, LifeBuoy, Mail, MapPin, Menu, MonitorCheck, Phone, QrCode, ShieldCheck, Smartphone, Sparkles, Users, X, Zap
 } from 'lucide-react';
 import { api } from '../lib/api';
 import { TERM_NAMES, isEmail, naira, pwChecklist, sessionNow, termNow } from '../lib/format';
 import { AlertBox, Field, Modal, PasswordRules, inputCls } from '../components/ui';
 import { coloursFromImage } from '../components/ReportCardSheet';
+import { PLAN_LIST } from '../lib/plans';
 import { GoogleSignInButton, readGoogleCredential } from '../components/GoogleSignIn';
 
 /* ------------------------------------------------------------------ data */
 const NAV_ITEMS = [['platform', 'Platform'], ['roles', 'Roles'], ['pricing', 'Pricing'], ['about', 'Why SIS'], ['contact', 'Contact']];
 
-const KEYWORDS = ['Attendance', 'Results', 'Report cards', 'CBT exams', 'ID cards', 'Parent links', 'Promotion', 'Billing', 'Support'];
+const KEYWORDS = ['Attendance', 'Results', 'Report cards', 'Early years', 'Safe pick-up', 'CBT exams', 'ID cards', 'Parent links', 'Promotion', 'Billing'];
 
 const MODULES = [
   { key: 'gate', icon: QrCode, name: 'Gate & attendance', tag: 'Check in', title: 'Attendance',
@@ -21,6 +22,9 @@ const MODULES = [
   { key: 'results', icon: Award, name: 'Results & report cards', tag: 'Assess', title: 'Report cards',
     desc: 'Teachers enter CA and exam scores. Class position, averages and cumulative results are worked out for you. Print a whole class in one click.',
     point: 'Days of calculation, done in seconds.', tint: '#EDF2F7' },
+  { key: 'early', icon: Baby, name: 'Early years', tag: 'Nurture', title: 'Early years',
+    desc: 'Creche, Nursery and KG get skill-rating report cards (Emerging, Developing, Achieved), a class register for teachers, and safe pick-up: staff check a photo before releasing each child, and the parent gets an SMS.',
+    point: 'Little ones, looked after properly.', tint: '#E8F1F2' },
   { key: 'cbt', icon: MonitorCheck, name: 'CBT exams', tag: 'Practice', title: 'CBT exams',
     desc: 'Question banks, timed exams, autosave and tab-switch warnings. Objective questions mark themselves.',
     point: 'Exams without the paper chase.', tint: '#E8F1F2' },
@@ -37,19 +41,12 @@ const MODULES = [
 
 const ROLES = [
   { icon: Building2, title: 'Proprietors & admins', points: ['Live attendance and results', 'Billing, invoices and payments', 'Promotion and student records'] },
-  { icon: BookOpen, title: 'Teachers', points: ['Score entry in minutes', 'CBT tests and question banks', 'Report card comments'] },
+  { icon: BookOpen, title: 'Teachers', points: ['Score entry in minutes', 'CBT tests and question banks', 'Class register and report comments'] },
   { icon: GraduationCap, title: 'Students', points: ['Results and report cards', 'Live CBT exams', 'Digital ID card'] },
-  { icon: Bell, title: 'Parents', points: ['Arrival, late and absence alerts', "Complete their child's profile by phone", 'Report cards shared by the school'] }
+  { icon: Bell, title: 'Parents', points: ['Arrival, late and absence alerts', 'Choose who can pick up their child', "Complete their child's profile by phone"] }
 ];
 
-const PLANS_DATA = [
-  { name: 'Basic', price: 900, badge: 'Essential operations', desc: 'For schools digitising daily attendance, guardian alerts and published results.',
-    features: ['Smart QR ID card gate attendance', 'Guardian SMS & email alerts (500 SMS / term)', 'Teacher score entry & report cards', 'School calendar events & bell alerts'] },
-  { name: 'Standard', price: 1500, popular: true, badge: 'Most popular', desc: 'The complete academic, CBT and attendance suite for growing primary and secondary schools.',
-    features: ['Everything in Basic + 2,000 SMS / term', 'JSS & SS CBT exams with tab-switch monitor', 'Your school logo on report cards & ID cards', 'Parent profile links & student portals', 'End-of-session promotion & cumulative records'] },
-  { name: 'Premium', price: 1800, badge: 'Full scale & priority', desc: 'For multi-arm schools running large exam cohorts and high-volume messaging.',
-    features: ['Everything in Standard', 'Unlimited SMS allowance', 'Spreadsheet bulk student import', 'Priority support desk'] }
-];
+const PLANS_DATA = PLAN_LIST; // shared with the Billing page (src/lib/plans.js)
 
 const SETUP = [
   { t: 'Send us your Excel list', s: 'Students imported in one upload' },
@@ -296,6 +293,24 @@ function ModuleVisual({ k }) {
         ))}
         <div className="mt-4 flex justify-between items-center border-t border-[#E4EBF2] pt-3"><span className="lp-mono text-[9px]! text-[#8796A8]">Average</span><span className="text-[20px] font-bold">85.8%</span></div>
       </Tilt>
+    );
+  }
+  if (k === 'early') {
+    const R = [['Literacy & Phonics', 3], ['Numeracy', 2], ['Rhymes & Songs', 3], ['Social Habits', 1]];
+    const L = ['Emerging', 'Developing', 'Achieved'], C = ['#D97706', '#2D9CDB', '#0F9DA8'];
+    return (
+      <div className="flex flex-col gap-3 items-center">
+        <Tilt className="w-72 rounded-2xl bg-white border border-[#E4EBF2] shadow-[0_14px_28px_-22px_rgba(11,37,69,.28)] p-4" max={10}>
+          <div className="flex justify-between items-center"><span className="text-[13px] font-semibold">Nursery 1 report</span><span className="lp-mono text-[9px]! text-[#0F9DA8]">Early years</span></div>
+          {R.map(([a, n]) => (
+            <div key={a} className="mt-2.5 flex justify-between items-center text-[12px]"><span>{a}</span>
+              <span className="flex items-center gap-1.5"><span className="flex gap-0.5">{[1, 2, 3].map(i => <span key={i} className="w-2 h-2 rounded-full" style={{ background: i <= n ? C[n - 1] : '#E4EBF2' }} />)}</span><b className="w-17 text-right" style={{ color: C[n - 1] }}>{L[n - 1]}</b></span></div>
+          ))}
+        </Tilt>
+        <div className="w-72 rounded-2xl bg-[#0B2545] text-white px-4 py-3 flex items-center gap-3 lp-float" style={{ '--fdur': '3.2s' }}>
+          <ShieldCheck className="w-5 h-5 text-[#5FD3DB] flex-none" /><span className="text-[12px] leading-4"><b className="block text-[13px]">Ada collected by Aunty Chioma</b><span className="text-white/70">2:41 PM · photo checked · SMS sent</span></span>
+        </div>
+      </div>
     );
   }
   if (k === 'cbt') {
@@ -560,7 +575,7 @@ export function LandingPage({ authConfig, onOpenAuth, onSignedIn, onToast }) {
         </div>
         <div className="max-w-330 mx-auto px-6 max-sm:px-4 mt-10 flex justify-between items-center lp-mono text-[10px]! text-[#A5B2C1]">
           <button type="button" onClick={() => scrollTo('problem')} className="flex items-center gap-2 bg-transparent text-[#A5B2C1] lp-mono text-[10px]!">Scroll to explore <ArrowDownRight className="w-3.5 h-3.5" /></button>
-          <span className="max-md:hidden">Six modules · One connected school</span>
+          <span className="max-md:hidden">Seven modules · One connected school</span>
           <span>{trialDays} days free · No card needed</span>
         </div>
       </section>
@@ -619,7 +634,7 @@ export function LandingPage({ authConfig, onOpenAuth, onSignedIn, onToast }) {
           <div className="flex justify-between items-end gap-8 flex-wrap">
             <div><Eyebrow n="03">The platform</Eyebrow>
               <h2 data-reveal className="lp-reveal lp-display text-[clamp(48px,7.4vw,108px)] mt-5">Find your<br />way in<span className="text-[#0F9DA8]">.</span></h2></div>
-            <p data-reveal className="lp-reveal text-[15px] text-[#5B6B80] max-w-70">Six modules that share one record for every student. Pick one, then follow the thread.</p>
+            <p data-reveal className="lp-reveal text-[15px] text-[#5B6B80] max-w-70">Seven modules that share one record for every student. Pick one, then follow the thread.</p>
           </div>
 
           <div className="mt-14 grid grid-cols-[280px_1fr] max-lg:grid-cols-1 gap-6">

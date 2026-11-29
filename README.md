@@ -144,11 +144,15 @@ Classes whose name starts with Creche, Nursery or KG (e.g. `Nursery 1`, `KG 2`) 
 
 Schools pay their plan price for each active student, **once per term** or **once per session** (their choice).
 
-| Plan | Price per student / term |
-|---|---|
-| Basic | ₦900 |
-| Standard | ₦1,500 |
-| Premium | ₦1,800 |
+| Plan | Price per student / term | Includes |
+|---|---|---|
+| Basic | ₦900 | Student, staff and class records; score entry and result approvals; report cards in school colours; early-years skill ratings; class register; student portal; calendar; promotion |
+| Standard | ₦1,500 | Everything in Basic + QR ID cards and gate scanner, parent SMS and email alerts, CBT exams, parent profile links |
+| Premium | ₦1,800 | Everything in Standard + safe pick-up, Excel bulk import, priority support |
+
+- **Plan features are enforced.** Screens that aren't in a school's plan show a lock in the menu and an upgrade page; the server refuses those actions with a message naming the plan needed. On Basic no parent SMS or email is sent.
+- **Changing plan:** the School Admin can upgrade or move down from **Billing → Your plan** (Super Admin can change it from the school's details). It applies straight away; the next invoice uses the new price. Moving down keeps all data.
+- What each plan includes lives in one place: `FEATURES` in `server/db.js` (the rules) and `src/lib/plans.js` (the wording on the landing and Billing pages).
 
 - **Volume discount:** the whole invoice gets the discount of the highest tier the school reaches (default: 500+ students 5%, 1,000+ 10%, 2,000+ 15%).
 - **Pay per session:** a school can choose on its Billing page to pay for the rest of the session in one invoice, with a discount (default 10%). The page shows both prices and the saving. The change applies from the next invoice.

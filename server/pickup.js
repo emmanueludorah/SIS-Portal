@@ -19,7 +19,7 @@ const MAX_APPROVED = 6;
 const CODE_CHARS = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
 
 module.exports = function createPickup(ctx) {
-  const { route, fail, one, all, run, tx, nowIso, today, str, school, audit, isPhone, sendMessage, storage, settingsOf, saveSettings, hhmm, fmt12, notifyCustom, linkFromToken, ADMIN } = ctx;
+  const { hasFeature, route, fail, one, all, run, tx, nowIso, today, str, school, audit, isPhone, sendMessage, storage, settingsOf, saveSettings, hhmm, fmt12, notifyCustom, linkFromToken, ADMIN } = ctx;
 
   run(`CREATE TABLE IF NOT EXISTS pickup_people(id INTEGER PRIMARY KEY, school_id INTEGER NOT NULL, student_id TEXT NOT NULL REFERENCES students(id) ON DELETE CASCADE,
     name TEXT NOT NULL, rel TEXT, phone TEXT, photo TEXT, kind TEXT NOT NULL DEFAULT 'approved', valid_on TEXT, code TEXT, added_by TEXT, created TEXT NOT NULL, removed TEXT)`);
@@ -33,7 +33,7 @@ module.exports = function createPickup(ctx) {
   const firstName = s => s.first_name || String(s.name).split(' ')[0];
   const stageOf = cls => { const m = /^(Creche|Nursery|KG|Primary|JSS|SS)/i.exec(String(cls || '').trim()); return m ? STAGES.find(x => x.toLowerCase() === m[1].toLowerCase()) : null; };
   const stagesOf = sch => { const v = settingsOf(sch).pickup; return v && Array.isArray(v.stages) ? v.stages.filter(x => STAGES.includes(x)) : DEFAULT_STAGES; };
-  const enabledFor = (sch, cls) => stagesOf(sch).includes(stageOf(cls));
+  const enabledFor = (sch, cls) => hasFeature(sch, 'pickup') && stagesOf(sch).includes(stageOf(cls));
   const newCode = () => 'PU' + Array.from(crypto.randomBytes(8), b => CODE_CHARS[b % CODE_CHARS.length]).join('');
 
   const personOut = p => ({ id: p.id, name: p.name, rel: p.rel || '', phone: p.phone || '', photo: p.photo || '', kind: p.kind, oneDay: !!p.valid_on, validOn: p.valid_on || null, code: p.code || null, addedBy: p.added_by || '' });
@@ -215,6 +215,7 @@ module.exports = function createPickup(ctx) {
   }
   route('GET', '/api/profile-link/pickup', null, ({ query }) => {
     const { s, sc } = linkFromToken(str(query.t, 100));
+    if (!hasFeature(sc, 'pickup')) return { enabled: false, people: [] };
     return parentView(sc, s);
   });
   route('POST', '/api/profile-link/pickup', null, ({ body }) => {
@@ -225,6 +226,7 @@ module.exports = function createPickup(ctx) {
   });
   route('POST', '/api/profile-link/pickup/remove', null, ({ body }) => {
     const { s, sc } = linkFromToken(str(body.t, 100));
+    if (!hasFeature(sc, 'pickup')) fail(400, 'Safe pick-up is not used at this school.');
     const p = one("SELECT * FROM pickup_people WHERE id=? AND student_id=? AND kind='approved' AND removed IS NULL", +body.id, s.id);
     if (!p) fail(404, 'Not found.');
     removePerson(sc, p, 'parent');

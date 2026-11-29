@@ -7,6 +7,7 @@ import { AuthViews, SplashView } from './views/AuthViews';
 import { LandingPage } from './views/LandingPage';
 import { SUPER_NAV, SuperViews } from './views/SuperViews';
 import { ADMIN_NAV, AdminViews } from './views/AdminViews';
+import { SCREEN_FEATURE, canUse } from './lib/plans';
 import { TEACHER_NAV, TeacherViews } from './views/TeacherViews';
 import { LiveExamRunner, STUDENT_NAV, StudentViews } from './views/StudentViews';
 import { BillingBanner, SchoolBilling } from './views/BillingViews';
@@ -305,7 +306,12 @@ export function App() {
   } else {
     const role = user.role;
     const locked = role === 'admin' && !!data.billingLocked; // school suspended for an unpaid invoice: billing only
-    const navItems = locked ? [['billing', 'Billing'], ['support', 'Support']] : NAV_BY_ROLE[role] || [];
+    // plan features: admins see locked items (with an upgrade page); teachers and students just don't see them
+    const navItems = locked ? [['billing', 'Billing'], ['support', 'Support']] : (NAV_BY_ROLE[role] || []).flatMap(([k, l]) => {
+      const f = SCREEN_FEATURE[k];
+      if (!f || canUse(data, f)) return [[k, l]];
+      return role === 'admin' ? [[k, l, 'locked']] : [];
+    });
     const activeScreen = locked ? (screen === 'support' ? 'support' : 'billing') : screen || HOME_SCREEN[role];
     content = (
       <Shell

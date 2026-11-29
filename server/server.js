@@ -4,7 +4,7 @@ const http = require('node:http');
 const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
-const { DB_FILE, db, one, all, run, tx, hashPw, checkPw, seed, ymd, hhmm, pad, EARLY_CHILDHOOD, PRIMARY, JUNIOR, SENIOR, SS_COMMON, SS_SCIENCE, SS_ARTS, SS_COMMERCIAL, subjectsOf, PLANS, DEFAULT_SETTINGS } = require('./db');
+const { FEATURES, PLAN_RANK, featuresOf, DB_FILE, db, one, all, run, tx, hashPw, checkPw, seed, ymd, hhmm, pad, EARLY_CHILDHOOD, PRIMARY, JUNIOR, SENIOR, SS_COMMON, SS_SCIENCE, SS_ARTS, SS_COMMERCIAL, subjectsOf, PLANS, DEFAULT_SETTINGS } = require('./db');
 
 const PORT = process.env.PORT !== undefined ? +process.env.PORT : 5173;
 const HOST = process.env.HOST || '127.0.0.1';
@@ -67,7 +67,7 @@ async function sendMessage(channel, to, subject, body, notificationId) {
 }
 const KIND_KEY = { Arrival: 'arrival', 'Late arrival': 'late', Departure: 'departure', Absent: 'absent' };
 function queueNotification(schoolId, student, kind, time) {
-  const s = school(schoolId), cfg = settingsOf(s); if (!cfg.notify[KIND_KEY[kind]]) return null;
+  const s = school(schoolId), cfg = settingsOf(s); if (!hasFeature(s, 'alerts') || !cfg.notify[KIND_KEY[kind]]) return null;
   const body = cfg.templates[KIND_KEY[kind]].replace(/\{student\}/g, student.name).replace(/\{school\}/g, s.name).replace(/\{time\}/g, fmt12(time));
   const id = Number(run("INSERT INTO notifications(school_id,student_id,kind,created,status,body) VALUES(?,?,?,?,'Pending',?)", schoolId, student.id, kind, nowIso(), body).lastInsertRowid);
   setImmediate(() => deliverNotification(id).catch(e => console.error('notify', e)));
@@ -75,7 +75,7 @@ function queueNotification(schoolId, student, kind, time) {
 }
 // Same as queueNotification, with a custom message (e.g. "collected by Mrs. Obi")
 function notifyCustom(schoolId, student, kind, body) {
-  const cfg = settingsOf(school(schoolId)); if (!cfg.notify[KIND_KEY[kind]]) return null;
+  const s = school(schoolId), cfg = settingsOf(s); if (!hasFeature(s, 'alerts') || !cfg.notify[KIND_KEY[kind]]) return null;
   const id = Number(run("INSERT INTO notifications(school_id,student_id,kind,created,status,body) VALUES(?,?,?,?,'Pending',?)", schoolId, student.id, kind, nowIso(), body).lastInsertRowid);
   setImmediate(() => deliverNotification(id).catch(e => console.error('notify', e)));
   return id;
@@ -130,7 +130,23 @@ const loginFails = new Map(); // unknown-email attempt counter, so responses do 
 
 /* ======================= router ======================= */
 const ROUTES = [];
-const route = (method, pattern, roles, fn) => ROUTES.push({ method, pattern, re: new RegExp('^' + pattern.replace(/:(\w+)/g, '(?<$1>[^/]+)') + '$'), roles, fn });
+// Routes that belong to a paid feature (see FEATURES in db.js). Public parent-link routes check it themselves.
+const FEATURE_ROUTES = [
+  [/^\/api\/(pickup\/|settings\/pickup$)/, 'pickup'],
+  [/^\/api\/(gate\/|cards\/)/, 'gate'],
+  [/^\/api\/(exams|attempts|questions)(\/|$)/, 'cbt'],
+  [/^\/api\/students\/import/, 'import'],
+  [/^\/api\/profile-links(\/|$)/, 'parentLinks'],
+  [/^\/api\/(settings\/notifications$|notifications\/)/, 'alerts']
+];
+const featureOfRoute = pattern => (FEATURE_ROUTES.find(([re]) => re.test(pattern)) || [])[1] || null;
+const route = (method, pattern, roles, fn) => ROUTES.push({ method, pattern, re: new RegExp('^' + pattern.replace(/:(\w+)/g, '(?<$1>[^/]+)') + '$'), roles, fn, feature: featureOfRoute(pattern) });
+const hasFeature = (s, k) => !!s && featuresOf(s.plan).includes(k);
+function needFeature(s, k) {
+  if (hasFeature(s, k)) return;
+  const [plan, label] = FEATURES[k];
+  fail(403, `${label} ${/s$/.test(label) && !/import$/.test(label) ? 'are' : 'is'} part of the ${plan} plan. The School Admin can change plan on the Billing page.`, { upgrade: plan, feature: k });
+}
 const own = (row, u) => { if (!row || row.school_id !== u.school_id) fail(404, 'Not found.'); return row; };
 
 /* ---------- auth ---------- */
@@ -474,7 +490,7 @@ route('GET', '/api/data', ['super', 'admin', 'teacher', 'student', 'gate'], ({ u
     me: publicUser(u),
     now: nowIso(),
     today: today(),
-    constants: { EARLY_CHILDHOOD, PRIMARY, JUNIOR, SENIOR, SS_COMMON, SS_SCIENCE, SS_ARTS, SS_COMMERCIAL, PLANS },
+    constants: { EARLY_CHILDHOOD, PRIMARY, JUNIOR, SENIOR, SS_COMMON, SS_SCIENCE, SS_ARTS, SS_COMMERCIAL, PLANS, FEATURES },
     ...support.updatesFor(u), ...support.supportFor(u) // notification bell: app updates and support replies
   };
   if (u.role === 'super') {
@@ -494,7 +510,7 @@ route('GET', '/api/data', ['super', 'admin', 'teacher', 'student', 'gate'], ({ u
     });
   }
   const s = school(u.school_id), term = activeTerm(u.school_id);
-  Object.assign(base, { school: schoolInfo(s), term: term ? { id: term.id, label: termLabel(term) } : null });
+  Object.assign(base, { school: schoolInfo(s), features: featuresOf(s.plan), term: term ? { id: term.id, label: termLabel(term) } : null });
   if (session.billingLock) return Object.assign(base, { billingLocked: true }, billing.adminBundle(s.id));
   if (u.role === 'gate') return Object.assign(base, {
     recent: recentScans(s.id), counts: one("SELECT SUM(arr IS NOT NULL) arr, SUM(dep IS NOT NULL) dep FROM attendance WHERE school_id=? AND date=?", s.id, today()),
@@ -585,6 +601,17 @@ route('POST', '/api/schools', SUPER, async ({ user, body }) => {
   audit(user, `Onboarded ${name}; invitation sent to ${email}`, null);
   return { ok: true, devLink: await emailLink(one('SELECT * FROM users WHERE id=?', uid), 'invite', user.id) };
 });
+// Change plan. Takes effect straight away; the next invoice is charged at the new plan's price.
+function setPlan(s, plan, user) {
+  if (!PLANS.some(p => p[0] === plan)) fail(400, 'Choose Basic, Standard or Premium.');
+  if (s.plan === plan) return { ok: true, plan, features: featuresOf(plan) };
+  const lost = featuresOf(s.plan).filter(k => !featuresOf(plan).includes(k)).map(k => FEATURES[k][1]);
+  run('UPDATE schools SET plan=? WHERE id=?', plan, s.id);
+  audit(user, `Changed ${s.name} from the ${s.plan} plan to ${plan}${lost.length ? ` (turns off: ${lost.join(', ')})` : ''}`, s.id);
+  return { ok: true, plan, features: featuresOf(plan) };
+}
+route('POST', '/api/billing/plan', ['admin'], ({ user, body }) => setPlan(school(user.school_id), str(body.plan, 20), user));
+route('POST', '/api/schools/:id/plan', SUPER, ({ user, params, body }) => setPlan(school(+params.id) || fail(404, 'School not found.'), str(body.plan, 20), user));
 route('POST', '/api/schools/:id/status', SUPER, ({ user, params, body }) => {
   const s = school(+params.id) || fail(404, 'School not found.'), st = body.status === 'Suspended' ? 'Suspended' : 'Active';
   run('UPDATE schools SET status=?, suspended_reason=? WHERE id=?', st, st === 'Suspended' ? 'manual' : null, s.id); if (st === 'Suspended') run('DELETE FROM sessions WHERE user_id IN (SELECT id FROM users WHERE school_id=?)', s.id);
@@ -1323,10 +1350,10 @@ route('POST', '/api/gate/scan', ['admin'], ({ user, body }) => {
 const academics = require('./academics')({ route, fail, one, all, run, tx, nowIso, today, str, school, activeTerm, termLabel, settingsOf, gradeOf, audit, isPhone, isEmail, nextAdm, subjectsOf, isEarlyCls, RATINGS, ADMIN });
 
 /* ---------- parent profile links (see server/parentlinks.js) ---------- */
-const parentLinks = require('./parentlinks')({ route, fail, one, all, run, tx, nowIso, today, str, school, audit, isPhone, isEmail, sendMessage, PUBLIC_URL, ADMIN, storage });
+const parentLinks = require('./parentlinks')({ hasFeature, route, fail, one, all, run, tx, nowIso, today, str, school, audit, isPhone, isEmail, sendMessage, PUBLIC_URL, ADMIN, storage });
 
 /* ---------- safe pick-up (see server/pickup.js) ---------- */
-const pickup = require('./pickup')({ route, fail, one, all, run, tx, nowIso, today, str, school, audit, isPhone, sendMessage, storage, settingsOf, saveSettings, hhmm, fmt12, notifyCustom, linkFromToken: parentLinks.linkFromToken, ADMIN });
+const pickup = require('./pickup')({ hasFeature, needFeature, route, fail, one, all, run, tx, nowIso, today, str, school, audit, isPhone, sendMessage, storage, settingsOf, saveSettings, hhmm, fmt12, notifyCustom, linkFromToken: parentLinks.linkFromToken, ADMIN });
 
 /* ---------- support channel and app updates (see server/support.js) ---------- */
 const support = require('./support')({ route, fail, one, all, run, tx, nowIso, str, school, audit, sendMessage, PUBLIC_URL, storage });
@@ -1385,6 +1412,7 @@ const server = http.createServer(async (req, res) => {
     if (req.method !== 'GET' && !/^application\/json/.test(req.headers['content-type'] || '')) fail(415, 'Send JSON.'); // blocks cross-site form posts (CSRF)
     const session = loadSession(req);
     if (r.roles) { if (!session.user) fail(401, 'Your session has ended. Please sign in again.', { expired: !!session.expired }); if (!r.roles.includes(session.user.role)) fail(403, "You don't have permission to do that."); }
+    if (r.feature && session.user && session.user.school_id) needFeature(school(session.user.school_id), r.feature);
     if (session.billingLock && !BILLING_LOCK_ROUTES.test(r.pattern)) fail(403, "Your school's access is paused because of an unpaid invoice. Pay it on the Billing page to restore access.", { billingLock: true });
     const body = req.method === 'GET' ? {} : await readBody(req);
     const out = await r.fn({ req, res, session, user: session.user, body, params: r.re.exec(pathname).groups || {}, query: Object.fromEntries(url.searchParams) });

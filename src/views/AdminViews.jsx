@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Trash2 } from 'lucide-react';
+import { Lock, Trash2 } from 'lucide-react';
 import { api, downloadCsv, enc } from '../lib/api';
 import {
   fmtDate, fmtDay, fmtHM, fmtStamp, fmtWhen, gradeOf, isEmail, isPhone,
@@ -19,6 +19,8 @@ import {
 } from '../components/StudentRegistrationModal';
 import { GateView } from './GateView';
 import { PickupPeopleCard, PickupView } from './PickupView';
+import { UpgradeModal, UpgradePanel } from '../components/UpgradePanel';
+import { SCREEN_FEATURE, canUse } from '../lib/plans';
 import { RC_DEFAULT, RC_PRESETS, ReportCardSheet, ReportColourPreview, SchoolLogo, coloursFromImage, downloadReportCardHtml, isHex } from '../components/ReportCardSheet';
 import { ReportCardsPanel } from './ReportCardsPanel';
 import { StudentImportModal } from './StudentImportModal';
@@ -43,6 +45,7 @@ export function AdminViews({ screen, data, onNav, onReload, onToast }) {
   const [linkModal, setLinkModal] = useState(null);
   const [importOpen, setImportOpen] = useState(false);
   const [linksOpen, setLinksOpen] = useState(false);
+  const [upgrade, setUpgrade] = useState(null); // feature the school's plan doesn't include
 
   // students
   const [stq, setStq] = useState('');
@@ -234,6 +237,17 @@ export function AdminViews({ screen, data, onNav, onReload, onToast }) {
       onToast(e.message);
     }
   };
+
+  // screens that aren't in the school's plan show what the upgrade adds
+  const screenFeature = SCREEN_FEATURE[screen];
+  if (screenFeature && !canUse(data, screenFeature)) {
+    return (
+      <div className="flex flex-col gap-5">
+        <PageHead title={(ADMIN_NAV.find(n => n[0] === screen) || [])[1] || 'Upgrade'} sub={`${data.school.name} · ${data.school.plan} plan`} />
+        <UpgradePanel feature={screenFeature} current={data.school.plan} onNav={onNav} />
+      </div>
+    );
+  }
 
   /* =================== DASHBOARD =================== */
   if (screen === 'dashboard') {
@@ -625,6 +639,8 @@ export function AdminViews({ screen, data, onNav, onReload, onToast }) {
             </Card>
             <PickupPeopleCard studentId={profileStu.id} onOpen={() => onNav('pickup')} />
             </div>
+          ) : profileTab === 'card' && !canUse(data, 'gate') ? (
+            <UpgradePanel compact feature="gate" current={data.school.plan} onNav={onNav} />
           ) : profileTab === 'card' ? (
             <Card>
               <div className="flex items-start flex-wrap gap-6">
@@ -868,13 +884,14 @@ export function AdminViews({ screen, data, onNav, onReload, onToast }) {
           sub={`${liveStats.active.toLocaleString('en-NG')} active students`}
           actions={
             <div className="flex gap-2 flex-wrap">
-              <Button variant="secondary" onClick={() => setLinksOpen(true)}>Parent links</Button>
-              <Button variant="secondary" onClick={() => setImportOpen(true)}>Import from Excel</Button>
+              <Button variant="secondary" onClick={() => (canUse(data, 'parentLinks') ? setLinksOpen(true) : setUpgrade('parentLinks'))}>Parent links{canUse(data, 'parentLinks') ? null : <Lock size={14} className="opacity-60" />}</Button>
+              <Button variant="secondary" onClick={() => (canUse(data, 'import') ? setImportOpen(true) : setUpgrade('import'))}>Import from Excel{canUse(data, 'import') ? null : <Lock size={14} className="opacity-60" />}</Button>
               <Button onClick={() => openAddStudent()}>Register student</Button>
             </div>
           }
         />
         <ParentLinksModal open={linksOpen} onClose={() => setLinksOpen(false)} classes={data.classes.map(c => c.name)} onReload={onReload} onToast={onToast} />
+        <UpgradeModal feature={upgrade} current={data.school.plan} onClose={() => setUpgrade(null)} onNav={onNav} />
         <StudentImportModal open={importOpen} onClose={() => setImportOpen(false)} classes={data.classes.map(c => c.name)} onReload={onReload} onToast={onToast} />
         <Card>
           <div className="flex gap-4 flex-wrap items-end">
@@ -2549,6 +2566,8 @@ export function AdminViews({ screen, data, onNav, onReload, onToast }) {
           </div>
           <div><Button onClick={saveWindows} disabled={busy}>{busy ? 'Saving…' : 'Save windows'}</Button></div>
         </Card>
+      ) : !canUse(data, 'alerts') ? (
+        <UpgradePanel compact feature="alerts" current={data.school.plan} onNav={onNav} />
       ) : (
         <>
           <Card title="Guardian notifications">

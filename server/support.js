@@ -7,6 +7,8 @@
 const CATEGORIES = ['Problem / bug', 'Billing', 'Question', 'Feature request', 'Other'];
 const AUDIENCES = { all: 'Everyone', admin: 'School admins', staff: 'School admins and teachers', teacher: 'Teachers', student: 'Students' };
 
+const { featuresOf } = require('./db');
+
 module.exports = function createSupport(ctx) {
   const { route, fail, one, all, run, tx, nowIso, str, school, audit, sendMessage, PUBLIC_URL, storage } = ctx;
 
@@ -64,6 +66,7 @@ module.exports = function createSupport(ctx) {
     return {
       id: t.id, subject: t.subject, category: t.category, status: t.status, created: t.created, updated: t.updated, lastFrom: t.last_from,
       school: s ? s.name : '—', schoolId: t.school_id, by: by ? by.name : '—', byEmail: by ? by.email : '',
+      priority: !!s && featuresOf(s.plan).includes('priority'),
       unread: isUnread(t, side), preview: lastMsg ? lastMsg.body.slice(0, 140) : '',
       messages: one('SELECT COUNT(*) n FROM support_messages WHERE ticket_id=?', t.id).n
     };
@@ -102,6 +105,8 @@ module.exports = function createSupport(ctx) {
     if (user.role === 'admin') { where.push('school_id=?'); args.push(user.school_id); }
     if (status) { where.push('status=?'); args.push(status); }
     const tickets = all(`SELECT * FROM support_tickets ${where.length ? 'WHERE ' + where.join(' AND ') : ''} ORDER BY updated DESC LIMIT 300`, ...args).map(t => ticketRow(t, side));
+    // Premium schools' open tickets come first for the support team
+    if (user.role === 'super') tickets.sort((a, b) => (b.priority && b.status !== 'Resolved') - (a.priority && a.status !== 'Resolved'));
     const counts = user.role === 'super'
       ? {
           open: one("SELECT COUNT(*) n FROM support_tickets WHERE status='Open'").n,
