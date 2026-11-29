@@ -3,12 +3,13 @@ import { Trash2 } from 'lucide-react';
 import { api, downloadCsv, enc } from '../lib/api';
 import {
   fmtDate, fmtDay, fmtHM, fmtStamp, fmtWhen, gradeOf, isEmail, isPhone,
-  minsOf, nowMins, ordinal, plural, ROLE_LABEL, statusOf
+  minsOf, nowMins, ordinal, plural, ROLE_LABEL
 } from '../lib/format';
 import {
   AlertBox, Button, Card, Chip, ConfirmModal, DataTable, DefinitionList,
-  EmptyBox, Field, IdCard, Modal, PageHead, Skeleton, StatCard, Switch, Tabs, inputCls
+  EmptyBox, Field, IdCard, Modal, PageHead, Pager, Skeleton, StatCard, Switch, Tabs, inputCls
 } from '../components/ui';
+import { classRoster, useStudentDetail, useStudentPage } from '../lib/useStudents';
 import { LinkModal } from '../components/LinkModal';
 import {
   AddQuestionModal, ExamMonitorView, ExamRowActions, ScheduleExamModal, SubmissionsMarking
@@ -31,10 +32,9 @@ export const ADMIN_NAV = [
 ];
 
 export function AdminViews({ screen, data, onNav, onReload, onToast }) {
-  const activeStu = data.students.filter(s => s.status === 'Active');
+  const stats = data.stats || { total: 0, active: 0, arrived: 0, late: 0, departed: 0, absent: 0, byHour: {}, cards: {}, missingCards: 0 };
   const teachers = data.staff.filter(s => s.role === 'teacher' && s.status !== 'Suspended');
   const allSubjects = [...new Set(data.constants.JUNIOR.concat(data.constants.SENIOR, data.assignments.map(a => a.subject)))];
-  const stuById = id => data.students.find(s => s.id === id);
 
   // shared modal/subview state
   const [confirm, setConfirm] = useState(null);
@@ -62,6 +62,9 @@ export function AdminViews({ screen, data, onNav, onReload, onToast }) {
 
   // id cards
   const [cardFilter, setCardFilter] = useState('All');
+  const [stPage, setStPage] = useState(1);
+  const [cardPage, setCardPage] = useState(1);
+  const [attPage, setAttPage] = useState(1);
 
   // staff
   const [staffRole, setStaffRole] = useState('All');
@@ -137,6 +140,15 @@ export function AdminViews({ screen, data, onNav, onReload, onToast }) {
     setProfileId(null);
     setMonExamId(null);
   }, [screen]);
+
+  // Students load from the server 50 at a time (big schools stay fast)
+  const listParams = screen === 'students' && !profileId ? { q: stq.trim(), cls: stc, status: 'All', page: stPage }
+    : screen === 'idcards' ? { card: cardFilter, status: 'All', page: cardPage }
+    : screen === 'attendance' ? { q: attQ.trim(), cls: attCls, att: attStat, status: 'Active', page: attPage }
+    : null;
+  const stuList = useStudentPage(listParams, data.now);
+  const liveStats = stuList.stats || stats;
+  const profile = useStudentDetail(screen === 'students' ? profileId : null, data.now);
 
   const runConfirm = async fn => {
     setBusy(true);
@@ -224,22 +236,16 @@ export function AdminViews({ screen, data, onNav, onReload, onToast }) {
 
   /* =================== DASHBOARD =================== */
   if (screen === 'dashboard') {
-    const total = activeStu.length;
-    const arrived = activeStu.filter(s => ['Present', 'Late', 'Departed', 'Early release'].includes(statusOf(s.id, data.att, data.school)));
-    const late = activeStu.filter(s => statusOf(s.id, data.att, data.school) === 'Late').length;
-    const departed = activeStu.filter(s => (data.att[s.id] && data.att[s.id].dep) || statusOf(s.id, data.att, data.school) === 'Departed').length;
-    const absent = total - arrived.length;
+    const total = stats.active;
+    const arrived = { length: stats.arrived };
+    const late = stats.late;
+    const departed = stats.departed;
+    const absent = stats.absent;
     const pend = data.sheets.filter(q => q.status === 'Pending' || q.status === 'Approved');
     const failed = data.notifs.filter(n => n.status === 'Failed');
     const upcoming = data.exams.filter(x => x.status === 'Live' || x.status === 'Scheduled');
 
-    const hours = [['6', 0], ['7', 0], ['8', 0], ['9', 0], ['10', 0], ['11', 0]];
-    Object.values(data.att || {}).forEach(a => {
-      if (!a.arr) return;
-      const h = String(parseInt(a.arr.split(':')[0], 10));
-      const slot = hours.find(x => x[0] === h);
-      if (slot) slot[1]++;
-    });
+    const hours = ['6', '7', '8', '9', '10', '11'].map(h => [h, (stats.byHour || {})[h] || 0]);
     const hmax = Math.max(1, ...hours.map(x => x[1]));
     const pct = total ? Math.round((arrived.length / total) * 100) : 0;
 
@@ -359,7 +365,7 @@ export function AdminViews({ screen, data, onNav, onReload, onToast }) {
 
   /* =================== STUDENTS =================== */
   if (screen === 'students') {
-    const profileStu = profileId ? stuById(profileId) : null;
+    const profileStu = profileId ? profile.student : null;
     const confirmDeleteStudent = s => setConfirm({
       title: `Delete ${s.name}?`,
       msg: `Permanently remove ${s.name} (${s.id}, ${s.cls}) who is no longer in the school. This deletes their profile, ID card, attendance, and exam records and cannot be undone.`,
@@ -373,10 +379,19 @@ export function AdminViews({ screen, data, onNav, onReload, onToast }) {
       })
     });
 
+    if (profileId && !profileStu) {
+      return (
+        <>
+          <PageHead title="Student profile" crumbs={['Students']} actions={<Button variant="secondary" onClick={() => setProfileId(null)}>Back to list</Button>} />
+          <Card>{profile.error ? <EmptyBox title="Could not open this student" msg={profile.error} /> : <Skeleton rows={6} />}</Card>
+        </>
+      );
+    }
+
     if (profileId && profileStu) {
       const g = profileStu.guardian;
       const c = profileStu.card;
-      const attRow = data.att[profileStu.id] || {};
+      const attRow = profileStu.att || {};
       const det = stuDetail && stuDetail.id === profileStu.id ? stuDetail : null;
 
       const saveGuardian = async e => {
@@ -676,7 +691,7 @@ export function AdminViews({ screen, data, onNav, onReload, onToast }) {
                     <td>{fmtHM(attRow.dep)}</td>
                     <td>
                       <div className="flex gap-1.5 flex-wrap">
-                        <Chip label={statusOf(profileStu.id, data.att, data.school)} />
+                        <Chip label={profileStu.attStatus} />
                         {attRow.edited ? <Chip label="Manual" /> : null}
                       </div>
                     </td>
@@ -839,17 +854,14 @@ export function AdminViews({ screen, data, onNav, onReload, onToast }) {
       );
     }
 
-    const q = stq.toLowerCase();
     const classes = ['All classes'].concat(data.classes.map(c => c.name));
-    const rows = data.students.filter(
-      s => (!q || `${s.name} ${s.id}`.toLowerCase().includes(q)) && (stc === 'All classes' || s.cls === stc)
-    );
+    const rows = stuList.rows;
 
     return (
       <>
         <PageHead
           title="Students"
-          sub={`${activeStu.length} active students`}
+          sub={`${liveStats.active.toLocaleString('en-NG')} active students`}
           actions={
             <div className="flex gap-2 flex-wrap">
               <Button variant="secondary" onClick={() => setLinksOpen(true)}>Parent links</Button>
@@ -864,21 +876,23 @@ export function AdminViews({ screen, data, onNav, onReload, onToast }) {
           <div className="flex gap-4 flex-wrap items-end">
             <div className="min-w-65 max-md:w-full">
               <Field label="Search students" id="stq">
-                <input id="stq" type="search" className={inputCls(false)} placeholder="Name or admission number" value={stq} onChange={e => setStq(e.target.value)} />
+                <input id="stq" type="search" className={inputCls(false)} placeholder="Name, ID or parent phone" value={stq} onChange={e => { setStq(e.target.value); setStPage(1); }} />
               </Field>
             </div>
             <div className="min-w-50 max-md:w-full">
               <Field label="Class" id="stc">
-                <select id="stc" className={inputCls(false)} value={stc} onChange={e => setStc(e.target.value)}>
+                <select id="stc" className={inputCls(false)} value={stc} onChange={e => { setStc(e.target.value); setStPage(1); }}>
                   {classes.map(o => <option key={o} value={o}>{o}</option>)}
                 </select>
               </Field>
             </div>
           </div>
 
+          {stuList.error ? <AlertBox kind="bad" title="Could not load students">{stuList.error}</AlertBox> : null}
+          {stuList.loading && !rows.length ? <Skeleton rows={6} /> : (
           <DataTable
             heads={['Student', 'Class', 'Guardian', 'ID card', 'Action']}
-            empty={<EmptyBox title="No students match" msg="Check the spelling or clear the class filter." action={<Button variant="secondary" onClick={() => { setStq(''); setStc('All classes'); }}>Clear filters</Button>} />}
+            empty={<EmptyBox title="No students match" msg="Check the spelling or clear the class filter." action={<Button variant="secondary" onClick={() => { setStq(''); setStc('All classes'); setStPage(1); }}>Clear filters</Button>} />}
           >
             {rows.map(s => (
               <tr key={s.id}>
@@ -906,6 +920,8 @@ export function AdminViews({ screen, data, onNav, onReload, onToast }) {
               </tr>
             ))}
           </DataTable>
+          )}
+          <Pager page={stuList.page} pages={stuList.pages} total={stuList.total} onPage={setStPage} busy={stuList.loading} />
         </Card>
 
         {renderRegModals()}
@@ -917,9 +933,9 @@ export function AdminViews({ screen, data, onNav, onReload, onToast }) {
 
   /* =================== ID CARDS =================== */
   if (screen === 'idcards') {
-    const rows = data.students.filter(s => cardFilter === 'All' || s.card === cardFilter);
-    const cnt = k => data.students.filter(s => s.card === k).length;
-    const missing = activeStu.filter(s => s.card === 'Not issued').length;
+    const rows = stuList.rows;
+    const cnt = k => (liveStats.cards || {})[k] || 0;
+    const missing = liveStats.missingCards || 0;
 
     return (
       <>
@@ -950,20 +966,22 @@ export function AdminViews({ screen, data, onNav, onReload, onToast }) {
           <StatCard label="Active" value={cnt('Active')} sub="Accepted at gate" />
           <StatCard label="Not issued" value={cnt('Not issued')} sub="No card yet" />
           <StatCard label="Deactivated" tone={cnt('Deactivated') ? 'danger' : undefined} value={cnt('Deactivated')} sub="Rejected at gate" />
-          <StatCard label="Total students" value={data.students.length} sub="In school" />
+          <StatCard label="Total students" value={liveStats.total} sub="In school" />
         </div>
 
         <Card>
           <div className="min-w-50 max-w-65">
             <Field label="Card status" id="cs">
-              <select id="cs" className={inputCls(false)} value={cardFilter} onChange={e => setCardFilter(e.target.value)}>
+              <select id="cs" className={inputCls(false)} value={cardFilter} onChange={e => { setCardFilter(e.target.value); setCardPage(1); }}>
                 {['All', 'Active', 'Not issued', 'Deactivated'].map(o => <option key={o} value={o}>{o}</option>)}
               </select>
             </Field>
           </div>
+          {stuList.error ? <AlertBox kind="bad" title="Could not load students">{stuList.error}</AlertBox> : null}
+          {stuList.loading && !rows.length ? <Skeleton rows={6} /> : (
           <DataTable
             heads={['Student', 'Class', 'Card', 'Actions']}
-            empty={<EmptyBox title="No cards with this status" action={<Button variant="secondary" onClick={() => setCardFilter('All')}>Show all</Button>} />}
+            empty={<EmptyBox title="No cards with this status" action={<Button variant="secondary" onClick={() => { setCardFilter('All'); setCardPage(1); }}>Show all</Button>} />}
           >
             {rows.map(s => (
               <tr key={s.id}>
@@ -1011,6 +1029,8 @@ export function AdminViews({ screen, data, onNav, onReload, onToast }) {
               </tr>
             ))}
           </DataTable>
+          )}
+          <Pager page={stuList.page} pages={stuList.pages} total={stuList.total} onPage={setCardPage} busy={stuList.loading} />
         </Card>
 
         <Modal open={!!cardPreview} onClose={() => setCardPreview(null)} title="ID card preview">
@@ -1814,12 +1834,7 @@ export function AdminViews({ screen, data, onNav, onReload, onToast }) {
 
   /* =================== ATTENDANCE =================== */
   if (screen === 'attendance') {
-    const q = attQ.toLowerCase();
-    const rows = activeStu.filter(
-      s => (!q || `${s.name} ${s.id}`.toLowerCase().includes(q)) &&
-           (attCls === 'All classes' || s.cls === attCls) &&
-           (attStat === 'All' || statusOf(s.id, data.att, data.school) === attStat)
-    );
+    const rows = stuList.rows;
     const openExc = data.exceptions.filter(x => x.status === 'Open').length;
     const failedNotifs = data.notifs.filter(n => n.status === 'Failed');
 
@@ -1854,32 +1869,34 @@ export function AdminViews({ screen, data, onNav, onReload, onToast }) {
             <div className="flex gap-4 flex-wrap items-end">
               <div className="min-w-60 max-md:w-full">
                 <Field label="Search student" id="attq">
-                  <input id="attq" type="search" className={inputCls(false)} placeholder="Name or admission number" value={attQ} onChange={e => setAttQ(e.target.value)} />
+                  <input id="attq" type="search" className={inputCls(false)} placeholder="Name or admission number" value={attQ} onChange={e => { setAttQ(e.target.value); setAttPage(1); }} />
                 </Field>
               </div>
               <div className="min-w-45 max-md:w-full">
                 <Field label="Class" id="attc">
-                  <select id="attc" className={inputCls(false)} value={attCls} onChange={e => setAttCls(e.target.value)}>
+                  <select id="attc" className={inputCls(false)} value={attCls} onChange={e => { setAttCls(e.target.value); setAttPage(1); }}>
                     {['All classes'].concat(data.classes.map(c => c.name)).map(o => <option key={o} value={o}>{o}</option>)}
                   </select>
                 </Field>
               </div>
               <div className="min-w-45 max-md:w-full">
                 <Field label="Status" id="attf">
-                  <select id="attf" className={inputCls(false)} value={attStat} onChange={e => setAttStat(e.target.value)}>
+                  <select id="attf" className={inputCls(false)} value={attStat} onChange={e => { setAttStat(e.target.value); setAttPage(1); }}>
                     {['All', 'Present', 'Late', 'Not arrived', 'Absent', 'Departed', 'Early release'].map(o => <option key={o} value={o}>{o}</option>)}
                   </select>
                 </Field>
               </div>
             </div>
 
+            {stuList.error ? <AlertBox kind="bad" title="Could not load students">{stuList.error}</AlertBox> : null}
+            {stuList.loading && !rows.length ? <Skeleton rows={6} /> : (
             <DataTable
               heads={['Student', 'Class', 'Arrival', 'Departure', 'Status', 'Guardian notice', 'Action']}
-              empty={<EmptyBox title="No students match" msg="Try a different name or clear the filters." action={<Button variant="secondary" onClick={() => { setAttQ(''); setAttCls('All classes'); setAttStat('All'); }}>Clear filters</Button>} />}
+              empty={<EmptyBox title="No students match" msg="Try a different name or clear the filters." action={<Button variant="secondary" onClick={() => { setAttQ(''); setAttCls('All classes'); setAttStat('All'); setAttPage(1); }}>Clear filters</Button>} />}
             >
               {rows.map(s => {
-                const a = data.att[s.id] || {};
-                const curStatus = statusOf(s.id, data.att, data.school);
+                const a = s.att || {};
+                const curStatus = s.attStatus;
                 return (
                   <tr key={s.id}>
                     <td><strong>{s.name}</strong><div className="text-[12px] text-[#4A5C73]">{s.id}</div></td>
@@ -1905,6 +1922,8 @@ export function AdminViews({ screen, data, onNav, onReload, onToast }) {
                 );
               })}
             </DataTable>
+            )}
+            <Pager page={stuList.page} pages={stuList.pages} total={stuList.total} onPage={setAttPage} busy={stuList.loading} />
           </Card>
         ) : (
           <>
@@ -1959,7 +1978,7 @@ export function AdminViews({ screen, data, onNav, onReload, onToast }) {
           {correctStu ? (
             <form onSubmit={submitCorrect} noValidate className="flex flex-col gap-4">
               <p className="text-[12px] text-[#4A5C73]">
-                {correctStu.name} · currently <strong>{statusOf(correctStu.id, data.att, data.school)}</strong>
+                {correctStu.name} · currently <strong>{correctStu.attStatus}</strong>
               </p>
               <Field label="New status" id="cstatus">
                 <select id="cstatus" className={inputCls(false)} value={correctForm.status} onChange={e => setCorrectForm(f => ({ ...f, status: e.target.value }))}>
@@ -2026,6 +2045,15 @@ export function AdminViews({ screen, data, onNav, onReload, onToast }) {
         finally { setRepLoading(false); }
         return;
       }
+      if (repType === 'Attendance summary') {
+        setRepLoading(true);
+        try {
+          setRepResultData({ type: repType, cls: repCls, rows: await classRoster(repCls) });
+          onToast('Report ready.');
+        } catch (e) { onToast(e.message); }
+        finally { setRepLoading(false); }
+        return;
+      }
       setRepResultData({ type: repType, cls: repCls });
       onToast('Report ready.');
     };
@@ -2033,8 +2061,8 @@ export function AdminViews({ screen, data, onNav, onReload, onToast }) {
     const exportRepCsv = () => {
       if (!repResultData) return;
       if (repResultData.type === 'Attendance summary') {
-        const rows = activeStu.filter(s => s.cls === repResultData.cls);
-        downloadCsv(`attendance-${repResultData.cls}.csv`, [['ID', 'Student', 'Arrival', 'Departure', 'Status']].concat(rows.map(s => { const a = data.att[s.id] || {}; return [s.id, s.name, a.arr || '', a.dep || '', statusOf(s.id, data.att, data.school)]; })));
+        const rows = repResultData.rows || [];
+        downloadCsv(`attendance-${repResultData.cls}.csv`, [['ID', 'Student', 'Arrival', 'Departure', 'Status']].concat(rows.map(s => { const a = s.att || {}; return [s.id, s.name, a.arr || '', a.dep || '', s.attStatus]; })));
       } else if (repResultData.type === 'Results summary') {
         downloadCsv(`results-${repResultData.cls}.csv`, [['ID', 'Student', 'Average (%)', 'Position', 'Grade']].concat((repResultData.students || []).map(s => [s.id, s.name, s.avg, s.pos, s.grade])));
       } else {
@@ -2088,10 +2116,10 @@ export function AdminViews({ screen, data, onNav, onReload, onToast }) {
         ) : !repResultData ? (
           <Card><EmptyBox title="No report generated yet" msg="Choose a report type and class, then select Generate report." /></Card>
         ) : repResultData.type === 'Attendance summary' ? (() => {
-          const rows = activeStu.filter(s => s.cls === repResultData.cls);
+          const rows = repResultData.rows || [];
           if (!rows.length) return <Card title={`Attendance summary · ${repResultData.cls}`} action={repActions}><EmptyBox title={`No active students in ${repResultData.cls}`} /></Card>;
-          const p = rows.filter(s => ['Present', 'Departed', 'Early release'].includes(statusOf(s.id, data.att, data.school))).length;
-          const l = rows.filter(s => statusOf(s.id, data.att, data.school) === 'Late').length;
+          const p = rows.filter(s => ['Present', 'Departed', 'Early release'].includes(s.attStatus)).length;
+          const l = rows.filter(s => s.attStatus === 'Late').length;
           const a = rows.length - p - l;
           return (
             <>
@@ -2103,7 +2131,7 @@ export function AdminViews({ screen, data, onNav, onReload, onToast }) {
               </div>
               <Card title={`Attendance summary · ${repResultData.cls}`} action={repActions}>
                 <DataTable heads={['Student', 'Arrival', 'Departure', 'Status']}>
-                  {rows.map(s => { const at = data.att[s.id] || {}; return <tr key={s.id}><td>{s.name}</td><td>{fmtHM(at.arr)}</td><td>{fmtHM(at.dep)}</td><td><Chip label={statusOf(s.id, data.att, data.school)} /></td></tr>; })}
+                  {rows.map(s => { const at = s.att || {}; return <tr key={s.id}><td>{s.name}</td><td>{fmtHM(at.arr)}</td><td>{fmtHM(at.dep)}</td><td><Chip label={s.attStatus} /></td></tr>; })}
                 </DataTable>
               </Card>
             </>

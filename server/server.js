@@ -273,12 +273,15 @@ route('POST', '/api/auth/password', ['super', 'admin', 'teacher', 'student', 'ga
 
 /* ======================= data bundles ======================= */
 function todayAttendance(sid) { const m = {}; all('SELECT * FROM attendance WHERE school_id=? AND date=?', sid, today()).forEach(a => m[a.student_id] = a); return m; }
+const STUDENT_COLS = `s.*, g.name gname, g.phone gphone, g.email gemail, g.rel grel, g.alt_phone galt, g.occupation gocc, g.address gaddr, g.emerg_name gemn, g.emerg_phone gemp, c.status card, c.ver cardver,
+    u.id portal_id, u.email portal_email, u.status portal_status, u.last_login portal_last_login`;
+const STUDENT_JOINS = `FROM students s LEFT JOIN guardians g ON g.student_id=s.id LEFT JOIN cards c ON c.student_id=s.id
+    LEFT JOIN users u ON u.student_id=s.id AND u.school_id=s.school_id AND u.role='student'`;
 function studentsOf(sid, where = '', ...args) {
-  return all(`SELECT s.*, g.name gname, g.phone gphone, g.email gemail, g.rel grel, g.alt_phone galt, g.occupation gocc, g.address gaddr, g.emerg_name gemn, g.emerg_phone gemp, c.status card, c.ver cardver,
-    u.id portal_id, u.email portal_email, u.status portal_status, u.last_login portal_last_login
-    FROM students s LEFT JOIN guardians g ON g.student_id=s.id LEFT JOIN cards c ON c.student_id=s.id
-    LEFT JOIN users u ON u.student_id=s.id AND u.school_id=s.school_id AND u.role='student'
-    WHERE s.school_id=? ${where} ORDER BY s.class_name, s.id`, sid, ...args).map(s => {
+  return all(`SELECT ${STUDENT_COLS} ${STUDENT_JOINS} WHERE s.school_id=? ${where} ORDER BY s.class_name, s.id`, sid, ...args).map(studentRow);
+}
+function studentRow(s) {
+  {
     const parts = String(s.name || '').trim().split(/\s+/);
     return {
       id: s.id, name: s.name,
@@ -299,7 +302,57 @@ function studentsOf(sid, where = '', ...args) {
       card: s.card || 'Not issued', cardVer: s.cardver || 1, code: cardCode(s.id, s.cardver || 1),
       portal: s.portal_id ? { id: s.portal_id, email: s.portal_email, status: s.portal_status, lastLogin: s.portal_last_login } : null
     };
-  });
+  }
+}
+
+/* ---------- students in pages (big schools) ----------
+   Today's label for students with no scan: "Not arrived" until arrivals close, then "Absent". */
+const missingLabel = s => nowMins() < minsOf(settingsOf(s).arrClose || '12:00') ? 'Not arrived' : 'Absent';
+const attOf = r => r.a_status ? { arr: r.a_arr, dep: r.a_dep, status: r.a_status, notice: r.a_notice, edited: r.a_edited } : null;
+function studentPage(sch, f = {}) {
+  const miss = missingLabel(sch), w = ['s.school_id=?'], args = [today(), sch.id];
+  if (f.status && f.status !== 'All') { w.push('s.status=?'); args.push(f.status); }
+  if (f.cls && f.cls !== 'All classes') { w.push('s.class_name=?'); args.push(f.cls); }
+  const ids = f.ids ? String(f.ids).split(',').map(x => x.trim()).filter(Boolean).slice(0, 500) : null;
+  if (ids) { w.push(`s.id IN (${ids.map(() => '?').join(',') || "''"})`); args.push(...ids); }
+  if (f.card && f.card !== 'All') { if (f.card === 'Not issued') w.push("(c.status IS NULL OR c.status='Not issued')"); else { w.push('c.status=?'); args.push(f.card); } }
+  if (f.att && f.att !== 'All') {
+    if (f.att === miss) w.push(f.att === 'Absent' ? "(a.status IS NULL OR a.status='Absent')" : 'a.status IS NULL');
+    else if (f.att === 'Not arrived') w.push('0');
+    else { w.push('a.status=?'); args.push(f.att); }
+  }
+  const q = str(f.q, 80).replace(/[%_\\]/g, '');
+  if (q) { w.push('(s.name LIKE ? OR s.id LIKE ? OR g.phone LIKE ? OR g.name LIKE ?)'); const like = `%${q}%`; args.push(like, like, like, like); }
+  const from = `${STUDENT_JOINS} LEFT JOIN attendance a ON a.student_id=s.id AND a.date=? WHERE ${w.join(' AND ')}`;
+  const total = one(`SELECT COUNT(*) n ${from}`, ...args).n;
+  const all_ = f.size === 'all';
+  if (all_ && !(f.cls && f.cls !== 'All classes') && !ids) fail(400, 'Choose a class to list all its students.');
+  const size = all_ ? 3000 : Math.min(200, Math.max(1, Math.floor(+f.size) || 50));
+  const pages = Math.max(1, Math.ceil(total / size)), page = Math.min(pages, Math.max(1, Math.floor(+f.page) || 1));
+  const rows = all(`SELECT ${STUDENT_COLS}, a.arr a_arr, a.dep a_dep, a.status a_status, a.notice a_notice, a.edited a_edited ${from}
+    ORDER BY s.class_name, s.name, s.id LIMIT ? OFFSET ?`, ...args, size, (page - 1) * size)
+    .map(r => Object.assign(studentRow(r), { att: attOf(r), attStatus: r.a_status || miss }));
+  return { rows, total, page, pages, size };
+}
+// Numbers for the dashboard, ID cards and students pages, worked out on the server
+function studentStats(sch) {
+  const sid = sch.id, d = today();
+  const c = one(`SELECT COUNT(*) total, SUM(s.status='Active') active,
+      SUM(s.status='Active' AND a.status IN ('Present','Late','Departed','Early release')) arrived,
+      SUM(s.status='Active' AND a.status='Late') late,
+      SUM(s.status='Active' AND (a.dep IS NOT NULL OR a.status='Departed')) departed,
+      SUM(c.status='Active') cardActive, SUM(c.status='Deactivated') cardOff, SUM(c.status IS NULL OR c.status='Not issued') cardNone,
+      SUM(s.status='Active' AND (c.status IS NULL OR c.status='Not issued')) missingCards
+    FROM students s LEFT JOIN cards c ON c.student_id=s.id LEFT JOIN attendance a ON a.student_id=s.id AND a.date=? WHERE s.school_id=?`, d, sid);
+  const byHour = {};
+  all(`SELECT CAST(substr(a.arr,1,2) AS INTEGER) h, COUNT(*) n FROM attendance a JOIN students s ON s.id=a.student_id
+       WHERE a.school_id=? AND a.date=? AND a.arr IS NOT NULL AND s.status='Active' GROUP BY h`, sid, d).forEach(r => { byHour[r.h] = r.n; });
+  const n = k => c[k] || 0;
+  return {
+    total: n('total'), active: n('active'), arrived: n('arrived'), late: n('late'), departed: n('departed'),
+    absent: n('active') - n('arrived'), missingLabel: missingLabel(sch), byHour,
+    cards: { Active: n('cardActive'), Deactivated: n('cardOff'), 'Not issued': n('cardNone') }, missingCards: n('missingCards')
+  };
 }
 const recentScans = sid => all("SELECT sc.at, sc.mode, sc.result, s.name FROM scans sc JOIN students s ON s.id=sc.student_id WHERE sc.school_id=? AND sc.at>=? AND sc.result IN ('Present','Late','Departed') ORDER BY sc.at DESC LIMIT 10", sid, new Date(new Date().setHours(0, 0, 0, 0)).toISOString());
 function schoolInfo(s) { return { id: s.id, name: s.name, short: s.short, city: s.city, plan: s.plan, status: s.status, motto: s.motto, email: s.email, phone: s.phone, address: s.address, logo: s.logo || '', settings: settingsOf(s) }; }
@@ -413,7 +466,7 @@ route('GET', '/api/data', ['super', 'admin', 'teacher', 'student', 'gate'], ({ u
   const staff = all("SELECT id,name,email,role,status,last_login FROM users WHERE school_id=? AND role IN ('admin','teacher','gate') ORDER BY CASE role WHEN 'admin' THEN 0 WHEN 'gate' THEN 2 ELSE 1 END, id", s.id)
     .map(x => Object.assign(x, { subjects: [...new Set(all('SELECT subject FROM assignments WHERE school_id=? AND teacher_id=?', s.id, x.id).map(a => a.subject))] }));
   return Object.assign(base, {
-    students: studentsOf(s.id), staff, att: todayAttendance(s.id),
+    staff, stats: studentStats(s), // students load in pages from /api/students
     classes: all('SELECT c.*, u.name teacher FROM classes c LEFT JOIN users u ON u.id=c.form_teacher_id WHERE c.school_id=? ORDER BY c.name', s.id).map(c => ({ id: c.id, name: c.name, department: c.department || '', teacherId: c.form_teacher_id, teacher: c.teacher || '—', n: one("SELECT COUNT(*) n FROM students WHERE school_id=? AND class_name=? AND status='Active'", s.id, c.name).n })),
     assignments: all('SELECT a.class_name cls, a.subject, a.teacher_id teacherId, u.name teacher FROM assignments a LEFT JOIN users u ON u.id=a.teacher_id WHERE a.school_id=?', s.id),
     sheets: all("SELECT * FROM sheets WHERE school_id=? AND status<>'Draft' ORDER BY CASE status WHEN 'Pending' THEN 0 WHEN 'Approved' THEN 1 WHEN 'Returned' THEN 2 ELSE 3 END, submitted DESC", s.id).map(sh => sheetRow(sh, true)),
@@ -647,6 +700,17 @@ function saveStudentRegistration(user, body, existingId = null) {
   };
 }
 
+// Students in pages, with search and filters: ?q=&cls=&status=&card=&att=&page=&size= (size=all needs a class)
+route('GET', '/api/students', ADMIN, ({ user, query }) => Object.assign(studentPage(school(user.school_id), query), { stats: studentStats(school(user.school_id)) }));
+// Gate scanner manual entry: quick search of active students
+route('GET', '/api/students/search', ['admin', 'gate'], ({ user, query }) =>
+  ({ rows: studentPage(school(user.school_id), { q: query.q, status: 'Active', size: 20 }).rows.map(x => ({ id: x.id, name: x.name, cls: x.cls, code: x.code })) }));
+route('GET', '/api/students/:id', ADMIN, ({ user, params }) => {
+  const sch = school(user.school_id), r = one(`SELECT ${STUDENT_COLS}, a.arr a_arr, a.dep a_dep, a.status a_status, a.notice a_notice, a.edited a_edited
+    ${STUDENT_JOINS} LEFT JOIN attendance a ON a.student_id=s.id AND a.date=? WHERE s.school_id=? AND s.id=?`, today(), sch.id, (() => { try { return decodeURIComponent(params.id); } catch { return ''; } })());
+  if (!r) fail(404, 'Student not found.');
+  return { student: Object.assign(studentRow(r), { att: attOf(r), attStatus: r.a_status || missingLabel(sch) }) };
+});
 route('POST', '/api/students', ADMIN, ({ user, body }) => saveStudentRegistration(user, body, null));
 const ownStudent = (u, id) => own(one('SELECT * FROM students WHERE id=?', decodeURIComponent(id)), u);
 route('PUT', '/api/students/:id', ADMIN, ({ user, params, body }) => {
