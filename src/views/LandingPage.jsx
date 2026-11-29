@@ -4,7 +4,7 @@ import {
   GraduationCap, LifeBuoy, Mail, MapPin, Menu, MonitorCheck, Phone, QrCode, ShieldCheck, Smartphone, Sparkles, Users, X, Zap
 } from 'lucide-react';
 import { api } from '../lib/api';
-import { isEmail, naira, pwChecklist } from '../lib/format';
+import { TERM_NAMES, isEmail, naira, pwChecklist, sessionNow, termNow } from '../lib/format';
 import { AlertBox, Field, Modal, PasswordRules, inputCls } from '../components/ui';
 import { coloursFromImage } from '../components/ReportCardSheet';
 
@@ -362,11 +362,11 @@ export function LandingPage({ authConfig, onOpenAuth, onSignedIn, onToast }) {
   const [calcCycle, setCalcCycle] = useState('term');
   const [calcPlan, setCalcPlan] = useState('Standard');
 
-  const [reg, setReg] = useState({ schoolName: '', city: '', plan: 'Standard', logo: '', name: '', email: '', password: '', password2: '', terms: false });
+  const [reg, setReg] = useState({ schoolName: '', city: '', plan: 'Standard', term: termNow(), logo: '', name: '', email: '', password: '', password2: '', terms: false });
   const [regErrs, setRegErrs] = useState({});
   const [regBusy, setRegBusy] = useState(false);
   const [googleOpen, setGoogleOpen] = useState(false);
-  const [gForm, setGForm] = useState({ email: '', name: '', schoolName: '', city: '', plan: 'Standard', terms: false });
+  const [gForm, setGForm] = useState({ email: '', name: '', schoolName: '', city: '', plan: 'Standard', term: termNow(), terms: false });
   const [gErrs, setGErrs] = useState({});
   const [contact, setContact] = useState({ name: '', email: '', schoolName: '', phone: '', message: '' });
   const [cErrs, setCErrs] = useState({});
@@ -426,7 +426,7 @@ export function LandingPage({ authConfig, onOpenAuth, onSignedIn, onToast }) {
     try {
       const col = reg.logo ? await coloursFromImage(reg.logo) : null; // report card colours from the logo
       const r = await api('POST', '/api/auth/signup', {
-        schoolName: reg.schoolName.trim(), city: reg.city.trim(), plan: reg.plan, logo: reg.logo, reportColor: col?.main, reportAccent: col?.accent,
+        schoolName: reg.schoolName.trim(), city: reg.city.trim(), plan: reg.plan, term: reg.term, logo: reg.logo, reportColor: col?.main, reportAccent: col?.accent,
         name: reg.name.trim(), email: reg.email.trim(), password: reg.password, terms: true
       });
       await onSignedIn(r.user);
@@ -453,7 +453,7 @@ export function LandingPage({ authConfig, onOpenAuth, onSignedIn, onToast }) {
       const col = reg.logo ? await coloursFromImage(reg.logo) : null;
       const r = await api('POST', '/api/auth/google', {
         intent: 'signup', email: gForm.email.trim(), name: gForm.name.trim(), schoolName: gForm.schoolName.trim(),
-        city: gForm.city.trim(), plan: gForm.plan, logo: reg.logo, reportColor: col?.main, reportAccent: col?.accent, terms: true
+        city: gForm.city.trim(), plan: gForm.plan, term: gForm.term, logo: reg.logo, reportColor: col?.main, reportAccent: col?.accent, terms: true
       });
       setGoogleOpen(false);
       await onSignedIn(r.user);
@@ -817,6 +817,11 @@ export function LandingPage({ authConfig, onOpenAuth, onSignedIn, onToast }) {
                   </select>
                 </Field>
               </div>
+              <Field label="Current term" id="lp-sterm" help="Which term is your school in right now? You can change it later in Settings.">
+                    <select id="lp-sterm" className={inputCls(false)} value={reg.term} onChange={e => setReg(f => ({ ...f, term: e.target.value }))}>
+                      {TERM_NAMES.map(t => <option key={t} value={t}>{t} · {sessionNow()} session</option>)}
+                    </select>
+                  </Field>
               <div className="flex items-center gap-4">
                 {reg.logo ? <img src={reg.logo} alt="School logo preview" className="w-14 h-14 rounded-xl object-contain border border-[#E4EBF2] bg-white p-1" /> : <span className="w-14 h-14 rounded-xl border-2 border-dashed border-[#D5DFEA] flex items-center justify-center text-[#A5B2C1]"><Building2 className="w-5 h-5" /></span>}
                 <label className="text-[14px] font-semibold text-[#2D9CDB] cursor-pointer hover:underline">
@@ -974,6 +979,11 @@ export function LandingPage({ authConfig, onOpenAuth, onSignedIn, onToast }) {
               </select>
             </Field>
           </div>
+          <Field label="Current term" id="lpg-term" help="Which term is your school in right now? You can change it later in Settings.">
+                    <select id="lpg-term" className={inputCls(false)} value={gForm.term} onChange={e => setGForm(f => ({ ...f, term: e.target.value }))}>
+                      {TERM_NAMES.map(t => <option key={t} value={t}>{t} · {sessionNow()} session</option>)}
+                    </select>
+                  </Field>
           <label className="flex gap-2 items-start cursor-pointer text-[13px]">
             <input type="checkbox" checked={gForm.terms} onChange={e => setGForm(f => ({ ...f, terms: e.target.checked }))} className="mt-1 accent-[#0F9DA8]" />
             <span>I agree to the SIS terms of service and student data privacy policy.</span>

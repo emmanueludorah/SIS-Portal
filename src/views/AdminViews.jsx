@@ -2385,7 +2385,60 @@ export function AdminViews({ screen, data, onNav, onReload, onToast }) {
           <div><Button onClick={saveSchool} disabled={busy}>{busy ? 'Saving…' : 'Save changes'}</Button></div>
         </Card>
       ) : setTab === 'session' ? (
-        <Card title={`${data.terms[0] ? data.terms[0].session : 'Academic'} session`}>
+        <Card title={`${(curTerm || data.terms[data.terms.length - 1] || {}).session || 'Academic'} session`}>
+          {/* Current term picker */}
+          {(() => {
+            const session = (curTerm || data.terms[data.terms.length - 1] || {}).session;
+            const sessionTerms = data.terms.filter(t => t.session === session);
+            const activeIdx = sessionTerms.findIndex(t => t.status === 'Active');
+            return sessionTerms.length ? (
+              <div className="flex flex-col gap-3 p-4 rounded-xl border border-sis-border bg-sis-zebra">
+                <div>
+                  <strong className="block text-[14px] text-sis-navy">Current term</strong>
+                  <span className="text-[12px] text-[#4A5C73]">Choose the term your school is in now. Results, report cards, attendance and billing use the current term.</span>
+                </div>
+                <div className="grid grid-cols-3 max-sm:grid-cols-1 gap-3" role="radiogroup" aria-label="Current term">
+                  {sessionTerms.map((t, i) => {
+                    const on = t.status === 'Active';
+                    return (
+                      <button
+                        key={t.id}
+                        type="button"
+                        role="radio"
+                        aria-checked={on}
+                        disabled={busy}
+                        onClick={() => {
+                          if (on) return;
+                          const back = activeIdx >= 0 && i < activeIdx;
+                          setConfirm({
+                            title: `Make ${t.name} the current term?`,
+                            msg: back
+                              ? `${t.name} will open again and later terms go back to scheduled. Use this only to correct a mistake. Scores and published results are kept.`
+                              : `${t.name}, ${session} becomes the current term.${i > 0 ? ' Earlier terms are closed, so their score entry is locked.' : ''} Scores and published results are kept.`,
+                            label: `Make ${t.name} current`,
+                            run: () => runConfirm(async () => {
+                              await api('POST', '/api/terms/current', { term: t.name });
+                              await onReload();
+                              onToast(`${t.name} is now the current term.`);
+                            })
+                          });
+                        }}
+                        className={`relative text-left rounded-xl border-2 px-4 py-3.5 transition-all cursor-pointer disabled:cursor-wait ${on ? 'border-sis-blue bg-white shadow-[0_8px_20px_-10px_rgba(15,157,168,0.7)]' : 'border-sis-border bg-white hover:border-sis-blue/50'}`}
+                      >
+                        <span className="flex items-center justify-between gap-2">
+                          <b className="text-[16px] text-sis-navy">{t.name}</b>
+                          <span className={`w-5 h-5 rounded-full border-2 flex items-center justify-center ${on ? 'border-sis-blue bg-sis-blue' : 'border-[#CBD7E1]'}`}>
+                            {on ? <span className="w-2 h-2 rounded-full bg-white" /> : null}
+                          </span>
+                        </span>
+                        <span className="block text-[12px] text-[#4A5C73] mt-1">{on ? 'Current term' : t.status === 'Closed' ? 'Closed' : 'Scheduled'}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            ) : null;
+          })()}
           <DataTable heads={['Term', 'Starts', 'Ends', 'Status']}>
             {data.terms.map(r => (
               <tr key={r.id}>

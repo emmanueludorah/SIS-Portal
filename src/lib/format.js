@@ -126,3 +126,9 @@ export const pwChecklist = (pw, pw2) => [
   ['Contains a letter', /[a-zA-Z]/.test(pw || '')],
   ['Both passwords match', Boolean(pw) && pw === pw2]
 ];
+
+/* Academic calendar (same rule as the server): a session runs September to July.
+   Term 1 ≈ Sept–Dec, Term 2 ≈ Jan–Apr, Term 3 ≈ May–Aug. */
+export const TERM_NAMES = ['Term 1', 'Term 2', 'Term 3'];
+export const sessionNow = (d = new Date()) => { const y = d.getFullYear(); return d.getMonth() >= 8 ? `${y}/${y + 1}` : `${y - 1}/${y}`; };
+export const termNow = (d = new Date()) => { const m = d.getMonth(); return m >= 8 ? 'Term 1' : m <= 3 ? 'Term 2' : 'Term 3'; };
