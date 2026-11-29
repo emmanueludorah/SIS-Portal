@@ -61,11 +61,34 @@
   animation: sis-fadein 0.45s ease;
 }
 
+/* ---------- splash and sign-in: brand motion with 3D depth ---------- */
+.sis-3d { perspective: 900px; }
+.sis-3d-keep { transform-style: preserve-3d; }
+@keyframes sis-orbit { from { transform: rotateX(72deg) rotateZ(0); } to { transform: rotateX(72deg) rotateZ(360deg); } }
+@keyframes sis-orbit-b { from { transform: rotateX(64deg) rotateY(18deg) rotateZ(360deg); } to { transform: rotateX(64deg) rotateY(18deg) rotateZ(0); } }
+.sis-orbit { animation: sis-orbit 9s linear infinite; }
+.sis-orbit-b { animation: sis-orbit-b 13s linear infinite; }
+@keyframes sis-tile { 0%, 100% { transform: translateY(0) rotateX(10deg) rotateY(-16deg); } 50% { transform: translateY(-10px) rotateX(-6deg) rotateY(16deg); } }
+.sis-tile { animation: sis-tile 5.5s ease-in-out infinite; }
+@keyframes sis-float3d { 0%, 100% { transform: translate3d(0, 0, var(--z, 0)) rotate(var(--r, 0deg)); } 50% { transform: translate3d(0, -12px, var(--z, 0)) rotate(var(--r, 0deg)); } }
+.sis-float3d { animation: sis-float3d var(--fd, 6s) ease-in-out infinite; animation-delay: var(--dl, 0s); }
+@keyframes sis-rise { from { opacity: 0; transform: translateY(18px) scale(.985); } to { opacity: 1; transform: none; } }
+.sis-rise { animation: sis-rise .7s cubic-bezier(.2,.7,.2,1) both; animation-delay: var(--d, 0s); }
+@keyframes sis-glow { 0%, 100% { opacity: .55; transform: scale(1); } 50% { opacity: .9; transform: scale(1.08); } }
+.sis-glow { animation: sis-glow 7s ease-in-out infinite; }
+@keyframes sis-shimmer { from { transform: translateX(-100%); } to { transform: translateX(250%); } }
+.sis-shimmer { animation: sis-shimmer 1.4s cubic-bezier(.4,0,.2,1) infinite; }
+@keyframes sis-ping { 0% { transform: scale(1); opacity: .7; } 100% { transform: scale(2.4); opacity: 0; } }
+.sis-ping { animation: sis-ping 1.8s ease-out infinite; }
+.sis-scene { transform: rotateX(calc(var(--my, 0) * -9deg)) rotateY(calc(var(--mx, 0) * 12deg)); transition: transform .35s cubic-bezier(.2,.7,.2,1); }
+
 @media (prefers-reduced-motion: reduce) {
   .sis-loadbar > i,
-  .sis-splash {
-    animation: none;
+  .sis-splash,
+  .sis-orbit, .sis-orbit-b, .sis-tile, .sis-float3d, .sis-rise, .sis-glow, .sis-shimmer, .sis-ping {
+    animation: none !important;
   }
+  .sis-scene { transition: none; }
 }
 
 @media print {

@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { api } from '../lib/api';
 import { TERM_NAMES, isEmail, plural, pwChecklist, sessionNow, termNow } from '../lib/format';
-import { AlertBox, Button, Field, Modal, PasswordRules, inputCls } from '../components/ui';
+import { AlertBox, Button, Field, Modal, PasswordRules, QrCode, inputCls } from '../components/ui';
 import { coloursFromImage } from '../components/ReportCardSheet';
 import { GoogleSignInButton, readGoogleCredential } from '../components/GoogleSignIn';
 
@@ -24,20 +24,92 @@ function GoogleButton({ label, onClick, disabled }) {
   );
 }
 
+// Brand glow and rings shared by the loading screen and the sign-in panel
+function BrandBackdrop() {
+  return (
+    <>
+      <div aria-hidden="true" className="sis-glow absolute rounded-full bg-sis-blue/35 blur-3xl w-105 h-105 -right-30 -top-30" />
+      <div aria-hidden="true" className="sis-glow absolute rounded-full bg-sis-azure/25 blur-3xl w-80 h-80 -left-24 -bottom-24" style={{ animationDelay: '-3s' }} />
+      <div aria-hidden="true" className="absolute inset-0 opacity-[0.07]" style={{ backgroundImage: 'radial-gradient(#fff 1px, transparent 1px)', backgroundSize: '22px 22px' }} />
+    </>
+  );
+}
+
+// The SIS tile floating inside two 3D orbit rings
+function SisOrb({ size = 'lg' }) {
+  const big = size === 'lg';
+  return (
+    <div className={`sis-3d relative ${big ? 'w-56 h-56' : 'w-36 h-36'} flex items-center justify-center`} aria-hidden="true">
+      <div className="sis-3d-keep absolute inset-0 flex items-center justify-center">
+        <div className="sis-orbit absolute inset-0 rounded-full border-2 border-sis-accent/60 shadow-[0_0_24px_rgba(95,211,219,0.35)]">
+          <span className={`absolute ${big ? 'w-3.5 h-3.5 -top-1.75' : 'w-2.5 h-2.5 -top-1.25'} left-1/2 -translate-x-1/2 rounded-full bg-sis-accent shadow-[0_0_14px_4px_rgba(95,211,219,0.8)]`} />
+        </div>
+        <div className="sis-orbit-b absolute inset-4 rounded-full border border-dashed border-sis-azure/70">
+          <span className={`absolute ${big ? 'w-2.5 h-2.5 -bottom-1.25' : 'w-2 h-2 -bottom-1'} left-1/3 rounded-full bg-sis-azure shadow-[0_0_12px_3px_rgba(45,156,219,0.8)]`} />
+        </div>
+      </div>
+      <div className={`sis-tile relative ${big ? 'w-24 h-24 rounded-3xl text-[34px]' : 'w-16 h-16 rounded-2xl text-[22px]'} bg-white text-sis-navy font-extrabold flex items-center justify-center shadow-[0_18px_40px_-10px_rgba(15,157,168,0.75),inset_0_-4px_0_rgba(11,37,69,0.08)]`}>
+        SIS
+        <span className={`absolute ${big ? '-top-1.5 -right-1.5 w-5 h-5' : '-top-1 -right-1 w-3.5 h-3.5'} rounded-full bg-sis-blue border-[3px] border-white`} />
+      </div>
+    </div>
+  );
+}
+
 export function SplashView() {
   return (
     <div
       role="status"
       aria-label="Loading SIS"
-      className="sis-splash min-h-screen bg-sis-navy text-white flex flex-col items-center justify-center gap-4"
+      className="sis-splash relative min-h-screen overflow-hidden bg-linear-to-br from-sis-navy via-[#0E3157] to-[#0B4A63] text-white flex flex-col items-center justify-center gap-3 px-6 text-center"
     >
-      <div className="w-24 h-24 rounded-3xl bg-white text-sis-navy flex items-center justify-center text-[36px] font-extrabold shadow-[0_12px_32px_rgba(0,0,0,0.2)]">
-        SIS
+      <BrandBackdrop />
+      <div className="relative z-10 flex flex-col items-center gap-3">
+        <SisOrb />
+        <h1 className="sis-rise text-[24px] font-bold text-white m-0 tracking-[-0.01em]" style={{ '--d': '.15s' }}>
+          School Information System<span className="text-sis-accent">.</span>
+        </h1>
+        <p className="sis-rise m-0 text-[13px] text-white/75 flex items-center gap-2" style={{ '--d': '.3s' }}>
+          Attendance <span className="w-1 h-1 rounded-full bg-sis-accent" /> Results <span className="w-1 h-1 rounded-full bg-sis-accent" /> CBT <span className="w-1 h-1 rounded-full bg-sis-accent" /> Early years
+        </p>
+        <div className="sis-rise relative w-40 h-1.5 mt-3 rounded-full bg-white/15 overflow-hidden" style={{ '--d': '.45s' }} aria-hidden="true">
+          <i className="sis-shimmer absolute inset-y-0 left-0 w-2/5 rounded-full bg-linear-to-r from-sis-blue via-sis-accent to-sis-azure" />
+        </div>
       </div>
-      <h1 className="text-[24px] font-bold text-white m-0">School Information System</h1>
-      <p className="m-0 opacity-85">Attendance · Results · CBT</p>
-      <div className="sis-loadbar w-35 h-1 rounded-xs bg-white/30 overflow-hidden" aria-hidden="true">
-        <i className="block h-full w-[40%] bg-white rounded-xs" />
+    </div>
+  );
+}
+
+// Floating 3D cards on the sign-in panel; tilts gently with the mouse
+function AuthScene() {
+  return (
+    <div className="sis-3d relative w-[340px] h-[280px] max-md:w-[300px] max-md:h-[150px] mx-auto max-md:mt-2 max-md:scale-[.76] max-md:origin-top" aria-hidden="true">
+      <div className="sis-scene sis-3d-keep absolute inset-0">
+        <div className="sis-orbit absolute left-1/2 top-1/2 w-80 h-80 -ml-40 -mt-40 rounded-full border border-dashed border-sis-accent/35 max-md:w-60 max-md:h-60 max-md:-ml-30 max-md:-mt-30" />
+        {/* ID card (back) */}
+        <div className="sis-float3d absolute left-0 top-4 w-44 rounded-2xl bg-white text-sis-navy overflow-hidden shadow-[0_24px_40px_-18px_rgba(0,0,0,0.55)]" style={{ '--z': '-40px', '--r': '-8deg', '--fd': '7s' }}>
+          <div className="h-9 bg-sis-navy flex items-center gap-2 px-3"><span className="w-5 h-5 rounded-md bg-white text-sis-navy text-[8px] font-extrabold flex items-center justify-center">SIS</span><span className="text-white text-[10px] font-semibold">Student ID</span></div>
+          <div className="p-3 flex gap-2.5 items-center">
+            <span className="w-10 h-12 rounded-lg bg-sis-tint" />
+            <span className="flex flex-col gap-1.5"><span className="w-20 h-2 rounded bg-sis-navy/80" /><span className="w-14 h-1.5 rounded bg-[#C6D1DD]" /><span className="w-16 h-1.5 rounded bg-[#C6D1DD]" /></span>
+          </div>
+          <div className="mx-3 mb-3 flex items-end justify-between"><span className="text-[9px] font-semibold text-[#4A5C73] tracking-wider">GSS/24/001</span><span className="rounded-md bg-sis-bg p-1 [&_svg]:w-14! [&_svg]:h-14!"><QrCode text="GSS/24/001" /></span></div>
+        </div>
+        {/* report card (middle) */}
+        <div className="sis-float3d absolute right-0 top-0 w-48 rounded-2xl bg-white text-sis-navy p-3.5 shadow-[0_28px_44px_-18px_rgba(0,0,0,0.55)]" style={{ '--z': '20px', '--r': '6deg', '--fd': '6s', '--dl': '-2s' }}>
+          <div className="flex justify-between items-center"><span className="text-[11px] font-bold">Term 1 report</span><span className="text-[9px] font-bold text-sis-blue">1st of 38</span></div>
+          {[['Mathematics', 92, '#0F9DA8'], ['English', 84, '#2D9CDB'], ['Basic Science', 88, '#0F9DA8']].map(([n, v, c]) => (
+            <div key={n} className="mt-2"><div className="flex justify-between text-[10px]"><span>{n}</span><b>{v}</b></div><div className="h-1.5 mt-1 rounded-full bg-[#EDF2F7] overflow-hidden"><div className="h-full rounded-full" style={{ width: `${v}%`, background: c }} /></div></div>
+          ))}
+        </div>
+        {/* alert (front) */}
+        <div className="sis-float3d absolute left-10 bottom-2 max-md:bottom-auto max-md:top-30 w-60 rounded-2xl bg-sis-navy/95 border border-white/10 backdrop-blur px-3.5 py-3 flex items-center gap-3 shadow-[0_30px_50px_-16px_rgba(0,0,0,0.6)]" style={{ '--z': '70px', '--fd': '5s', '--dl': '-1s' }}>
+          <span className="relative w-8 h-8 rounded-full bg-sis-blue flex items-center justify-center flex-none">
+            <span className="sis-ping absolute inset-0 rounded-full bg-sis-blue" />
+            <svg viewBox="0 0 24 24" className="relative w-4 h-4" fill="none" stroke="#fff" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round"><path d="m5 12.5 4.5 4.5L19 7.5" /></svg>
+          </span>
+          <span className="text-[11px] leading-4 text-white"><b className="block text-[12px]">Ada arrived · 7:42 AM</b><span className="text-white/65">SMS sent to her mother</span></span>
+        </div>
       </div>
     </div>
   );
@@ -314,13 +386,19 @@ export function AuthViews({ auth, setAuth, tokenInfo, clearTokenInfo, devLinks, 
 
   return (
     <div className="min-h-screen grid grid-cols-[1.05fr_1fr] max-md:grid-cols-1">
-      <div className="bg-linear-to-br from-sis-navy via-[#0E3157] to-[#0B4A63] text-white p-12 max-md:p-6 flex flex-col justify-between gap-8 max-md:gap-4 relative overflow-hidden">
-        <div aria-hidden="true" className="absolute rounded-full bg-sis-blue/25 blur-3xl w-105 h-105 -right-35 -top-30" />
-        <div aria-hidden="true" className="absolute rounded-full border border-white/10 w-130 h-130 -right-50 -top-45" />
-        <div aria-hidden="true" className="absolute rounded-full bg-sis-azure/20 blur-3xl w-75 h-75 -left-25 -bottom-22.5" />
-        <div aria-hidden="true" className="absolute rounded-full border border-dashed border-white/12 w-95 h-95 -left-40 -bottom-40" />
+      <div
+        className="bg-linear-to-br from-sis-navy via-[#0E3157] to-[#0B4A63] text-white p-12 max-md:p-6 max-md:pb-2 flex flex-col justify-between gap-8 max-md:gap-3 relative overflow-hidden"
+        onPointerMove={e => {
+          if (e.pointerType !== 'mouse') return;
+          const r = e.currentTarget.getBoundingClientRect();
+          e.currentTarget.style.setProperty('--mx', (((e.clientX - r.left) / r.width) * 2 - 1).toFixed(3));
+          e.currentTarget.style.setProperty('--my', (((e.clientY - r.top) / r.height) * 2 - 1).toFixed(3));
+        }}
+        onPointerLeave={e => { e.currentTarget.style.setProperty('--mx', 0); e.currentTarget.style.setProperty('--my', 0); }}
+      >
+        <BrandBackdrop />
 
-        <div className="relative z-10 flex items-center gap-3 text-[16px]">
+        <div className="sis-rise relative z-10 flex items-center gap-3 text-[16px]">
           <span className="relative w-10 h-10 rounded-xl bg-white text-sis-navy font-extrabold text-[15px] flex items-center justify-center flex-none shadow-[0_8px_22px_-6px_rgba(15,157,168,0.9)]">
             SIS
             <span aria-hidden="true" className="absolute -top-1 -right-1 w-3 h-3 rounded-full bg-sis-blue border-2 border-sis-navy" />
@@ -328,8 +406,10 @@ export function AuthViews({ auth, setAuth, tokenInfo, clearTokenInfo, devLinks, 
           <strong>School Information System</strong>
         </div>
 
+        <div className="relative z-10 sis-rise" style={{ '--d': '.1s' }}><AuthScene /></div>
+
         <div className="relative z-10">
-          <h2 className="text-[34px] max-md:text-[24px] leading-10.5 max-md:leading-7.5 font-bold tracking-[-0.01em] text-white max-w-115 mb-6 max-md:mb-3">
+          <h2 className="sis-rise text-[34px] max-md:text-[24px] leading-10.5 max-md:leading-7.5 font-bold tracking-[-0.01em] text-white max-w-115 mb-6 max-md:mb-3">
             Every student, every day, in one place<span className="text-sis-accent">.</span>
           </h2>
           <ul className="list-none m-0 p-0 flex flex-col gap-4 max-w-115 max-md:hidden">
@@ -338,7 +418,7 @@ export function AuthViews({ auth, setAuth, tokenInfo, clearTokenInfo, devLinks, 
               ['2', 'Results', 'entered by teachers, approved and published online'],
               ['3', 'Computer-based tests', 'with built-in integrity checks']
             ].map(([n, b, rest]) => (
-              <li key={n} className="flex gap-3 items-start leading-5.5 text-white">
+              <li key={n} className="sis-rise flex gap-3 items-start leading-5.5 text-white" style={{ '--d': `${0.25 + n * 0.1}s` }}>
                 <i className="not-italic w-7 h-7 rounded-full bg-sis-blue text-white shadow-[0_0_0_4px_rgba(15,157,168,0.25)] flex items-center justify-center font-bold text-[13px] flex-none">
                   {n}
                 </i>
@@ -348,13 +428,14 @@ export function AuthViews({ auth, setAuth, tokenInfo, clearTokenInfo, devLinks, 
           </ul>
         </div>
 
-        <div className="relative z-10 text-[12px] opacity-85 max-md:hidden">
+        <div className="sis-rise relative z-10 text-[12px] opacity-85 max-md:hidden" style={{ '--d': '.65s' }}>
           Parents get SMS and email notifications and do not need an account.
         </div>
       </div>
 
-      <div className="flex flex-col items-center justify-center gap-4 px-6 py-8 bg-sis-bg">
-        <div className={`bg-white border border-sis-border rounded-xl w-full ${auth === 'signup' ? 'max-w-125' : 'max-w-110'} p-8 max-md:p-5 flex flex-col gap-4 shadow-[0_1px_3px_rgba(11,37,69,0.07)]`}>
+      <div className="relative flex flex-col items-center justify-center gap-4 px-6 py-8 bg-sis-bg overflow-hidden">
+        <div aria-hidden="true" className="sis-glow absolute w-96 h-96 rounded-full bg-sis-blue/10 blur-3xl -right-32 -bottom-32" />
+        <div key={auth} className={`sis-rise relative bg-white border border-sis-border rounded-2xl w-full ${auth === 'signup' ? 'max-w-125' : 'max-w-110'} p-8 max-md:p-5 flex flex-col gap-4 shadow-[0_24px_48px_-28px_rgba(11,37,69,0.35),0_2px_6px_rgba(11,37,69,0.05)] before:absolute before:inset-x-8 before:top-0 before:h-0.75 before:rounded-b-full before:bg-linear-to-r before:from-sis-blue before:via-sis-accent before:to-sis-azure`}>
           <div className="flex justify-between items-center gap-3">
             <div className="flex gap-3 items-center">
               <span className="font-bold text-[22px] text-sis-navy">SIS</span>
