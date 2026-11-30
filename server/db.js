@@ -87,6 +87,12 @@ const FEATURES = {
 };
 const PLAN_RANK = { Basic: 0, Standard: 1, Premium: 2 };
 const featuresOf = plan => Object.keys(FEATURES).filter(k => (PLAN_RANK[plan] ?? 1) >= PLAN_RANK[FEATURES[k][0]]);
+// How each subject's 100 marks are split. Schools can change this in Results → Grading setup.
+// The keys match the original score columns, so older score sheets keep reading correctly.
+const DEFAULT_ASSESSMENT = [
+  { key: 'ca1', label: 'CA 1', max: 10 }, { key: 'ca2', label: 'CA 2', max: 10 }, { key: 'test', label: 'Test', max: 20 },
+  { key: 'assign', label: 'Assignment', max: 10 }, { key: 'exam', label: 'Exam', max: 50, exam: true }
+];
 const DEFAULT_SETTINGS = {
   arrOpen: '06:30', lateAfter: '08:30', arrClose: '12:00', depOpen: '13:00',
   requireBirthCert: false,
@@ -97,7 +103,8 @@ const DEFAULT_SETTINGS = {
     departure: 'Dear parent, {student} left {school} at {time}.',
     absent: 'Dear parent, {student} has not arrived at {school} today. Please contact the school.'
   },
-  grades: [['A', 70, 'Excellent'], ['B', 60, 'Very good'], ['C', 50, 'Good'], ['D', 45, 'Fair'], ['E', 40, 'Pass'], ['F', 0, 'Fail']]
+  grades: [['A', 70, 'Excellent'], ['B', 60, 'Very good'], ['C', 50, 'Good'], ['D', 45, 'Fair'], ['E', 40, 'Pass'], ['F', 0, 'Fail']],
+  assessment: DEFAULT_ASSESSMENT
 };
 
 db.exec(`
@@ -205,6 +212,9 @@ ensureCols('schools', [['trial_ends', 'TEXT']]);
 ensureCols('invoices', [['source', 'TEXT']]);
 // early years (Creche, Nursery, KG): a skill rating per subject instead of numeric scores
 ensureCols('scores', [['rating', 'TEXT']]);
+// school-defined score setup: marks per part are kept as JSON, and each sheet keeps the setup it was marked with
+ensureCols('scores', [['parts', 'TEXT']]);
+ensureCols('sheets', [['scheme', 'TEXT']]);
 db.exec('CREATE TABLE IF NOT EXISTS trial_notices(school_id INTEGER NOT NULL, kind TEXT NOT NULL, sent TEXT NOT NULL, PRIMARY KEY(school_id, kind))');
 // link older invoices to their term so a term is never billed twice
 run(`UPDATE invoices SET term_id=(SELECT t.id FROM terms t WHERE t.school_id=invoices.school_id AND t.name || ', ' || t.session = invoices.term)
@@ -435,4 +445,4 @@ function seed() {
   return true;
 }
 
-module.exports = { FEATURES, PLAN_RANK, featuresOf, DB_FILE, db, one, all, run, tx, hashPw, checkPw, seed, ymd, hhmm, pad, EARLY_CHILDHOOD, PRIMARY, JUNIOR, SENIOR, SS_COMMON, SS_SCIENCE, SS_ARTS, SS_COMMERCIAL, DEPARTMENTS, subjectsOf, PLANS, DEFAULT_SETTINGS };
+module.exports = { FEATURES, PLAN_RANK, featuresOf, DB_FILE, db, one, all, run, tx, hashPw, checkPw, seed, ymd, hhmm, pad, EARLY_CHILDHOOD, PRIMARY, JUNIOR, SENIOR, SS_COMMON, SS_SCIENCE, SS_ARTS, SS_COMMERCIAL, DEPARTMENTS, subjectsOf, PLANS, DEFAULT_SETTINGS, DEFAULT_ASSESSMENT };

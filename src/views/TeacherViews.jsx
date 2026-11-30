@@ -21,10 +21,10 @@ export const TEACHER_NAV = [
   ['approvals', 'Result approvals']
 ];
 
-const SMAX = { ca1: 10, ca2: 10, test: 20, assign: 10, exam: 50 };
-const SLBL = { ca1: 'CA 1', ca2: 'CA 2', test: 'Test', assign: 'Assignment', exam: 'Exam' };
-const rowErrors = r => Object.keys(SMAX).filter(f => r[f] === '' || r[f] == null || isNaN(+r[f]) || +r[f] < 0 || +r[f] > SMAX[f]);
-const rowTotal = r => Object.keys(SMAX).reduce((a, f) => a + (+r[f] || 0), 0);
+// The school's score setup (CA parts + exam = 100) comes with each sheet
+const DEFAULT_SCHEME = [{ key: 'ca1', label: 'CA 1', max: 10 }, { key: 'ca2', label: 'CA 2', max: 10 }, { key: 'test', label: 'Test', max: 20 }, { key: 'assign', label: 'Assignment', max: 10 }, { key: 'exam', label: 'Exam', max: 50, exam: true }];
+const rowErrors = (r, sc) => sc.filter(c => r[c.key] === '' || r[c.key] == null || isNaN(+r[c.key]) || +r[c.key] < 0 || +r[c.key] > c.max).map(c => c.key);
+const rowTotal = (r, sc) => sc.reduce((a, c) => a + (+r[c.key] || 0), 0);
 // Early years (Creche, Nursery, KG): a skill rating per child instead of scores
 const RATINGS = [
   ['Emerging', 'Just starting to show this skill', 'bg-[#FFF6E5] text-[#8A5300] border-[#F5D9A8]'],
@@ -268,7 +268,8 @@ export function TeacherViews({ screen, data, onNav, onReload, onToast }) {
     const rows = draftSheet && draftSheet.sheetId === activeSheet.id ? draftSheet.rows : activeSheet.scores;
     const locked = !['Draft', 'Returned'].includes(activeSheet.status) || !activeSheet.termOpen;
     const early = !!activeSheet.early;
-    const nerr = early ? rows.filter(r => !r.rating).length : rows.reduce((acc, r) => acc + rowErrors(r).length, 0);
+    const scheme = activeSheet.scheme || DEFAULT_SCHEME;
+    const nerr = early ? rows.filter(r => !r.rating).length : rows.reduce((acc, r) => acc + rowErrors(r, scheme).length, 0);
 
     const updateCell = (idx, field, val) => {
       const next = rows.map((r, i) => (i === idx ? { ...r, [field]: early || val === '' ? val : Number(val) } : r));
@@ -312,8 +313,8 @@ export function TeacherViews({ screen, data, onNav, onReload, onToast }) {
                   `scores-${activeSheet.cls}-${activeSheet.subject}.csv`,
                   early
                     ? [['Admission No', 'Child', 'Rating', 'Remark']].concat(rows.map(r => [r.adm, r.name, r.rating || '', r.remark || '']))
-                    : [['Admission No', 'Student', 'CA1', 'CA2', 'Test', 'Assignment', 'Exam', 'Total', 'Grade']].concat(
-                      rows.map(r => [r.adm, r.name, r.ca1 ?? '', r.ca2 ?? '', r.test ?? '', r.assign ?? '', r.exam ?? '', rowTotal(r), gradeOf(rowTotal(r), data.school)])
+                    : [['Admission No', 'Student', ...scheme.map(c => `${c.label} (${c.max})`), 'Total', 'Grade']].concat(
+                      rows.map(r => [r.adm, r.name, ...scheme.map(c => r[c.key] ?? ''), rowTotal(r, scheme), gradeOf(rowTotal(r, scheme), data.school)])
                     )
                 )}
               >
@@ -402,8 +403,8 @@ export function TeacherViews({ screen, data, onNav, onReload, onToast }) {
             <table className="w-full min-w-220 border-collapse">
               <thead>
                 <tr>
-                  {['S/N', 'Admission No', 'Student', 'CA1 /10', 'CA2 /10', 'Test /20', 'Assign /10', 'Exam /50', 'Total /100', 'Grade', 'Notes'].map((h, i) => (
-                    <th key={h} className={`bg-sis-th text-[#0B2545] text-[12px] font-semibold px-3 py-2.5 whitespace-nowrap ${i >= 3 && i <= 9 ? 'text-center' : 'text-left'}`}>
+                  {['S/N', 'Admission No', 'Student', ...scheme.map(c => `${c.label} /${c.max}`), 'Total /100', 'Grade', 'Notes'].map((h, i, all) => (
+                    <th key={i} className={`bg-sis-th text-[#0B2545] text-[12px] font-semibold px-3 py-2.5 whitespace-nowrap ${i >= 3 && i < all.length - 1 ? 'text-center' : 'text-left'}`}>
                       {h}
                     </th>
                   ))}
@@ -411,14 +412,14 @@ export function TeacherViews({ screen, data, onNav, onReload, onToast }) {
               </thead>
               <tbody className="[&>tr:nth-child(even)]:bg-sis-zebra [&>tr>td]:px-3 [&>tr>td]:py-2.5 [&>tr>td]:border-t [&>tr>td]:border-[#E1E7EF] [&>tr>td]:align-middle">
                 {rows.map((r, i) => {
-                  const errs = rowErrors(r);
-                  const tot = rowTotal(r);
+                  const errs = rowErrors(r, scheme);
+                  const tot = rowTotal(r, scheme);
                   return (
                     <tr key={r.adm}>
                       <td>{i + 1}</td>
                       <td>{r.adm}</td>
                       <td className="whitespace-nowrap">{r.name}</td>
-                      {Object.keys(SMAX).map(f => {
+                      {scheme.map(({ key: f, label, max }) => {
                         const bad = errs.includes(f);
                         return (
                           <td key={f} className="text-center">
@@ -426,10 +427,10 @@ export function TeacherViews({ screen, data, onNav, onReload, onToast }) {
                               type="number"
                               inputMode="numeric"
                               min={0}
-                              max={SMAX[f]}
+                              max={max}
                               disabled={locked}
                               aria-invalid={bad ? 'true' : 'false'}
-                              aria-label={`${r.name}, ${SLBL[f]} score out of ${SMAX[f]}`}
+                              aria-label={`${r.name}, ${label} score out of ${max}`}
                               className={`w-16 text-center rounded-md bg-white p-1.5 text-[14px] disabled:bg-[#E1E7EF] ${
                                 bad ? 'border-2 border-[#DC2626]' : 'border border-[#C5CDD6] focus:border-2 focus:border-[#2D9CDB] focus:outline-none'
                               }`}
@@ -450,9 +451,11 @@ export function TeacherViews({ screen, data, onNav, onReload, onToast }) {
                         </span>
                       </td>
                       <td className="text-[12px] min-w-37.5">
-                        {errs.length ? (
+                        {errs.length && scheme.every(c => r[c.key] === '' || r[c.key] == null) ? (
+                          <span className="text-[#4A5C73]">Not marked yet</span>
+                        ) : errs.length ? (
                           <span className="text-[#B91C1C] font-medium">
-                            {errs.map(f => `${SLBL[f]} must be 0–${SMAX[f]}`).join('; ')}
+                            {errs.map(f => { const c = scheme.find(x => x.key === f); return `${c.label} must be 0–${c.max}`; }).join('; ')}
                           </span>
                         ) : null}
                       </td>

@@ -98,7 +98,7 @@ export function coloursFromImage(src) {
 
 export function SchoolLogo({ school, size = 'md', theme }) {
   const t = theme || reportTheme(school);
-  const dim = size === 'lg' ? 'w-16 h-16' : 'w-12 h-12';
+  const dim = size === 'lg' ? 'w-16 h-16 rc-logo' : 'w-12 h-12';
   if (school?.logo) {
     return (
       <img
@@ -206,15 +206,20 @@ export function ReportCardSheet({ school, student, cls, term, report, colors }) 
   const cum = report.cum;
   const att = report.attendance;
   const promo = promotionText(report.promotion);
+  // CA and exam marks come from the school's score setup; show them in the header when every subject uses the same
+  const same = k => { const v = (report.rows || []).map(r => r[k]).filter(x => x != null); return v.length && v.every(x => x === v[0]) ? v[0] : null; };
+  const caMax = same('caMax'), examMax = same('examMax');
+  // lots of rows (e.g. many subjects plus the cumulative table): print tighter so it still fits one A4 page
+  const dense = (report.rows?.length || 0) + (cum ? cum.subjects.length + 3 : 0) > 26;
 
   return (
     <div
-      className="sis-print-card bg-white border border-(color:--rc-line) rounded-2xl overflow-hidden shadow-[0_6px_20px_rgba(11,37,69,0.08)]"
+      className={`sis-print-card rc-card ${dense ? 'rc-dense ' : ''}bg-white border border-(color:--rc-line) rounded-2xl overflow-hidden shadow-[0_6px_20px_rgba(11,37,69,0.08)]`}
       style={{ '--rc-ink': t.ink, '--rc-th': t.th, '--rc-zebra': t.zebra, '--rc-tint': t.tint, '--rc-line': t.line }}
     >
       {/* School header in the school's own colours */}
       <div
-        className="px-7 py-6 max-sm:px-4 max-sm:py-4 flex items-center justify-between gap-4 flex-wrap border-b-4"
+        className="rc-head px-7 py-6 max-sm:px-4 max-sm:py-4 flex items-center justify-between gap-4 flex-wrap border-b-4"
         style={{ background: t.head, color: t.headText, borderBottomColor: t.accent }}
       >
         <div className="flex items-center gap-4 min-w-0">
@@ -237,14 +242,14 @@ export function ReportCardSheet({ school, student, cls, term, report, colors }) 
         </div>
       </div>
 
-      <div className="p-6 max-sm:p-4 flex flex-col gap-5">
+      <div className="rc-body p-6 max-sm:p-4 flex flex-col gap-5">
         {/* Student and summary */}
-        <div className="bg-(--rc-zebra) border border-(color:--rc-line) rounded-xl p-4 flex flex-col gap-3">
+        <div className="rc-student bg-(--rc-zebra) border border-(color:--rc-line) rounded-xl p-4 flex flex-col gap-3">
           <div className="flex items-center gap-3.5 min-w-0">
             {student?.photo ? (
-              <img src={student.photo} alt={student.name} className="w-14 h-16 rounded-lg object-cover border border-(color:--rc-line) flex-none" />
+              <img src={student.photo} alt={student.name} className="rc-photo w-14 h-16 rounded-lg object-cover border border-(color:--rc-line) flex-none" />
             ) : (
-              <div className="w-14 h-14 rounded-lg bg-(--rc-tint) text-(color:--rc-ink) font-bold text-[15px] flex items-center justify-center flex-none">
+              <div className="rc-photo w-14 h-14 rounded-lg bg-(--rc-tint) text-(color:--rc-ink) font-bold text-[15px] flex items-center justify-center flex-none">
                 {initials(student?.name || report.name || '')}
               </div>
             )}
@@ -258,14 +263,14 @@ export function ReportCardSheet({ school, student, cls, term, report, colors }) 
             </div>
           </div>
           {report.early ? (
-          <div className="grid grid-cols-4 max-md:grid-cols-2 gap-2.5">
+          <div className="rc-stats grid grid-cols-4 max-md:grid-cols-2 gap-2.5">
             <Stat label="Achieved" value={`${report.counts.Achieved} of ${report.subjects}`} tone="text-[#0A6B5F]" />
             <Stat label="Developing" value={report.counts.Developing} />
             <Stat label="Emerging" value={report.counts.Emerging} />
             <Stat label="Attendance" value={att ? `${att.present} / ${att.opened}` : '—'} />
           </div>
           ) : (
-          <div className="grid grid-cols-6 max-md:grid-cols-3 max-sm:grid-cols-2 gap-2.5">
+          <div className="rc-stats grid grid-cols-6 max-md:grid-cols-3 max-sm:grid-cols-2 gap-2.5">
             <Stat label="Total score" value={`${fmt(report.total)} / ${report.max}`} />
             <Stat label="Average" value={`${fmt(report.avg)}%`} tone="text-(color:--rc-ink)" />
             <Stat label="Position" value={`${ordinal(report.pos)} of ${report.of}`} />
@@ -279,7 +284,7 @@ export function ReportCardSheet({ school, student, cls, term, report, colors }) 
         {/* Learning areas (early years) */}
         {report.early ? (
         <div className="border border-(color:--rc-line) rounded-xl overflow-x-auto">
-          <table className="w-full border-collapse text-[12.5px]">
+          <table className="rc-table w-full border-collapse text-[12.5px]">
             <thead>
               <tr className="bg-(--rc-th) text-(color:--rc-ink)">
                 <th className="py-2 px-2.5 font-semibold text-left">Learning area</th>
@@ -307,12 +312,12 @@ export function ReportCardSheet({ school, student, cls, term, report, colors }) 
         </div>
         ) : (
         <div className="border border-(color:--rc-line) rounded-xl overflow-x-auto">
-          <table className="w-full border-collapse text-[12.5px]">
+          <table className="rc-table w-full border-collapse text-[12.5px]">
             <thead>
               <tr className="bg-(--rc-th) text-(color:--rc-ink)">
                 <th className="py-2 px-2.5 font-semibold text-left">Subject</th>
-                <th className={th}>CA<div className="font-normal text-[10px]">50</div></th>
-                <th className={th}>Exam<div className="font-normal text-[10px]">50</div></th>
+                <th className={th}>CA{caMax ? <div className="font-normal text-[10px]">{caMax}</div> : null}</th>
+                <th className={th}>Exam{examMax ? <div className="font-normal text-[10px]">{examMax}</div> : null}</th>
                 <th className={th}>Total<div className="font-normal text-[10px]">100</div></th>
                 <th className={th}>Grade</th>
                 <th className={th}>Class avg</th>
@@ -353,7 +358,7 @@ export function ReportCardSheet({ school, student, cls, term, report, colors }) 
               </span>
             </div>
             <div className="border border-(color:--rc-line) rounded-xl overflow-x-auto">
-              <table className="w-full border-collapse text-[12.5px]">
+              <table className="rc-table w-full border-collapse text-[12.5px]">
                 <thead>
                   <tr className="bg-(--rc-th) text-(color:--rc-ink)">
                     <th className="py-2 px-2.5 font-semibold text-left">Subject</th>
@@ -381,7 +386,7 @@ export function ReportCardSheet({ school, student, cls, term, report, colors }) 
         ) : null}
 
         {/* Comments */}
-        <div className="grid grid-cols-2 max-sm:grid-cols-1 gap-3 text-[13px]">
+        <div className="rc-comments grid grid-cols-2 max-sm:grid-cols-1 gap-3 text-[13px]">
           <div className="border border-(color:--rc-line) rounded-xl p-3">
             <div className="text-[11px] font-semibold uppercase tracking-wide text-[#4A5C73] mb-1">Form teacher&rsquo;s comment</div>
             <div className="min-h-10">{report.comments?.teacher || <span className="text-[#94A3B8]">—</span>}</div>
@@ -391,14 +396,14 @@ export function ReportCardSheet({ school, student, cls, term, report, colors }) 
             <div className="min-h-10">{report.comments?.principal || <span className="text-[#94A3B8]">—</span>}</div>
           </div>
         </div>
-        <div className="flex flex-wrap gap-x-6 gap-y-1 text-[13px]">
+        <div className="rc-info flex flex-wrap gap-x-6 gap-y-1 text-[13px]">
           {att ? <span>Days present: <strong>{att.present}</strong> of <strong>{att.opened}</strong> (absent {att.absent})</span> : null}
           {report.nextTermBegins ? <span>Next term begins: <strong>{fmtDay(report.nextTermBegins)}</strong></span> : null}
           {promo ? <span>Promotion status: <strong>{promo}</strong></span> : null}
         </div>
 
         {/* Grading key */}
-        <div className="flex flex-wrap gap-2 items-center text-[11px]">
+        <div className="rc-key flex flex-wrap gap-2 items-center text-[11px]">
           <span className="font-semibold text-[#4A5C73]">{report.early ? 'Rating key:' : 'Grading key:'}</span>
           {report.early
             ? EARLY_RATINGS.map(r => (
@@ -412,7 +417,7 @@ export function ReportCardSheet({ school, student, cls, term, report, colors }) 
         </div>
 
         {/* Signatures */}
-        <div className="pt-4 border-t border-dashed border-[#C5CDD6] grid grid-cols-3 max-sm:grid-cols-1 gap-6 text-[12px] text-[#4A5C73]">
+        <div className="rc-sign pt-4 border-t border-dashed border-[#C5CDD6] grid grid-cols-3 max-sm:grid-cols-1 gap-6 text-[12px] text-[#4A5C73]">
           <div>
             <div className="h-7 border-b border-[#94A3B8] mb-1.5" />
             Form Teacher Signature

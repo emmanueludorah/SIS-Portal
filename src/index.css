@@ -136,7 +136,50 @@
   main:has(.sis-modal-backdrop) > *:not(.sis-modal-backdrop) {
     display: none !important;
   }
+
+  /* Report card: one A4 page per student (compact sizes for print only) */
+  .rc-card { break-inside: avoid; box-shadow: none !important; border-radius: 10px !important; }
+  .rc-card .rc-head { padding: 9px 16px !important; gap: 10px !important; border-bottom-width: 3px !important; }
+  .rc-card .rc-head h2 { font-size: 17px !important; line-height: 21px !important; }
+  .rc-card .rc-head .text-\[12px\] { font-size: 10px !important; margin-top: 1px !important; }
+  .rc-card .rc-head .text-\[14px\] { font-size: 12px !important; margin-top: 3px !important; }
+  .rc-card .rc-logo { width: 46px !important; height: 46px !important; }
+  .rc-card .rc-body { padding: 10px 14px 12px !important; gap: 8px !important; }
+  .rc-card .rc-student { padding: 8px 10px !important; gap: 7px !important; }
+  .rc-card .rc-student .text-\[18px\] { font-size: 15px !important; }
+  .rc-card .rc-student .text-\[12px\] { font-size: 10.5px !important; }
+  .rc-card .rc-photo { width: 40px !important; height: 46px !important; font-size: 12px !important; }
+  .rc-card .rc-stats { grid-template-columns: repeat(6, minmax(0, 1fr)) !important; gap: 6px !important; }
+  .rc-card .rc-stats:has(> :nth-child(4):last-child) { grid-template-columns: repeat(4, minmax(0, 1fr)) !important; }
+  .rc-card .rc-stats > div { padding: 3px 6px !important; border-radius: 6px !important; }
+  .rc-card .rc-stats .text-\[11px\] { font-size: 9.5px !important; }
+  .rc-card .rc-stats .text-\[15px\] { font-size: 12.5px !important; line-height: 16px !important; }
+  .rc-card .rc-table { font-size: 10.5px !important; }
+  .rc-card .rc-table th, .rc-card .rc-table td { padding: 2.5px 6px !important; line-height: 14px !important; }
+  .rc-card .rc-table th .text-\[10px\] { font-size: 8.5px !important; line-height: 10px !important; }
+  .rc-card .rc-table td span.rounded-full { padding: 0 7px !important; font-size: 9.5px !important; }
+  .rc-card .rc-table td .w-3\.5 { width: 10px !important; height: 10px !important; }
+  .rc-card .rounded-xl { border-radius: 8px !important; }
+  .rc-card .rc-body > .flex-col { gap: 4px !important; }
+  .rc-card .rc-body > .flex-col strong.text-\[14px\] { font-size: 12px !important; }
+  .rc-card .rc-body > .flex-col .text-\[12px\] { font-size: 10.5px !important; }
+  .rc-card .rc-comments { gap: 8px !important; font-size: 11px !important; }
+  .rc-card .rc-comments > div { padding: 6px 9px !important; }
+  .rc-card .rc-comments .text-\[11px\] { font-size: 9px !important; margin-bottom: 1px !important; }
+  .rc-card .rc-comments .min-h-10 { min-height: 28px !important; }
+  .rc-card .rc-info { font-size: 11px !important; }
+  .rc-card .rc-key { font-size: 9.5px !important; gap: 4px !important; }
+  .rc-card .rc-key > span { padding: 0 6px !important; }
+  .rc-card .rc-sign { padding-top: 8px !important; gap: 16px !important; font-size: 10px !important; grid-template-columns: repeat(3, minmax(0, 1fr)) !important; }
+  .rc-card .rc-sign .h-7 { height: 22px !important; margin-bottom: 3px !important; }
+  .rc-card.rc-dense .rc-table { font-size: 9.5px !important; }
+  .rc-card.rc-dense .rc-table th, .rc-card.rc-dense .rc-table td { padding: 1px 6px !important; line-height: 12.5px !important; }
+  .rc-card.rc-dense .rc-table td span.rounded-full { line-height: 12px !important; }
+  .rc-card.rc-dense .rc-body { gap: 6px !important; }
+  .rc-card.rc-dense .rc-comments .min-h-10 { min-height: 22px !important; }
+  main:has(.rc-card) { padding: 0 !important; }
 }
+@page { size: A4 portrait; margin: 8mm; }
 
 /* ======================= Landing page (public website) ======================= */
 .lp {

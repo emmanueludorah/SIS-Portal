@@ -26,6 +26,7 @@ import { ReportCardsPanel } from './ReportCardsPanel';
 import { StudentImportModal } from './StudentImportModal';
 import { ParentLinksModal } from './ParentLinksModal';
 import { SchoolCalendar } from '../components/SchoolCalendar';
+import { ScoreSetupCard } from '../components/ScoreSetupCard';
 
 export const ADMIN_NAV = [
   ['dashboard', 'Dashboard'], ['students', 'Students'], ['staff', 'Staff'],
@@ -1578,11 +1579,7 @@ export function AdminViews({ screen, data, onNav, onReload, onToast }) {
           </Card>
         ) : resTab === 'grading' ? (
           <>
-            <Card title="Score structure">
-              <p className="text-[12px] text-[#4A5C73]">
-                Each subject totals 100 marks: CA 1 (10) + CA 2 (10) + Test (20) + Assignment (10) + Exam (50).
-              </p>
-            </Card>
+            <ScoreSetupCard school={data.school} onSaved={onReload} onToast={onToast} />
             <Card title="Grade boundaries">
               <DataTable heads={['Grade', 'Minimum score', 'Remark']}>
                 {data.school.settings.grades.map(r => (
@@ -1632,17 +1629,14 @@ export function AdminViews({ screen, data, onNav, onReload, onToast }) {
                   ))}
                 </DataTable>
               ) : (
-              <DataTable heads={['Student', { label: 'CA1', num: true }, { label: 'CA2', num: true }, { label: 'Test', num: true }, { label: 'Assign', num: true }, { label: 'Exam', num: true }, { label: 'Total', num: true }, { label: 'Grade', num: true }]}>
+              <DataTable heads={['Student', ...(sheetPreview.scheme || []).map(c => ({ label: `${c.label} /${c.max}`, num: true })), { label: 'Total', num: true }, { label: 'Grade', num: true }]}>
                 {sheetPreview.scores.map(r => {
-                  const tot = (r.ca1 || 0) + (r.ca2 || 0) + (r.test || 0) + (r.assign || 0) + (r.exam || 0);
+                  const sc = sheetPreview.scheme || [];
+                  const tot = sc.reduce((a, c) => a + (+r[c.key] || 0), 0);
                   return (
                     <tr key={r.adm}>
                       <td>{r.name}<div className="text-[12px] text-[#4A5C73]">{r.adm}</div></td>
-                      <td className="text-center">{r.ca1 ?? '—'}</td>
-                      <td className="text-center">{r.ca2 ?? '—'}</td>
-                      <td className="text-center">{r.test ?? '—'}</td>
-                      <td className="text-center">{r.assign ?? '—'}</td>
-                      <td className="text-center">{r.exam ?? '—'}</td>
+                      {sc.map(c => <td key={c.key} className="text-center">{r[c.key] ?? '—'}</td>)}
                       <td className="text-center"><strong>{tot}</strong></td>
                       <td className="text-center">{gradeOf(tot, data.school)}</td>
                     </tr>

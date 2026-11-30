@@ -134,6 +134,16 @@ So big schools never type student profiles by hand:
 
 Links last 30 days and can be reopened to correct mistakes. Sending a new link to a student cancels the old one.
 
+## Score setup (CA and exam)
+
+Each school decides how a subject's 100 marks are shared, under **Results → Grading setup → Score setup**:
+up to 6 CA parts (tests, assignments, projects…) plus the exam, always adding up to exactly 100.
+Quick setups are offered (CA 40 + Exam 60, CA 30 + Exam 70, 2 or 3 CAs, or the SIS standard).
+Teachers' score sheets show one column per part; report cards show the CA total and the exam.
+A new setup applies to score sheets with no marks yet; a sheet that already has marks keeps the setup it was marked with.
+
+Report cards print on one A4 page each (compact print layout; very long cards with the cumulative table print tighter).
+
 ## Early years (Creche, Nursery, KG)
 
 Classes whose name starts with Creche, Nursery or KG (e.g. `Nursery 1`, `KG 2`) are treated as early years.
