@@ -406,7 +406,7 @@ export function PickupView({ data, onToast }) {
                 const on = (stages || []).includes(st);
                 return (
                   <label key={st} className={`flex items-center gap-2.5 border rounded-lg px-3 h-11 cursor-pointer text-[14px] font-semibold ${on ? 'border-sis-blue bg-sis-tint text-sis-navy' : 'border-sis-border text-[#4A5C73]'}`}>
-                    <input type="checkbox" className="w-4.5 h-4.5 accent-sis-blue" checked={on} onChange={e => setStages(s => (e.target.checked ? [...(s || []), st] : (s || []).filter(x => x !== st)))} />{st}
+                    <input type="checkbox" className="w-4.5 h-4.5 accent-sis-blue" checked={on} onChange={e => setStages(s => (e.target.checked ? [...(s || []), st] : (s || []).filter(x => x !== st)))} />{st === 'Primary' ? 'Primary / Grade' : st}
                   </label>
                 );
               })}

@@ -70,7 +70,7 @@ const ssDeptOf = (cls, dept) => {
 };
 const subjectsOf = (c, dept) => {
   if (/^(Creche|KG|Nursery)/i.test(c)) return EARLY_CHILDHOOD;
-  if (/^Primary/i.test(c)) return PRIMARY;
+  if (/^(Primary|Grade)/i.test(c)) return PRIMARY; // some schools call primary classes "Grade 1–6"
   if (/^SS/i.test(c)) {
     const resolved = ssDeptOf(c, dept);
     return resolved ? DEPARTMENTS[resolved] : SENIOR;

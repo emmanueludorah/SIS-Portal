@@ -31,7 +31,7 @@ module.exports = function createPickup(ctx) {
 
   const cleanPhone = v => str(v, 20).replace(/[\s-]/g, '');
   const firstName = s => s.first_name || String(s.name).split(' ')[0];
-  const stageOf = cls => { const m = /^(Creche|Nursery|KG|Primary|JSS|SS)/i.exec(String(cls || '').trim()); return m ? STAGES.find(x => x.toLowerCase() === m[1].toLowerCase()) : null; };
+  const stageOf = cls => { const m = /^(Creche|Nursery|KG|Primary|Grade|JSS|SS)/i.exec(String(cls || '').trim()); return m ? (/^grade$/i.test(m[1]) ? 'Primary' : STAGES.find(x => x.toLowerCase() === m[1].toLowerCase())) : null; };
   const stagesOf = sch => { const v = settingsOf(sch).pickup; return v && Array.isArray(v.stages) ? v.stages.filter(x => STAGES.includes(x)) : DEFAULT_STAGES; };
   const enabledFor = (sch, cls) => hasFeature(sch, 'pickup') && stagesOf(sch).includes(stageOf(cls));
   const newCode = () => 'PU' + Array.from(crypto.randomBytes(8), b => CODE_CHARS[b % CODE_CHARS.length]).join('');

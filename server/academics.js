@@ -7,7 +7,7 @@
 const TERM_ORDER = l => { const m = /Term\s*(\d+)/i.exec(String(l)); return m ? +m[1] : 0; };
 const sessionOf = l => String(l).split(', ').slice(1).join(', ');
 const round1 = n => Math.round(n * 10) / 10;
-const LEVELS = [['Creche', 1], ['Nursery', 3], ['KG', 3], ['Primary', 6], ['JSS', 3], ['SS', 3]];
+const LEVELS = [['Creche', 1], ['Nursery', 3], ['KG', 3], ['Primary', 6], ['Grade', 6], ['JSS', 3], ['SS', 3]]; // Grade = primary, as some schools name it
 const GRADUATE = '__graduate__';
 
 function principalSuggestion(avg) {
@@ -235,15 +235,16 @@ module.exports = function createAcademics(ctx) {
 
   // Suggest the next class: "JSS 1A" -> "JSS 2A", "JSS 3A" -> "SS 1A", "SS 3 Science" -> graduate
   function suggestTarget(name, existing) {
-    const m = /^(Creche|Nursery|KG|Primary|JSS|SS)\s*(\d*)(\s*)(.*)$/i.exec(name.trim());
+    const m = /^(Creche|Nursery|KG|Primary|Grade|JSS|SS)\s*(\d*)(\s*)(.*)$/i.exec(name.trim());
     if (!m) return '';
     // keep the arm/department exactly as written: "JSS 1A" -> "A", "SS 1 Science" -> " Science"
     const idx = LEVELS.findIndex(l => l[0].toLowerCase() === m[1].toLowerCase()), level = +m[2] || 1, suffix = m[4] ? m[3] + m[4] : '';
     const [stage, max] = LEVELS[idx];
+    if (existing.includes(`${stage} ${level + 1}${suffix}`)) return `${stage} ${level + 1}${suffix}`; // e.g. a school that runs Grade 7–9
     if (level < max) return `${stage} ${level + 1}${suffix}`;
     if (stage === 'SS') return GRADUATE;
     // move to the first level of the next stage the school actually runs (Primary after Nursery/KG, JSS after Primary, SS after JSS)
-    const nextStages = stage === 'Creche' ? ['Nursery', 'KG', 'Primary'] : stage === 'Nursery' || stage === 'KG' ? ['Primary'] : stage === 'Primary' ? ['JSS'] : ['SS'];
+    const nextStages = stage === 'Creche' ? ['Nursery', 'KG', 'Primary', 'Grade'] : stage === 'Nursery' || stage === 'KG' ? ['Primary', 'Grade'] : stage === 'Primary' || stage === 'Grade' ? ['JSS'] : ['SS'];
     for (const ns of nextStages) {
       const same = `${ns} 1${suffix}`;
       if (existing.includes(same)) return same;
