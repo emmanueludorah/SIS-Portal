@@ -34,6 +34,13 @@ export function GateView({ data, onReload, onSignOut, onToast, embedded = false,
     };
   }, []);
 
+  // A gate phone or tablet stays open all day: refresh every minute so new gate-window times
+  // (changed in Settings on another device) and today's counts show without reloading the page
+  useEffect(() => {
+    const id = setInterval(() => { if (document.visibilityState === 'visible') onReload().catch(() => {}); }, 60000);
+    return () => clearInterval(id);
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+
   useEffect(() => {
     if (view.type === 'ready' && !manualStep) {
       inputRef.current?.focus();

@@ -1346,4 +1346,11 @@ describe('SIS full-stack integration', () => {
     // the next invoice uses the new plan's price
     assert.equal(dbm.one('SELECT plan FROM schools WHERE id=?', sch).plan, 'Standard');
   });
+
+  it('uses Nigerian time for school times, whatever the server clock is', () => {
+    const d = new Date('2026-11-30T05:54:00Z'); // 06:54 in Lagos
+    assert.equal(process.env.TZ, 'Africa/Lagos');
+    assert.equal(dbm.hhmm(d), '06:54');
+    assert.equal(dbm.ymd(new Date('2026-11-30T23:30:00Z')), '2026-12-01'); // already tomorrow in Lagos
+  });
 });

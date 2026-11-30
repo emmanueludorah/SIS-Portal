@@ -65,6 +65,7 @@ Safety on a live server (`NODE_ENV=production`):
 
 ## Environment variables
 
+- `TZ` — Time zone for school times: gate windows, late cut-off, absence alerts and "today" (default `Africa/Lagos`, whatever clock the server runs on)
 - `PORT` — HTTP port (default `5173`)
 - `HOST` — Bind address (default `127.0.0.1`)
 - `PUBLIC_URL` — Base URL used in password reset and invitation links (default `http://localhost:5173`)
