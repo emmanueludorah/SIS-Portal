@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import { Eye, EyeOff } from 'lucide-react';
 import { api } from '../lib/api';
 import { TERM_NAMES, isEmail, plural, pwChecklist, sessionNow, termNow } from '../lib/format';
-import { AlertBox, Button, Field, Modal, PasswordRules, QrCode, inputCls } from '../components/ui';
+import { AlertBox, Button, Field, Modal, PasswordInput, PasswordRules, QrCode, inputCls } from '../components/ui';
 import { SisMark, SisTile } from '../components/SisLogo';
 import { coloursFromImage } from '../components/ReportCardSheet';
 import { GoogleSignInButton, readGoogleCredential } from '../components/GoogleSignIn';
@@ -501,10 +501,10 @@ export function AuthViews({ auth, setAuth, tokenInfo, clearTokenInfo, devLinks, 
               {errs.top ? <AlertBox kind="bad" title={errs.top.t}>{errs.top.m}</AlertBox> : null}
               <form onSubmit={handleReset} noValidate className="flex flex-col gap-4">
                 <Field label="New password" id="pw" error={errs.pw}>
-                  <input id="pw" type="password" autoComplete="new-password" className={inputCls(errs.pw)} value={pw} onChange={e => setPw(e.target.value)} />
+                  <PasswordInput id="pw" autoComplete="new-password" error={errs.pw} value={pw} onChange={e => setPw(e.target.value)} />
                 </Field>
                 <Field label="Confirm new password" id="pw2" error={errs.pw2}>
-                  <input id="pw2" type="password" autoComplete="new-password" className={inputCls(errs.pw2)} value={pw2} onChange={e => setPw2(e.target.value)} />
+                  <PasswordInput id="pw2" autoComplete="new-password" error={errs.pw2} value={pw2} onChange={e => setPw2(e.target.value)} />
                 </Field>
                 <PasswordRules pw={pw} pw2={pw2} />
                 <Button type="submit" disabled={busy}>{busy ? 'Saving…' : 'Save password'}</Button>
@@ -531,10 +531,10 @@ export function AuthViews({ auth, setAuth, tokenInfo, clearTokenInfo, devLinks, 
                   <input id="iem" className={inputCls(false)} disabled value={tokenInfo?.email || ''} />
                 </Field>
                 <Field label="Create password" id="pw" error={errs.pw}>
-                  <input id="pw" type="password" autoComplete="new-password" className={inputCls(errs.pw)} value={pw} onChange={e => setPw(e.target.value)} />
+                  <PasswordInput id="pw" autoComplete="new-password" error={errs.pw} value={pw} onChange={e => setPw(e.target.value)} />
                 </Field>
                 <Field label="Confirm password" id="pw2" error={errs.pw2}>
-                  <input id="pw2" type="password" autoComplete="new-password" className={inputCls(errs.pw2)} value={pw2} onChange={e => setPw2(e.target.value)} />
+                  <PasswordInput id="pw2" autoComplete="new-password" error={errs.pw2} value={pw2} onChange={e => setPw2(e.target.value)} />
                 </Field>
                 <PasswordRules pw={pw} pw2={pw2} />
                 <label className="flex gap-2 items-start cursor-pointer">

@@ -1,4 +1,5 @@
 import React, { useEffect, useRef } from 'react';
+import { Eye, EyeOff } from 'lucide-react';
 import QRCode from 'qrcode';
 import { initials, pwChecklist } from '../lib/format';
 import { SisMark } from './SisLogo';
@@ -559,6 +560,34 @@ export function IdCard({ student, schoolName, schoolLogo, termLabel }) {
           {dead ? 'DEACTIVATED' : 'NOT ISSUED'}
         </div>
       ) : null}
+    </div>
+  );
+}
+
+// Password box with an eye button to show or hide what was typed
+export function PasswordInput({ id, value, onChange, error, autoComplete = 'current-password', className = '', ...props }) {
+  const [show, setShow] = React.useState(false);
+  return (
+    <div className="relative">
+      <input
+        id={id}
+        type={show ? 'text' : 'password'}
+        autoComplete={autoComplete}
+        className={`${inputCls(error)} pr-13! ${className}`}
+        value={value}
+        onChange={onChange}
+        {...props}
+      />
+      <button
+        type="button"
+        onClick={() => setShow(v => !v)}
+        aria-label={show ? 'Hide password' : 'Show password'}
+        aria-pressed={show}
+        title={show ? 'Hide password' : 'Show password'}
+        className="absolute right-1 top-1/2 -translate-y-1/2 w-11 h-11 rounded-full flex items-center justify-center text-[#4A5C73] hover:text-sis-navy hover:bg-sis-tint cursor-pointer"
+      >
+        {show ? <EyeOff size={20} aria-hidden="true" /> : <Eye size={20} aria-hidden="true" />}
+      </button>
     </div>
   );
 }
