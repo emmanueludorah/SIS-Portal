@@ -1,4 +1,7 @@
 'use strict';
+// School times (gate windows, late cut-off, absence alerts, "today") are Nigerian time, whatever clock the
+// hosting platform runs on (Railway and most clouds use UTC). Set TZ to override.
+process.env.TZ = process.env.TZ || 'Africa/Lagos';
 /* SIS web server: static files + JSON API. Zero npm dependencies (Node 22.13+ / 24). */
 const http = require('node:http');
 const fs = require('node:fs');
