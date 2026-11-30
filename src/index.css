@@ -139,7 +139,7 @@
 
   /* Report card: one A4 page per student (compact sizes for print only) */
   .rc-card { break-inside: avoid; box-shadow: none !important; border-radius: 10px !important; }
-  .rc-card .rc-head { padding: 9px 16px !important; gap: 10px !important; border-bottom-width: 3px !important; }
+  .rc-card .rc-head { padding: 9px 16px !important; gap: 10px !important; }
   .rc-card .rc-head h2 { font-size: 17px !important; line-height: 21px !important; }
   .rc-card .rc-head .text-\[12px\] { font-size: 10px !important; margin-top: 1px !important; }
   .rc-card .rc-head .text-\[14px\] { font-size: 12px !important; margin-top: 3px !important; }
