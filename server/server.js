@@ -603,8 +603,11 @@ route('GET', '/api/super/users', SUPER, ({ query }) => {
   return { rows: all(`SELECT u.id,u.name,u.email,u.role,u.status,u.last_login,s.short school ${from} ORDER BY u.id LIMIT ? OFFSET ?`, ...args, pg.size, pg.offset), total, page: pg.page, pages: pg.pages, size: pg.size };
 });
 route('GET', '/api/super/audit', SUPER, ({ query }) => {
-  const w = ['1=1'], args = [], like = likeOf(query.q);
+  const w = ['1=1'], args = [], like = likeOf(query.q), day = v => (/^\d{4}-\d{2}-\d{2}$/.test(String(v || '')) ? String(v) : '');
   if (like) { w.push('(msg LIKE ? OR who LIKE ? OR school LIKE ?)'); args.push(like, like, like); }
+  // date range (Lagos days): from the start of `from` to the end of `to`
+  if (day(query.from)) { w.push('at >= ?'); args.push(new Date(`${day(query.from)}T00:00:00`).toISOString()); }
+  if (day(query.to)) { const e = new Date(`${day(query.to)}T00:00:00`); e.setDate(e.getDate() + 1); w.push('at < ?'); args.push(e.toISOString()); }
   const where = w.join(' AND '), total = one(`SELECT COUNT(*) n FROM audit WHERE ${where}`, ...args).n, pg = pageOf(query, total);
   return { rows: all(`SELECT * FROM audit WHERE ${where} ORDER BY at DESC, id DESC LIMIT ? OFFSET ?`, ...args, pg.size, pg.offset), total, page: pg.page, pages: pg.pages, size: pg.size };
 });

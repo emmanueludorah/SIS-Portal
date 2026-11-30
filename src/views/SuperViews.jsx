@@ -63,7 +63,10 @@ export function SuperViews({ screen, data, onNav, onReload, onToast }) {
   const schoolList = usePaged('/api/super/schools', screen === 'schools' ? { q: sq.trim(), status: sst, page: schPage } : null, data.now);
   const userList = usePaged('/api/super/users', screen === 'users' && userTab === 'users' ? { q: userQ.trim(), role: roleFilter, page: userPage } : null, data.now);
   const invList = usePaged('/api/super/invoices', screen === 'billing' ? { q: invQ.trim(), status: invStatus, page: invPage } : null, data.now);
-  const auditList = usePaged('/api/super/audit', screen === 'audit' ? { q: aq.trim(), page: auditPage } : null, data.now);
+  const [aFrom, setAFrom] = useState('');
+  const [aTo, setATo] = useState('');
+  const [exporting, setExporting] = useState('');
+  const auditList = usePaged('/api/super/audit', screen === 'audit' ? { q: aq.trim(), from: aFrom, to: aTo, page: auditPage } : null, data.now);
   const listState = list => (list.error ? <AlertBox kind="bad" title="Could not load this list">{list.error}</AlertBox> : list.loading && !list.rows.length ? <Skeleton rows={6} /> : null);
 
   const runConfirm = async fn => {
@@ -612,14 +615,30 @@ export function SuperViews({ screen, data, onNav, onReload, onToast }) {
           actions={
             <Button
               variant="secondary"
+              disabled={!!exporting}
               onClick={async () => {
+                // Export every matching entry in chunks of 20,000 (newest first), up to 200,000 per file
+                const MAX = 200000, filters = { q: aq.trim(), from: aFrom, to: aTo, size: 'all' };
+                const out = [];
                 try {
-                  const all = await fetchAll('/api/super/audit', { q: aq.trim() });
-                  downloadCsv('sis-audit-log.csv', [['Time', 'Who', 'School', 'Action']].concat(all.map(a => [a.at, a.who, a.school, a.msg])));
-                } catch (e) { onToast(e.message); }
+                  for (let page = 1; ; page++) {
+                    const r = await api('GET', `/api/super/audit?${new URLSearchParams({ ...filters, page })}`);
+                    out.push(...r.rows);
+                    setExporting(`Exporting ${out.length.toLocaleString('en-NG')} of ${Math.min(r.total, MAX).toLocaleString('en-NG')}…`);
+                    if (page >= r.pages || out.length >= MAX) {
+                      const rows = out.slice(0, MAX);
+                      const name = `sis-audit-log${aFrom ? '-from-' + aFrom : ''}${aTo ? '-to-' + aTo : ''}.csv`;
+                      downloadCsv(name, [['Time', 'Who', 'School', 'Action']].concat(rows.map(a => [a.at, a.who, a.school, a.msg])));
+                      onToast(r.total > MAX
+                        ? `Exported the newest ${MAX.toLocaleString('en-NG')} of ${r.total.toLocaleString('en-NG')} entries. Pick a date range to export the rest.`
+                        : `Exported ${rows.length.toLocaleString('en-NG')} ${rows.length === 1 ? 'entry' : 'entries'}.`);
+                      break;
+                    }
+                  }
+                } catch (e) { onToast(e.message); } finally { setExporting(''); }
               }}
             >
-              Export CSV
+              {exporting || 'Export CSV'}
             </Button>
           }
         />
@@ -630,12 +649,19 @@ export function SuperViews({ screen, data, onNav, onReload, onToast }) {
                 <input id="aq" type="search" className={inputCls(false)} placeholder="Action, person or school" value={aq} onChange={e => { setAq(e.target.value); setAuditPage(1); }} />
               </Field>
             </div>
+            <div className="min-w-40 max-md:flex-1">
+              <Field label="From" id="afrom"><input id="afrom" type="date" className={inputCls(false)} value={aFrom} max={aTo || undefined} onChange={e => { setAFrom(e.target.value); setAuditPage(1); }} /></Field>
+            </div>
+            <div className="min-w-40 max-md:flex-1">
+              <Field label="To" id="ato"><input id="ato" type="date" className={inputCls(false)} value={aTo} min={aFrom || undefined} onChange={e => { setATo(e.target.value); setAuditPage(1); }} /></Field>
+            </div>
+            {aq || aFrom || aTo ? <Button variant="ghost" onClick={() => { setAq(''); setAFrom(''); setATo(''); setAuditPage(1); }}>Clear</Button> : null}
           </div>
           {listState(auditList)}
           {auditList.loading && !rows.length ? null : (
           <DataTable
             heads={['Time', 'Who', 'School', 'Action']}
-            empty={<EmptyBox title="No log entries match" msg="Try a wider search." action={<Button variant="secondary" onClick={() => { setAq(''); setAuditPage(1); }}>Clear search</Button>} />}
+            empty={<EmptyBox title="No log entries match" msg="Try a wider search." action={<Button variant="secondary" onClick={() => { setAq(''); setAFrom(''); setATo(''); setAuditPage(1); }}>Clear filters</Button>} />}
           >
             {rows.map(a => (
               <tr key={a.id}>

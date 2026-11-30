@@ -1353,4 +1353,17 @@ describe('SIS full-stack integration', () => {
     assert.equal(dbm.hhmm(d), '06:54');
     assert.equal(dbm.ymd(new Date('2026-11-30T23:30:00Z')), '2026-12-01'); // already tomorrow in Lagos
   });
+
+  it('filters the audit log by date range and keeps every page fast', async () => {
+    const sup = await loginAs('super@sis.app');
+    dbm.run("INSERT INTO audit(at,who,school_id,school,msg) VALUES('2025-03-10T09:00:00.000Z','Tester',NULL,'TST','Old entry for range test'),('2025-03-12T09:00:00.000Z','Tester',NULL,'TST','Newer entry for range test')");
+    const inRange = await req('GET', '/api/super/audit?q=range%20test&from=2025-03-11&to=2025-03-12', undefined, sup);
+    assert.equal(inRange.status, 200);
+    assert.deepEqual(inRange.json.rows.map(r => r.msg), ['Newer entry for range test']);
+    const both = await req('GET', '/api/super/audit?q=range%20test&from=2025-03-01&to=2025-03-31', undefined, sup);
+    assert.equal(both.json.total, 2);
+    assert.equal((await req('GET', '/api/super/audit?q=range%20test&from=bad&to=2025-03-31', undefined, sup)).json.total, 2); // bad dates are ignored
+    const all = await req('GET', '/api/super/audit?size=all&page=1', undefined, sup);
+    assert.ok(all.json.size <= 20000 && all.json.pages >= 1);
+  });
 });
