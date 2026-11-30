@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { Eye, EyeOff } from 'lucide-react';
 import { api } from '../lib/api';
 import { TERM_NAMES, isEmail, plural, pwChecklist, sessionNow, termNow } from '../lib/format';
 import { AlertBox, Button, Field, Modal, PasswordRules, QrCode, inputCls } from '../components/ui';
@@ -680,18 +681,25 @@ export function AuthViews({ auth, setAuth, tokenInfo, clearTokenInfo, devLinks, 
                   />
                 </Field>
                 <Field label="Password" id="spw" error={errs.pw}>
-                  <div className="flex gap-2">
+                  <div className="relative">
                     <input
                       id="spw"
                       type={showPw ? 'text' : 'password'}
                       autoComplete="new-password"
-                      className={`${inputCls(errs.pw)} flex-1`}
+                      className={`${inputCls(errs.pw)} pr-13!`}
                       value={pw}
                       onChange={e => setPw(e.target.value)}
                     />
-                    <Button variant="secondary" size="sm" onClick={() => setShowPw(v => !v)} aria-pressed={showPw}>
-                      {showPw ? 'Hide' : 'Show'}
-                    </Button>
+                    <button
+                      type="button"
+                      onClick={() => setShowPw(v => !v)}
+                      aria-label={showPw ? 'Hide password' : 'Show password'}
+                      aria-pressed={showPw}
+                      title={showPw ? 'Hide password' : 'Show password'}
+                      className="absolute right-1 top-1/2 -translate-y-1/2 w-11 h-11 rounded-full flex items-center justify-center text-[#4A5C73] hover:text-sis-navy hover:bg-sis-tint cursor-pointer"
+                    >
+                      {showPw ? <EyeOff size={20} aria-hidden="true" /> : <Eye size={20} aria-hidden="true" />}
+                    </button>
                   </div>
                 </Field>
                 <Field label="Confirm password" id="spw2" error={errs.pw2}>
@@ -752,18 +760,25 @@ export function AuthViews({ auth, setAuth, tokenInfo, clearTokenInfo, devLinks, 
                   />
                 </Field>
                 <Field label="Password" id="pw" error={errs.pw}>
-                  <div className="flex gap-2">
+                  <div className="relative">
                     <input
                       id="pw"
                       type={showPw ? 'text' : 'password'}
                       autoComplete="current-password"
-                      className={`${inputCls(errs.pw)} flex-1`}
+                      className={`${inputCls(errs.pw)} pr-13!`}
                       value={pw}
                       onChange={e => setPw(e.target.value)}
                     />
-                    <Button variant="secondary" size="sm" onClick={() => setShowPw(v => !v)} aria-pressed={showPw}>
-                      {showPw ? 'Hide' : 'Show'}
-                    </Button>
+                    <button
+                      type="button"
+                      onClick={() => setShowPw(v => !v)}
+                      aria-label={showPw ? 'Hide password' : 'Show password'}
+                      aria-pressed={showPw}
+                      title={showPw ? 'Hide password' : 'Show password'}
+                      className="absolute right-1 top-1/2 -translate-y-1/2 w-11 h-11 rounded-full flex items-center justify-center text-[#4A5C73] hover:text-sis-navy hover:bg-sis-tint cursor-pointer"
+                    >
+                      {showPw ? <EyeOff size={20} aria-hidden="true" /> : <Eye size={20} aria-hidden="true" />}
+                    </button>
                   </div>
                 </Field>
                 <Button type="submit" disabled={busy}>{busy ? 'Signing in…' : 'Sign in'}</Button>
