@@ -99,6 +99,10 @@
   .no-print {
     display: none !important;
   }
+  /* tables print in full instead of scrolling sideways */
+  .overflow-x-auto, .overflow-auto {
+    overflow: visible !important;
+  }
   .sis-page-break {
     break-after: page;
     page-break-after: always;

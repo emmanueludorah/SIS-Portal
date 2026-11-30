@@ -82,7 +82,7 @@ export function Shell({
   const recentEvents = events.slice().sort((a, b) => (b.created || '').localeCompare(a.created || '')).slice(0, 5);
 
   return (
-    <div className="grid grid-cols-[240px_1fr] max-md:grid-cols-1 min-h-screen max-md:min-h-0">
+    <div className="grid grid-cols-[240px_1fr] max-md:grid-cols-1 print:grid-cols-1 print:block min-h-screen max-md:min-h-0">
       <aside
         aria-label="Main navigation"
         className="bg-linear-to-b from-sis-navy via-sis-navy to-[#0E3157] text-white px-3 py-4 flex flex-col gap-0.5 sticky top-0 self-start h-screen overflow-visible max-md:static max-md:h-auto max-md:p-3 max-md:gap-3 no-print z-20"
