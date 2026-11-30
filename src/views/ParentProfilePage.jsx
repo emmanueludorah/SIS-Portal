@@ -184,7 +184,7 @@ export function ParentProfilePage({ token }) {
   const theme = reportTheme(d?.school); // the school's colours, same as its report cards
   const wrap = children => (
     <div className="min-h-screen bg-sis-bg">
-      <header className="border-b-4" style={{ background: theme.head, color: theme.headText, borderBottomColor: theme.accent }}>
+      <header style={{ background: theme.head, color: theme.headText }}>
         <div className="max-w-160 mx-auto px-5 py-5 flex items-center gap-3.5">
           <SchoolLogo school={d?.school} theme={theme} />
           <div className="min-w-0">

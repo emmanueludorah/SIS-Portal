@@ -32,11 +32,12 @@ export function reportTheme(school, override) {
   for (let i = 0; i < 12 && lum(ink) > 0.1; i++) ink = mix(ink, '#000000', 0.18); // readable on white
   return {
     main, accent, ink, light,
-    head: `radial-gradient(circle at 100% 0%, ${accent}40 0, transparent 45%), linear-gradient(90deg, ${main} 0%, ${mix(main, light ? '#000000' : '#FFFFFF', 0.16)} 100%)`,
-    headText: light ? '#111827' : '#FFFFFF',
-    headSoft: light ? 'rgba(17,24,39,0.78)' : 'rgba(255,255,255,0.88)',
-    badgeBg: light ? 'rgba(17,24,39,0.08)' : 'rgba(255,255,255,0.15)',
-    badgeLine: light ? 'rgba(17,24,39,0.25)' : 'rgba(255,255,255,0.32)',
+    // plain white header with just the school logo (no coloured band, no line under it)
+    head: '#FFFFFF',
+    headText: '#0B2545',
+    headSoft: '#4A5C73',
+    badgeBg: '#F1F5F9',
+    badgeLine: '#CBD7E1',
     th: mix(main, '#FFFFFF', 0.88),
     zebra: mix(main, '#FFFFFF', 0.965),
     tint: mix(main, '#FFFFFF', 0.9),
@@ -100,27 +101,17 @@ export function SchoolLogo({ school, size = 'md', theme }) {
   const t = theme || reportTheme(school);
   const dim = size === 'lg' ? 'w-16 h-16 rc-logo' : 'w-12 h-12';
   if (school?.logo) {
-    return (
-      <img
-        src={school.logo}
-        alt={`${school.name || 'School'} logo`}
-        className={`${dim} rounded-xl object-contain bg-white p-1 border-2 flex-none`}
-        style={{ borderColor: t.accent }}
-      />
-    );
+    return <img src={school.logo} alt={`${school.name || 'School'} logo`} className={`${dim} object-contain flex-none`} />;
   }
+  // no logo uploaded yet: a simple crest with the school's initials
   const letters = initials(school?.name || 'SIS');
   return (
-    <div
-      aria-label={`${school?.name || 'School'} crest`}
-      className={`${dim} rounded-xl bg-white border-2 flex flex-col items-center justify-center flex-none shadow-xs`}
-      style={{ borderColor: t.accent, color: t.ink }}
-    >
-      <svg className="w-5 h-5" style={{ color: t.light ? t.ink : t.main }} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" aria-hidden="true">
+    <div aria-label={`${school?.name || 'School'} crest`} className={`${dim} flex flex-col items-center justify-center flex-none`} style={{ color: t.ink }}>
+      <svg className="w-7 h-7" style={{ color: t.light ? t.ink : t.main }} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
         <path d="M12 2L4 5.5v6.2c0 5.1 3.4 9.6 8 10.8 4.6-1.2 8-5.7 8-10.8V5.5L12 2z" />
         <path d="M8.5 11.5l2.3 2.3 4.7-4.8" />
       </svg>
-      <span className="text-[10px] font-extrabold leading-none tracking-tight">{letters}</span>
+      <span className="text-[10px] font-extrabold leading-none tracking-tight mt-0.5">{letters}</span>
     </div>
   );
 }
@@ -130,7 +121,7 @@ export function ReportColourPreview({ school, colors }) {
   const t = reportTheme(school, colors);
   return (
     <div className="rounded-xl overflow-hidden border shadow-xs bg-white" style={{ borderColor: t.line }} aria-label="Report card colour preview">
-      <div className="px-4 py-3.5 flex items-center justify-between gap-3 border-b-4" style={{ background: t.head, color: t.headText, borderBottomColor: t.accent }}>
+      <div className="px-4 py-3.5 flex items-center justify-between gap-3" style={{ background: t.head, color: t.headText }}>
         <div className="flex items-center gap-3 min-w-0">
           <SchoolLogo school={school} theme={t} />
           <div className="min-w-0">
@@ -219,8 +210,8 @@ export function ReportCardSheet({ school, student, cls, term, report, colors }) 
     >
       {/* School header in the school's own colours */}
       <div
-        className="rc-head px-7 py-6 max-sm:px-4 max-sm:py-4 flex items-center justify-between gap-4 flex-wrap border-b-4"
-        style={{ background: t.head, color: t.headText, borderBottomColor: t.accent }}
+        className="rc-head px-7 py-6 max-sm:px-4 max-sm:py-4 flex items-center justify-between gap-4 flex-wrap"
+        style={{ background: t.head, color: t.headText }}
       >
         <div className="flex items-center gap-4 min-w-0">
           <SchoolLogo school={school} size="lg" theme={t} />
