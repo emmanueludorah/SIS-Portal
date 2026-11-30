@@ -1433,4 +1433,23 @@ describe('SIS full-stack integration', () => {
     // put the original setup back for the other tests
     assert.equal((await put([{ key: 'ca1', label: 'CA 1', max: 10 }, { key: 'ca2', label: 'CA 2', max: 10 }, { key: 'test', label: 'Test', max: 20 }, { key: 'assign', label: 'Assignment', max: 10 }, { label: 'Exam', max: 50 }])).status, 200);
   });
+
+  it('demo site extras: Nursery and Primary pupils with pick-up lists, a family card and an early-years report', async () => {
+    require('./demo')(dbm);
+    require('./demo')(dbm); // runs once only
+    assert.equal(dbm.one("SELECT COUNT(*) n FROM students WHERE class_name IN ('Nursery 2A','Primary 3A')").n, 12);
+    const admin = await loginAs('admin@greenfield.sch');
+    assert.equal((await req('POST', '/api/billing/plan', { plan: 'Premium' }, admin)).status, 200);
+    const scan = await req('POST', '/api/pickup/scan', { code: 'PUGF550104' }, admin);
+    assert.equal(scan.status, 200);
+    assert.deepEqual(scan.json.children.map(c => c.name).sort(), ['Chidera Okafor', 'Tobi Okafor']);
+    assert.ok(scan.json.person.photo);
+    const kid = await req('GET', '/api/pickup/student/' + encodeURIComponent('SIS/25/201'), undefined, admin);
+    assert.equal(kid.json.blocked.length, 1);
+    const term = dbm.one("SELECT * FROM terms WHERE school_id=1 AND status='Active'");
+    const rc = await req('GET', `/api/reportcards?cls=${encodeURIComponent('Nursery 2A')}&term=${encodeURIComponent(term.name + ', ' + term.session)}`, undefined, admin);
+    assert.equal(rc.status, 200);
+    assert.equal(rc.json.students.length, 6);
+    assert.ok(rc.json.students[0].early || rc.json.early || rc.json.students[0].rows.some(r => r.rating));
+  });
 });
