@@ -478,7 +478,7 @@ export function Toast({ message }) {
     <div
       role="status"
       aria-live="polite"
-      className={`fixed bottom-6 left-1/2 -translate-x-1/2 bg-sis-navy text-white px-5 py-3 rounded-xl border-l-4 border-sis-blue shadow-[0_10px_24px_-12px_rgba(11,37,69,0.3)] z-60 max-w-[90vw] pointer-events-none transition-all duration-200 ${
+      className={`no-print fixed bottom-6 left-1/2 -translate-x-1/2 bg-sis-navy text-white px-5 py-3 rounded-xl border-l-4 border-sis-blue shadow-[0_10px_24px_-12px_rgba(11,37,69,0.3)] z-60 max-w-[90vw] pointer-events-none transition-all duration-200 ${
         message ? 'opacity-100 translate-y-0' : 'opacity-0 translate-y-10'
       }`}
     >

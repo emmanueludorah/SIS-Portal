@@ -108,7 +108,7 @@ export function BillingBanner({ alert, onOpenBilling }) {
     <section
       role={overdue ? 'alert' : 'status'}
       aria-label={`${eyebrow}: ${headline}`}
-      className="relative overflow-hidden rounded-3xl mb-5 text-white bg-linear-to-br from-sis-navy via-[#0F3157] to-[#124A6B] shadow-[0_24px_50px_-24px_rgba(11,37,69,0.6)] sis-banner-in"
+      className="no-print relative overflow-hidden rounded-3xl mb-5 text-white bg-linear-to-br from-sis-navy via-[#0F3157] to-[#124A6B] shadow-[0_24px_50px_-24px_rgba(11,37,69,0.6)] sis-banner-in"
     >
       {/* background chevrons and glows */}
       <svg aria-hidden="true" className="absolute inset-0 w-full h-full" preserveAspectRatio="none" viewBox="0 0 800 220">

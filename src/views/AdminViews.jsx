@@ -2118,8 +2118,21 @@ export function AdminViews({ screen, data, onNav, onReload, onToast }) {
 
     return (
       <>
-        <PageHead title="Reports" sub="Generate summaries for a class and term" />
-        <Card>
+        <div className="no-print"><PageHead title="Reports" sub="Generate summaries for a class and term" /></div>
+        {/* Printed / PDF copy: a clean header instead of the page title and the report picker */}
+        {repResultData ? (
+          <div className="hidden print:flex items-center justify-between gap-4 border-b-2 border-sis-navy pb-3 mb-2">
+            <div className="flex items-center gap-3">
+              {data.school.logo ? <img src={data.school.logo} alt="" className="w-12 h-12 object-contain" /> : null}
+              <div>
+                <div className="text-[18px] font-bold text-sis-navy">{data.school.name}</div>
+                <div className="text-[13px] text-[#4A5C73]">{repResultData.type}{repResultData.cls ? ` · ${repResultData.cls}` : ''}{repResultData.term ? ` · ${repResultData.term}` : ''}</div>
+              </div>
+            </div>
+            <div className="text-[12px] text-[#4A5C73] text-right">Printed {new Date().toLocaleString('en-NG', { dateStyle: 'medium', timeStyle: 'short' })}</div>
+          </div>
+        ) : null}
+        <Card className="no-print">
           <div className="flex gap-4 flex-wrap items-end">
             <div className="min-w-50">
               <Field label="Report" id="rt">
