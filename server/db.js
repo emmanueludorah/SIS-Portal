@@ -7,6 +7,8 @@ const fs = require('node:fs');
 
 const DB_FILE = process.env.SIS_DB || path.join(__dirname, '..', 'data', 'sis.db');
 fs.mkdirSync(path.dirname(DB_FILE), { recursive: true });
+// Public demo site (DEMO_SITE=1): start from fresh sample data every time the server starts
+if (process.env.DEMO_SITE === '1') ['', '-wal', '-shm'].forEach(x => { try { fs.unlinkSync(DB_FILE + x); } catch { /* not there */ } });
 const db = new DatabaseSync(DB_FILE);
 db.exec('PRAGMA journal_mode=WAL; PRAGMA foreign_keys=ON; PRAGMA busy_timeout=3000;');
 

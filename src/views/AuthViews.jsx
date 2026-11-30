@@ -262,6 +262,17 @@ export function AuthViews({ auth, setAuth, tokenInfo, clearTokenInfo, devLinks, 
 
   // Live Google: Google's own button gives a signed token; the server checks it with Google
   const liveGoogle = !!authConfig?.googleClientId && !authConfig?.devGoogle;
+  // Demo site only: one tap signs in to a sample account
+  const demoSignIn = async email => {
+    setBusy(true);
+    try {
+      const r = await api('POST', '/api/auth/login', { email, password: 'demo1234' });
+      await onSignedIn(r.user);
+      onToast(`Signed in to the demo as ${r.user.email}`);
+    } catch (err) { setErrs({ top: { t: err.message, m: '' } }); }
+    finally { setBusy(false); }
+  };
+
   const signInWithGoogle = async credential => {
     setBusy(true);
     setErrs({});
@@ -870,6 +881,21 @@ export function AuthViews({ auth, setAuth, tokenInfo, clearTokenInfo, devLinks, 
             </div>
           </form>
         </Modal>
+
+        {authConfig?.demo && auth === 'signin' ? (
+          <div className="border border-sis-border rounded-2xl px-5 py-4 bg-white w-full max-w-190 flex flex-col gap-3 shadow-[0_1px_2px_rgba(11,37,69,0.04)]">
+            <div>
+              <div className="text-[11px] font-extrabold uppercase tracking-[0.12em] text-sis-blue">Demo school</div>
+              <strong className="block text-[15px] text-sis-navy mt-0.5">Try SIS with sample data. Tap a role to sign in.</strong>
+              <span className="text-[12px] text-[#4A5C73]">Greenfield Secondary School is not a real school. Changes reset every night.</span>
+            </div>
+            <div className="grid grid-cols-3 gap-2">
+              {[['School Admin', 'admin@greenfield.sch'], ['Teacher', 'teacher@greenfield.sch'], ['Student', 'student@greenfield.sch']].map(([label, email]) => (
+                <Button key={email} variant="secondary" size="sm" disabled={busy} onClick={() => demoSignIn(email)}>{label}</Button>
+              ))}
+            </div>
+          </div>
+        ) : null}
 
         {devLinks && (auth === 'signin' || auth === 'signup') ? (
           <div className="border border-dashed border-[#C5CDD6] rounded-xl px-4 py-3 bg-white w-full max-w-190 text-[12px] text-[#4A5C73]">
