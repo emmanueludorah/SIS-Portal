@@ -1366,4 +1366,71 @@ describe('SIS full-stack integration', () => {
     const all = await req('GET', '/api/super/audit?size=all&page=1', undefined, sup);
     assert.ok(all.json.size <= 20000 && all.json.pages >= 1);
   });
+
+  it('lets each school set its own CA and exam marks (adding to 100) and uses them on score sheets and report cards', async () => {
+    const admin = await loginAs('admin@greenfield.sch');
+    const teacher = await loginAs('teacher@greenfield.sch');
+    const teacherId = dbm.one("SELECT id FROM users WHERE email='teacher@greenfield.sch'").id;
+    const put = parts => req('PUT', '/api/settings/assessment', { parts }, admin);
+
+    // must add up to exactly 100, names must differ, exam stays last
+    const bad = await put([{ label: 'CA 1', max: 20 }, { label: 'Exam', max: 70 }]);
+    assert.equal(bad.status, 400);
+    assert.match(bad.json.error, /add up to 90/);
+    const dup = await put([{ label: 'Test', max: 20 }, { label: 'test', max: 20 }, { label: 'Exam', max: 60 }]);
+    assert.equal(dup.status, 400);
+    assert.ok(dup.json.fields.as_l1);
+    assert.equal((await put([1, 2, 3, 4, 5, 6, 7].map(i => ({ label: 'CA ' + i, max: 10 })).concat({ label: 'Exam', max: 30 }))).status, 400); // max 6 CA parts
+    assert.equal((await req('PUT', '/api/settings/assessment', { parts: [{ label: 'CA', max: 40 }, { label: 'Exam', max: 60 }] }, teacher)).status, 403);
+
+    // a school with three CA parts: 15 + 15 + 10 + exam 60
+    const ok = await put([{ label: 'First CA', max: 15 }, { label: 'Second CA', max: 15 }, { label: 'Project', max: 10 }, { label: 'Exam', max: 60 }]);
+    assert.equal(ok.status, 200);
+    assert.deepEqual(ok.json.assessment.map(c => [c.label, c.max, !!c.exam]), [['First CA', 15, false], ['Second CA', 15, false], ['Project', 10, false], ['Exam', 60, true]]);
+    const keys = ok.json.assessment.map(c => c.key);
+    assert.equal(new Set(keys).size, 4);
+    assert.equal(keys[3], 'exam');
+    const d = (await req('GET', '/api/data', undefined, admin)).json;
+    assert.deepEqual(d.school.settings.assessment.map(c => c.max), [15, 15, 10, 60]);
+
+    // a fresh class follows the new setup
+    assert.equal((await req('POST', '/api/classes', { name: 'JSS 1Z' }, admin)).status, 200);
+    dbm.run("INSERT INTO students(id,school_id,name,class_name,status) VALUES('Z/26/001',1,'Kemi Ade','JSS 1Z','Active'),('Z/26/002',1,'Ibe Okon','JSS 1Z','Active')");
+    assert.equal((await req('PUT', '/api/assignments', { cls: 'JSS 1Z', subject: 'Mathematics', teacherId }, admin)).status, 200);
+    const sheet = (await req('GET', '/api/data', undefined, teacher)).json.sheets.find(x => x.cls === 'JSS 1Z' && x.subject === 'Mathematics');
+    assert.deepEqual(sheet.scheme.map(c => c.max), [15, 15, 10, 60]);
+    assert.deepEqual(Object.keys(sheet.scores[0]).sort(), ['adm', 'name', ...keys].sort());
+
+    const row = (adm, a, b, c, e) => ({ adm, [keys[0]]: a, [keys[1]]: b, [keys[2]]: c, exam: e });
+    const over = await req('PUT', `/api/sheets/${sheet.id}/scores`, { rows: [row('Z/26/001', 16, 10, 8, 50)] }, teacher); // 16 > 15
+    assert.equal(over.status, 400);
+    assert.equal((await req('PUT', `/api/sheets/${sheet.id}/scores`, { rows: [row('Z/26/001', 14, 12, 9, 55)] }, teacher)).status, 200);
+    assert.equal((await req('POST', `/api/sheets/${sheet.id}/submit`, { rows: [row('Z/26/001', 14, 12, 9, 55)] }, teacher)).status, 400); // one student missing
+
+    // the school changes the setup again: this sheet already has marks, so it keeps the old setup
+    const again = await put([{ label: 'CA', max: 40 }, { label: 'Exam', max: 60 }]);
+    assert.equal(again.status, 200);
+    assert.ok(again.json.kept >= 1);
+    const kept = (await req('GET', '/api/data', undefined, teacher)).json.sheets.find(x => x.id === sheet.id);
+    assert.deepEqual(kept.scheme.map(c => c.max), [15, 15, 10, 60]);
+    assert.equal(kept.scores.find(r => r.adm === 'Z/26/001')[keys[0]], 14);
+
+    const rows = [row('Z/26/001', 14, 12, 9, 55), row('Z/26/002', 10, 10, 5, 30)];
+    assert.equal((await req('POST', `/api/sheets/${sheet.id}/submit`, { rows }, teacher)).status, 200);
+    assert.equal((await req('POST', `/api/sheets/${sheet.id}/approve`, {}, admin)).status, 200);
+    assert.equal((await req('POST', `/api/sheets/${sheet.id}/publish`, {}, admin)).status, 200);
+    const rc = (await req('GET', `/api/reportcards?cls=${encodeURIComponent('JSS 1Z')}&term=${encodeURIComponent(sheet.term)}`, undefined, admin)).json.students;
+    const kemi = rc.find(x => x.id === 'Z/26/001').rows[0];
+    assert.equal(kemi.ca, 35); assert.equal(kemi.exam, 55); assert.equal(kemi.total, 90);
+    assert.equal(kemi.caMax, 40); assert.equal(kemi.examMax, 60);
+
+    // a new empty sheet follows the latest setup; older demo sheets still read their original marks
+    assert.equal((await req('PUT', '/api/assignments', { cls: 'JSS 1Z', subject: 'English Language', teacherId }, admin)).status, 200);
+    const all = (await req('GET', '/api/data', undefined, teacher)).json.sheets;
+    assert.deepEqual(all.find(x => x.cls === 'JSS 1Z' && x.subject === 'English Language').scheme.map(c => c.label), ['CA', 'Exam']);
+    const legacy = all.find(x => x.scores && x.scores.some(r => r.ca1 != null));
+    assert.ok(legacy && legacy.scheme.map(c => c.key).join() === 'ca1,ca2,test,assign,exam');
+    // put the original setup back for the other tests
+    assert.equal((await put([{ key: 'ca1', label: 'CA 1', max: 10 }, { key: 'ca2', label: 'CA 2', max: 10 }, { key: 'test', label: 'Test', max: 20 }, { key: 'assign', label: 'Assignment', max: 10 }, { label: 'Exam', max: 50 }])).status, 200);
+  });
 });

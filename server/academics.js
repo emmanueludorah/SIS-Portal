@@ -41,7 +41,7 @@ function teacherSuggestion(avg) {
 }
 
 module.exports = function createAcademics(ctx) {
-  const { route, fail, one, all, run, tx, nowIso, today, str, school, activeTerm, termLabel, settingsOf, gradeOf, audit, isPhone, isEmail, nextAdm, subjectsOf, isEarlyCls, RATINGS, ADMIN } = ctx;
+  const { route, fail, one, all, run, tx, nowIso, today, str, school, activeTerm, termLabel, settingsOf, gradeOf, audit, isPhone, isEmail, nextAdm, subjectsOf, isEarlyCls, RATINGS, ADMIN, schemeOf, partsOf, splitScore } = ctx;
 
   run(`CREATE TABLE IF NOT EXISTS report_comments(school_id INTEGER NOT NULL, term TEXT NOT NULL, student_id TEXT NOT NULL, teacher_comment TEXT, principal_comment TEXT,
     updated TEXT NOT NULL, PRIMARY KEY(school_id, term, student_id))`);
@@ -84,10 +84,13 @@ module.exports = function createAcademics(ctx) {
   function cohortRows(sid, label, cls) {
     const rows = [], t = termByLabel(sid, label);
     if (t) {
-      all("SELECT sc.*, sh.subject FROM scores sc JOIN sheets sh ON sh.id=sc.sheet_id WHERE sh.school_id=? AND sh.term_id=? AND sh.class_name=? AND sh.status='Published'", sid, t.id, cls)
+      const schemes = {};
+      all("SELECT sc.*, sh.subject, sh.scheme sh_scheme, sh.school_id FROM scores sc JOIN sheets sh ON sh.id=sc.sheet_id WHERE sh.school_id=? AND sh.term_id=? AND sh.class_name=? AND sh.status='Published'", sid, t.id, cls)
         .forEach(r => {
-          if ([r.ca1, r.ca2, r.test, r.assign, r.exam].every(v => v == null)) return; // no scores entered for this student
-          rows.push({ sid: r.student_id, subject: r.subject, ca: (r.ca1 || 0) + (r.ca2 || 0) + (r.test || 0) + (r.assign || 0), exam: r.exam || 0, remark: r.remark || '' });
+          const scheme = schemes[r.sheet_id] || (schemes[r.sheet_id] = schemeOf({ scheme: r.sh_scheme, school_id: r.school_id }));
+          const x = splitScore(scheme, partsOf(r));
+          if (!x.any) return; // no scores entered for this student
+          rows.push({ sid: r.student_id, subject: r.subject, ca: x.ca, exam: x.exam, caMax: x.caMax, examMax: x.examMax, remark: r.remark || '' });
         });
     }
     all('SELECT p.* FROM past_results p JOIN students s ON s.id=p.student_id WHERE s.school_id=? AND p.term=? AND p.class_name=?', sid, label, cls)

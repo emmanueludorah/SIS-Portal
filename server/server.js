@@ -7,7 +7,7 @@ const http = require('node:http');
 const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
-const { FEATURES, PLAN_RANK, featuresOf, DB_FILE, db, one, all, run, tx, hashPw, checkPw, seed, ymd, hhmm, pad, EARLY_CHILDHOOD, PRIMARY, JUNIOR, SENIOR, SS_COMMON, SS_SCIENCE, SS_ARTS, SS_COMMERCIAL, subjectsOf, PLANS, DEFAULT_SETTINGS } = require('./db');
+const { FEATURES, PLAN_RANK, featuresOf, DB_FILE, db, one, all, run, tx, hashPw, checkPw, seed, ymd, hhmm, pad, EARLY_CHILDHOOD, PRIMARY, JUNIOR, SENIOR, SS_COMMON, SS_SCIENCE, SS_ARTS, SS_COMMERCIAL, subjectsOf, PLANS, DEFAULT_SETTINGS, DEFAULT_ASSESSMENT } = require('./db');
 
 const PORT = process.env.PORT !== undefined ? +process.env.PORT : 5173;
 // On a hosting platform (NODE_ENV=production) listen on every network interface so the platform can reach the app
@@ -44,6 +44,10 @@ if (!LIVE || process.env.SEED_DEMO === '1') {
     console.log(`Super Admin created for ${email}. You can remove SUPER_ADMIN_PASSWORD from the settings now.`);
   }
 }
+
+// Score sheets marked before schools could set their own score setup keep the original one
+run(`UPDATE sheets SET scheme=? WHERE scheme IS NULL AND EXISTS(SELECT 1 FROM scores sc WHERE sc.sheet_id=sheets.id AND sc.parts IS NULL
+  AND (sc.ca1 IS NOT NULL OR sc.ca2 IS NOT NULL OR sc.test IS NOT NULL OR sc.assign IS NOT NULL OR sc.exam IS NOT NULL))`, JSON.stringify(DEFAULT_ASSESSMENT));
 
 /* ======================= helpers ======================= */
 class HttpError extends Error { constructor(status, msg, extra) { super(msg); this.status = status; this.extra = extra; } }
@@ -493,13 +497,46 @@ function ensureSheets(u) {
 // Early years classes (Creche, Nursery, KG) are rated on skills, not scored
 const isEarlyCls = c => /^(?:Creche|Nursery|KG)\b/i.test(String(c || '').trim()) || /^(?:Nursery|KG)\s*\d/i.test(String(c || '').trim());
 const RATINGS = ['Emerging', 'Developing', 'Achieved'];
+/* ---------- score setup (CA parts + exam = 100) ---------- */
+const SCHEME_MAX_CA = 6;
+// A saved setup is used only if it is still valid; otherwise the original one
+function validScheme(list) {
+  if (!Array.isArray(list) || list.length < 2 || list.length > SCHEME_MAX_CA + 1) return null;
+  const keys = new Set(); let total = 0;
+  for (const [i, c] of list.entries()) {
+    if (!c || typeof c.key !== 'string' || !/^[a-z0-9]{1,12}$/.test(c.key) || keys.has(c.key)) return null;
+    if (!(Number.isInteger(c.max) && c.max >= 1 && c.max <= 100) || !str(c.label, 20)) return null;
+    if (!!c.exam !== (i === list.length - 1)) return null;
+    keys.add(c.key); total += c.max;
+  }
+  return total === 100 ? list : null;
+}
+const assessmentOf = s => validScheme(settingsOf(s).assessment) || DEFAULT_ASSESSMENT;
+const schemeOf = sh => validScheme(J(sh.scheme, null)) || assessmentOf(school(sh.school_id));
+const partsOf = r => (r.parts ? J(r.parts, {}) : { ca1: r.ca1, ca2: r.ca2, test: r.test, assign: r.assign, exam: r.exam });
+// CA and exam marks for one score row under a setup
+function splitScore(scheme, parts) {
+  const o = { ca: 0, exam: 0, any: false, caMax: 0, examMax: 0 };
+  scheme.forEach(c => {
+    const v = parts[c.key];
+    if (v != null && v !== '') { o.any = true; o[c.exam ? 'exam' : 'ca'] += +v || 0; }
+    o[c.exam ? 'examMax' : 'caMax'] += c.max;
+  });
+  return o;
+}
+const schemeText = sc => sc.map(c => `${c.label} ${c.max}`).join(' + ');
+
 function sheetRow(sh, withScores) {
   const t = sh.teacher_id ? one('SELECT name FROM users WHERE id=?', sh.teacher_id) : null, term = one('SELECT * FROM terms WHERE id=?', sh.term_id);
   const r = { id: sh.id, cls: sh.class_name, subject: sh.subject, teacher: t ? t.name : '—', teacherId: sh.teacher_id, status: sh.status, submitted: sh.submitted, comment: sh.comment, term: termLabel(term), termOpen: term.status === 'Active' };
   r.early = isEarlyCls(sh.class_name);
-  if (withScores) r.scores = all('SELECT sc.*, s.name FROM scores sc JOIN students s ON s.id=sc.student_id WHERE sc.sheet_id=? ORDER BY s.id', sh.id).map(x => r.early
-    ? { adm: x.student_id, name: x.name, rating: x.rating || '', remark: x.remark || '' }
-    : { adm: x.student_id, name: x.name, ca1: x.ca1, ca2: x.ca2, test: x.test, assign: x.assign, exam: x.exam });
+  if (!r.early) r.scheme = schemeOf(sh);
+  if (withScores) r.scores = all('SELECT sc.*, s.name FROM scores sc JOIN students s ON s.id=sc.student_id WHERE sc.sheet_id=? ORDER BY s.id', sh.id).map(x => {
+    if (r.early) return { adm: x.student_id, name: x.name, rating: x.rating || '', remark: x.remark || '' };
+    const p = partsOf(x), o = { adm: x.student_id, name: x.name };
+    r.scheme.forEach(c => { o[c.key] = p[c.key] == null ? null : p[c.key]; });
+    return o;
+  });
   return r;
 }
 
@@ -1018,6 +1055,40 @@ route('PUT', '/api/settings/grading', ADMIN, ({ user, body }) => {
   if (Object.keys(e).length) fail(400, 'Please fix the grade boundaries.', { fields: e });
   saveSettings(user.school_id, { grades: g }); audit(user, 'Updated grade boundaries: ' + g.map(x => x[0] + ' ≥ ' + x[1]).join(', ')); return { ok: true };
 });
+// Score setup: up to 6 CA parts plus the exam, always adding up to 100
+route('PUT', '/api/settings/assessment', ADMIN, ({ user, body }) => {
+  const list = Array.isArray(body.parts) ? body.parts : [], e = {};
+  if (list.length < 2) fail(400, 'Add at least one CA and the exam.');
+  if (list.length > SCHEME_MAX_CA + 1) fail(400, `You can have up to ${SCHEME_MAX_CA} CA parts.`);
+  const used = new Set(), labels = new Set(); let total = 0, n = 0;
+  const out = list.map((c, i) => {
+    const exam = i === list.length - 1, label = str(c && c.label, 20).replace(/\s+/g, ' '), max = Number(c && c.max);
+    if (!label) e['as_l' + i] = 'Enter a name.';
+    else if (labels.has(label.toLowerCase())) e['as_l' + i] = 'Each part needs a different name.';
+    labels.add(label.toLowerCase());
+    if (!Number.isInteger(max) || max < 1 || max > 100) e['as_m' + i] = 'Use a whole number from 1 to 100.';
+    else total += max;
+    let key = exam ? 'exam' : String(c && c.key || '');
+    if (!exam && (!/^[a-z0-9]{1,12}$/.test(key) || key === 'exam' || used.has(key))) { do key = 'c' + (++n); while (used.has(key) || list.some(x => x && x.key === key)); }
+    used.add(key);
+    return exam ? { key, label, max, exam: true } : { key, label, max };
+  });
+  if (Object.keys(e).length) fail(400, 'Please fix the highlighted parts.', { fields: e });
+  if (total !== 100) fail(400, `The parts add up to ${total}. They must add up to exactly 100.`, { total });
+  const sid = user.school_id;
+  saveSettings(sid, { assessment: out });
+  // empty score sheets switch to the new setup; sheets that already have marks keep theirs
+  const open = all("SELECT sh.* FROM sheets sh JOIN terms t ON t.id=sh.term_id WHERE sh.school_id=? AND t.status='Active' AND sh.status IN ('Draft','Returned')", sid)
+    .filter(sh => !isEarlyCls(sh.class_name));
+  let kept = 0;
+  open.forEach(sh => {
+    const hasMarks = all('SELECT * FROM scores WHERE sheet_id=?', sh.id).some(r => Object.values(partsOf(r)).some(v => v != null));
+    if (!hasMarks) run('UPDATE sheets SET scheme=NULL WHERE id=?', sh.id);
+    else if (JSON.stringify(schemeOf(sh)) !== JSON.stringify(out)) kept++;
+  });
+  audit(user, 'Updated score setup: ' + schemeText(out));
+  return { ok: true, assessment: out, kept };
+});
 route('PUT', '/api/settings/school', ADMIN, ({ user, body }) => {
   const e = {}, phone = str(body.phone).replace(/\s/g, '');
   if (!str(body.name)) e.sn = 'School name is required.';
@@ -1242,16 +1313,31 @@ route('POST', '/api/questions', STAFF_EXAM, ({ user, body }) => {
 });
 
 /* ======================= teacher scores ======================= */
-const MAX = { ca1: 10, ca2: 10, test: 20, assign: 10, exam: 50 };
 function saveScores(user, sh, rows, requireComplete) {
   if (isEarlyCls(sh.class_name)) return saveRatings(sh, rows, requireComplete);
-  const allowed = new Set(all('SELECT student_id FROM scores WHERE sheet_id=?', sh.id).map(r => r.student_id)); let errors = 0, changes = 0;
-  const clean = (Array.isArray(rows) ? rows : []).filter(r => allowed.has(r.adm)).map(r => { const o = { adm: r.adm }; Object.keys(MAX).forEach(f => { const v = r[f]; if (v === '' || v == null) { o[f] = null; if (requireComplete) errors++; } else if (!(+v >= 0 && +v <= MAX[f])) { errors++; o[f] = null; } else o[f] = +v; }); return o; });
+  const scheme = schemeOf(sh);
+  const allowed = new Set(all('SELECT student_id FROM scores WHERE sheet_id=?', sh.id).map(r => r.student_id)); let errors = 0, changes = 0, marked = false;
+  const clean = (Array.isArray(rows) ? rows : []).filter(r => allowed.has(r.adm)).map(r => {
+    const o = { adm: r.adm, parts: {} };
+    scheme.forEach(c => {
+      const v = r[c.key];
+      if (v === '' || v == null) { o.parts[c.key] = null; if (requireComplete) errors++; }
+      else if (!(+v >= 0 && +v <= c.max)) { errors++; o.parts[c.key] = null; }
+      else { o.parts[c.key] = +v; marked = true; }
+    });
+    return o;
+  });
+  if (requireComplete) errors += (allowed.size - new Set(clean.map(o => o.adm)).size) * scheme.length;
   if (errors) fail(400, `${errors} score${errors > 1 ? 's are' : ' is'} missing or out of range.`);
-  tx(() => clean.forEach(o => {
-    const old = one('SELECT * FROM scores WHERE sheet_id=? AND student_id=?', sh.id, o.adm); Object.keys(MAX).forEach(f => { if (old[f] !== o[f]) changes++; });
-    run('UPDATE scores SET ca1=?, ca2=?, test=?, assign=?, exam=? WHERE sheet_id=? AND student_id=?', o.ca1, o.ca2, o.test, o.assign, o.exam, sh.id, o.adm);
-  }));
+  tx(() => {
+    clean.forEach(o => {
+      const old = partsOf(one('SELECT * FROM scores WHERE sheet_id=? AND student_id=?', sh.id, o.adm));
+      scheme.forEach(c => { if ((old[c.key] ?? null) !== o.parts[c.key]) changes++; });
+      run('UPDATE scores SET parts=? WHERE sheet_id=? AND student_id=?', JSON.stringify(o.parts), sh.id, o.adm);
+    });
+    // once marks are in, the sheet keeps this setup even if the school changes it later
+    if (marked && !sh.scheme) run('UPDATE sheets SET scheme=? WHERE id=?', JSON.stringify(scheme), sh.id);
+  });
   return changes;
 }
 // Early years: one rating (Emerging / Developing / Achieved) and a short remark per child
@@ -1370,7 +1456,7 @@ route('POST', '/api/gate/scan', ['admin'], ({ user, body }) => {
 });
 
 /* ---------- report cards, promotion, bulk import (see server/academics.js) ---------- */
-const academics = require('./academics')({ route, fail, one, all, run, tx, nowIso, today, str, school, activeTerm, termLabel, settingsOf, gradeOf, audit, isPhone, isEmail, nextAdm, subjectsOf, isEarlyCls, RATINGS, ADMIN });
+const academics = require('./academics')({ route, fail, one, all, run, tx, nowIso, today, str, school, activeTerm, termLabel, settingsOf, gradeOf, audit, isPhone, isEmail, nextAdm, subjectsOf, isEarlyCls, RATINGS, ADMIN, schemeOf, partsOf, splitScore });
 
 /* ---------- parent profile links (see server/parentlinks.js) ---------- */
 const parentLinks = require('./parentlinks')({ hasFeature, route, fail, one, all, run, tx, nowIso, today, str, school, audit, isPhone, isEmail, sendMessage, PUBLIC_URL, ADMIN, storage });
