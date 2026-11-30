@@ -134,6 +134,13 @@ So big schools never type student profiles by hand:
 
 Links last 30 days and can be reopened to correct mistakes. Sending a new link to a student cancels the old one.
 
+## Public demo site
+
+Run a second copy of SIS with `DEMO_SITE=1` (and `NODE_ENV=production`, no volume needed). It fills itself with the
+sample school, shows one-tap demo sign-in buttons (School Admin, Teacher, Student, Gate officer) on the sign-in page,
+and resets to fresh sample data every night at 03:00 and on every restart. Never set `DEMO_SITE` on your real site:
+it deletes the database on start.
+
 ## Score setup (CA and exam)
 
 Each school decides how a subject's 100 marks are shared, under **Results → Grading setup → Score setup**:

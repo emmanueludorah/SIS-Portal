@@ -33,7 +33,10 @@ const STARTED = Date.now();
  * SEED_DEMO=1 forces the demo data (only for a public demo site with nothing real on it).
  */
 const LIVE = process.env.NODE_ENV === 'production';
-if (!LIVE || process.env.SEED_DEMO === '1') {
+// DEMO_SITE=1: a public demo with sample data only. The sign-in page offers one-tap demo accounts,
+// and the sample data resets every night (03:00 Lagos time) so visitors always see a clean demo.
+const DEMO_SITE = process.env.DEMO_SITE === '1';
+if (!LIVE || process.env.SEED_DEMO === '1' || DEMO_SITE) {
   if (seed()) console.log('Database created and seeded with sample data.');
 } else if (!one("SELECT id FROM users WHERE role='super' LIMIT 1")) {
   const email = String(process.env.SUPER_ADMIN_EMAIL || '').trim().toLowerCase(), pw = String(process.env.SUPER_ADMIN_PASSWORD || '');
@@ -176,6 +179,7 @@ const own = (row, u) => { if (!row || row.school_id !== u.school_id) fail(404, '
 /* ---------- auth ---------- */
 route('GET', '/api/auth/config', null, () => ({
   devLinks: DEV_LINKS,
+  demo: DEMO_SITE,
   devGoogle: DEV_MODE && !GOOGLE_CLIENT_ID,
   trialDays: billing.getSettings().trialDays,
   googleOAuthEnabled: Boolean(GOOGLE_CLIENT_ID),
@@ -1534,7 +1538,10 @@ const server = http.createServer(async (req, res) => {
 server.listen(PORT, HOST, () => {
   console.log(`SIS running at ${PUBLIC_URL}  (notifications: ${WEBHOOK ? 'webhook ' + WEBHOOK : 'printed to this console'})`);
   if (DEV_MODE) console.log('DEV MODE is ON: reset/invite links show in the UI and Google sign-in is simulated. Never use dev mode on a live server.');
+  if (DEMO_SITE) console.log('DEMO SITE: sample data only, reset every night at 03:00.');
 });
+// Demo site: restart at 03:00 each night; the database is recreated with fresh sample data on start
+if (DEMO_SITE) setInterval(() => { const d = new Date(); if (d.getHours() === 3 && d.getMinutes() < 2 && process.uptime() > 3600) { console.log('Nightly demo reset.'); process.exit(1); } }, 60000).unref();
 storage.migrate({ all, run, db }); // older installs kept images inside the database
 server.billing = billing; // used by the tests
 server.storage = storage;
