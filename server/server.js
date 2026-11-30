@@ -38,6 +38,8 @@ const LIVE = process.env.NODE_ENV === 'production';
 const DEMO_SITE = process.env.DEMO_SITE === '1';
 if (!LIVE || process.env.SEED_DEMO === '1' || DEMO_SITE) {
   if (seed()) console.log('Database created and seeded with sample data.');
+  // the demo school shows every feature, including Premium ones
+  if (DEMO_SITE) run("UPDATE schools SET plan='Premium' WHERE id=1");
 } else if (!one("SELECT id FROM users WHERE role='super' LIMIT 1")) {
   const email = String(process.env.SUPER_ADMIN_EMAIL || '').trim().toLowerCase(), pw = String(process.env.SUPER_ADMIN_PASSWORD || '');
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || pw.length < 10 || !/\d/.test(pw) || !/[a-z]/i.test(pw)) {

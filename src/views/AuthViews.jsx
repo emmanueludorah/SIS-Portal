@@ -889,8 +889,8 @@ export function AuthViews({ auth, setAuth, tokenInfo, clearTokenInfo, devLinks, 
               <strong className="block text-[15px] text-sis-navy mt-0.5">Try SIS with sample data. Tap a role to sign in.</strong>
               <span className="text-[12px] text-[#4A5C73]">Greenfield Secondary School is not a real school. Changes reset every night.</span>
             </div>
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-              {[['School Admin', 'admin@greenfield.sch'], ['Teacher', 'teacher@greenfield.sch'], ['Student', 'student@greenfield.sch'], ['Gate officer', 'gate@greenfield.sch']].map(([label, email]) => (
+            <div className="grid grid-cols-3 gap-2">
+              {[['School Admin', 'admin@greenfield.sch'], ['Teacher', 'teacher@greenfield.sch'], ['Student', 'student@greenfield.sch']].map(([label, email]) => (
                 <Button key={email} variant="secondary" size="sm" disabled={busy} onClick={() => demoSignIn(email)}>{label}</Button>
               ))}
             </div>

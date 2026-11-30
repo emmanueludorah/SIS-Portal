@@ -137,7 +137,7 @@ Links last 30 days and can be reopened to correct mistakes. Sending a new link t
 ## Public demo site
 
 Run a second copy of SIS with `DEMO_SITE=1` (and `NODE_ENV=production`, no volume needed). It fills itself with the
-sample school, shows one-tap demo sign-in buttons (School Admin, Teacher, Student, Gate officer) on the sign-in page,
+sample school, shows one-tap demo sign-in buttons (School Admin, Teacher, Student) with the sample school on Premium on the sign-in page,
 and resets to fresh sample data every night at 03:00 and on every restart. Never set `DEMO_SITE` on your real site:
 it deletes the database on start.
 
