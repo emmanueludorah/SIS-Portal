@@ -75,7 +75,7 @@
 @keyframes sis-rise { from { opacity: 0; transform: translateY(18px) scale(.985); } to { opacity: 1; transform: none; } }
 .sis-rise { animation: sis-rise .7s cubic-bezier(.2,.7,.2,1) both; animation-delay: var(--d, 0s); }
 @keyframes sis-glow { 0%, 100% { opacity: .55; transform: scale(1); } 50% { opacity: .9; transform: scale(1.08); } }
-.sis-glow { animation: sis-glow 7s ease-in-out infinite; }
+.sis-glow { animation: sis-glow 7s ease-in-out infinite; pointer-events: none; }
 @keyframes sis-shimmer { from { transform: translateX(-100%); } to { transform: translateX(250%); } }
 .sis-shimmer { animation: sis-shimmer 1.4s cubic-bezier(.4,0,.2,1) infinite; }
 @keyframes sis-ping { 0% { transform: scale(1); opacity: .7; } 100% { transform: scale(2.4); opacity: 0; } }

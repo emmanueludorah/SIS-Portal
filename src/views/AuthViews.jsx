@@ -29,9 +29,9 @@ function GoogleButton({ label, onClick, disabled }) {
 function BrandBackdrop() {
   return (
     <>
-      <div aria-hidden="true" className="sis-glow absolute rounded-full bg-sis-blue/35 blur-3xl w-105 h-105 -right-30 -top-30" />
-      <div aria-hidden="true" className="sis-glow absolute rounded-full bg-sis-azure/25 blur-3xl w-80 h-80 -left-24 -bottom-24" style={{ animationDelay: '-3s' }} />
-      <div aria-hidden="true" className="absolute inset-0 opacity-[0.07]" style={{ backgroundImage: 'radial-gradient(#fff 1px, transparent 1px)', backgroundSize: '22px 22px' }} />
+      <div aria-hidden="true" className="pointer-events-none sis-glow absolute rounded-full bg-sis-blue/35 blur-3xl w-105 h-105 -right-30 -top-30" />
+      <div aria-hidden="true" className="pointer-events-none sis-glow absolute rounded-full bg-sis-azure/25 blur-3xl w-80 h-80 -left-24 -bottom-24" style={{ animationDelay: '-3s' }} />
+      <div aria-hidden="true" className="pointer-events-none absolute inset-0 opacity-[0.07]" style={{ backgroundImage: 'radial-gradient(#fff 1px, transparent 1px)', backgroundSize: '22px 22px' }} />
     </>
   );
 }
@@ -442,7 +442,7 @@ export function AuthViews({ auth, setAuth, tokenInfo, clearTokenInfo, devLinks, 
       </div>
 
       <div className="relative flex flex-col items-center justify-center gap-4 px-6 py-8 bg-sis-bg overflow-hidden">
-        <div aria-hidden="true" className="sis-glow absolute w-96 h-96 rounded-full bg-sis-blue/10 blur-3xl -right-32 -bottom-32" />
+        <div aria-hidden="true" className="pointer-events-none sis-glow absolute w-96 h-96 rounded-full bg-sis-blue/10 blur-3xl -right-32 -bottom-32" />
         <div key={auth} className={`sis-rise relative bg-white border border-sis-border rounded-2xl w-full ${auth === 'signup' ? 'max-w-125' : 'max-w-110'} p-8 max-md:p-5 flex flex-col gap-4 shadow-[0_24px_48px_-28px_rgba(11,37,69,0.35),0_2px_6px_rgba(11,37,69,0.05)] before:absolute before:inset-x-8 before:top-0 before:h-0.75 before:rounded-b-full before:bg-linear-to-r before:from-sis-blue before:via-sis-accent before:to-sis-azure`}>
           <div className="flex justify-between items-center gap-3">
             <div className="flex gap-3 items-center">
