@@ -372,8 +372,8 @@ function studentRow(s) {
       cls: s.class_name, gender: s.gender || '', dob: s.dob || '', enrolled: s.enrolled || '', status: s.status,
       photo: s.photo || '', nationality: s.nationality || 'Nigerian', stateOrigin: s.state_origin || '', lga: s.lga || '', address: s.address || '',
       admissionType: s.admission_type || 'New', session: s.session || '2026/2027', term: s.term || 'Term 1',
-      section: s.section || (/^(Creche|KG|Nursery)/i.test(s.class_name) ? 'Early Childhood' : /^SS/i.test(s.class_name) ? 'Senior Secondary' : /^Primary/i.test(s.class_name) ? 'Primary' : 'Junior Secondary'),
-      arm: s.arm || (s.class_name.match(/([A-Z])$/) || ['', 'A'])[1],
+      section: s.section || (/^(Creche|KG|Nursery)/i.test(s.class_name) ? 'Early Childhood' : /^SS/i.test(s.class_name) ? 'Senior Secondary' : /^(Primary|Grade)/i.test(s.class_name) ? 'Primary' : 'Junior Secondary'),
+      arm: s.arm || (s.class_name.match(/\d\s*([A-Z])$/) || ['', ''])[1],
       boarding: s.boarding || 'Day', prevSchool: s.prev_school || '',
       medical: J(s.medical, {}), documents: J(s.documents, {}), confirmation: J(s.confirmation, null),
       guardian: {
@@ -803,9 +803,7 @@ function saveStudentRegistration(user, body, existingId = null) {
     if (!term) e.aterm = 'Select admission term.';
     if (!section) e.asec = 'Select school section.';
     if (!classLevel && !cls) e.acls = 'Select a class.';
-    if (!arm && !cls) e.aarm = 'Enter a class arm.';
     if (!['Day', 'Boarding'].includes(boarding)) e.brd = 'Select boarding status.';
-    if (!prevSchool) e.psch = 'Enter previous school.';
 
     if (!gn) e.gn = "Enter the parent/guardian's full name.";
     if (!grel) e.grel = 'Select relationship to student.';

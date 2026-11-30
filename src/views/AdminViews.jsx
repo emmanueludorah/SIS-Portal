@@ -1217,7 +1217,7 @@ export function AdminViews({ screen, data, onNav, onReload, onToast }) {
       const c = String(cx || '');
       const d = String(activeClsObj?.department || '').toLowerCase();
       if (/^(Creche|KG|Nursery)/i.test(c)) return data.constants.EARLY_CHILDHOOD || [];
-      if (/^Primary/i.test(c)) return data.constants.PRIMARY || [];
+      if (/^(Primary|Grade)/i.test(c)) return data.constants.PRIMARY || [];
       if (/^SS/i.test(c)) {
         if (d === 'science' || /science/i.test(c)) return data.constants.SS_SCIENCE || data.constants.SENIOR;
         if (d === 'arts' || /arts|humanities/i.test(c)) return data.constants.SS_ARTS || data.constants.SENIOR;

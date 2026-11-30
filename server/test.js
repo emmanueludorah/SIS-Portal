@@ -100,7 +100,7 @@ describe('SIS full-stack integration', () => {
     assert.ok(invalidReg.json.fields.ph);
     assert.ok(invalidReg.json.fields.st);
     assert.ok(invalidReg.json.fields.lga);
-    assert.ok(invalidReg.json.fields.psch);
+    assert.ok(!invalidReg.json.fields.psch && !invalidReg.json.fields.aarm); // previous school and class arm are optional
     assert.ok(invalidReg.json.fields.gocc);
     assert.ok(invalidReg.json.fields.mbg);
     assert.ok(invalidReg.json.fields.conf_acc);
@@ -1451,5 +1451,36 @@ describe('SIS full-stack integration', () => {
     assert.equal(rc.status, 200);
     assert.equal(rc.json.students.length, 6);
     assert.ok(rc.json.students[0].early || rc.json.early || rc.json.students[0].rows.some(r => r.rating));
+  });
+
+  it('Grade classes work like Primary; class arm and previous school are optional', async () => {
+    const admin = await loginAs('admin@greenfield.sch');
+    const photo = 'data:image/jpeg;base64,/9j/4AAQSkZJRgABAQEASABIAAD/';
+    const reg = await req('POST', '/api/students', {
+      firstName: 'Ada', surname: 'Grade', gender: 'Female', dob: '2018-05-12',
+      photo, nationality: 'Nigerian', stateOrigin: 'Lagos', lga: 'Ikeja', address: '2 Grade Road, Ikeja',
+      admissionType: 'New', admissionDate: '2026-11-28', session: '2026/2027', term: 'Term 1',
+      section: 'Primary', classLevel: 'Grade 6', arm: '', boarding: 'Day', prevSchool: '',
+      guardian: { name: 'Mrs. Grade', rel: 'Mother', phone: '08031234577', email: 'mrs.grade@example.com', occupation: 'Trader', address: '2 Grade Road', emergName: 'Mr. Grade', emergPhone: '08031234566' },
+      medical: { bloodGroup: 'O+', genotype: 'AA', allergies: 'None', conditions: 'None', specialNeeds: 'None' },
+      documents: { passport: 'ada.jpg' },
+      confirmation: { accurate: true, rules: true, dataConsent: true, signerName: 'Mrs. Grade' }
+    }, admin);
+    assert.equal(reg.status, 200, JSON.stringify(reg.json));
+    assert.equal(reg.json.confirmation.cls, 'Grade 6');
+    // primary subjects, primary section
+    const subjects = dbm.all("SELECT subject FROM assignments WHERE school_id=1 AND class_name='Grade 6'").map(r => r.subject);
+    assert.deepEqual(subjects.sort(), [...dbm.PRIMARY].sort());
+    const prof = (await req('GET', '/api/students/' + encodeURIComponent(reg.json.id), undefined, admin)).json;
+    assert.equal((prof.student || prof).section, 'Primary');
+    assert.equal((prof.student || prof).prevSchool, '');
+    // promotion: Grade 6 moves on to JSS 1
+    const pv = (await req('GET', '/api/promotion', undefined, admin)).json;
+    assert.match(pv.classes.find(c => c.name === 'Grade 6').target, /^JSS 1/);
+    // safe pick-up treats Grade like Primary
+    assert.equal((await req('POST', '/api/billing/plan', { plan: 'Premium' }, admin)).status, 200);
+    const pk = await req('GET', '/api/pickup/student/' + encodeURIComponent(reg.json.id), undefined, admin);
+    assert.equal(pk.status, 200);
+    assert.equal(pk.json.enabled, true);
   });
 });

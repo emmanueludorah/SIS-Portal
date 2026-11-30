@@ -21,9 +21,11 @@ const ERR_STEP = {
   conf_acc: 4, conf_rules: 4, conf_data: 4, conf_name: 4
 };
 
+const PRIMARY_LEVELS = ['Primary 1', 'Primary 2', 'Primary 3', 'Primary 4', 'Primary 5', 'Primary 6'];
+const GRADE_LEVELS = ['Grade 1', 'Grade 2', 'Grade 3', 'Grade 4', 'Grade 5', 'Grade 6'];
 const CLASSES_BY_SECTION = {
   'Early Childhood': ['Creche', 'KG 1', 'KG 2', 'Nursery 1', 'Nursery 2'],
-  Primary: ['Primary 1', 'Primary 2', 'Primary 3', 'Primary 4', 'Primary 5', 'Primary 6'],
+  Primary: PRIMARY_LEVELS,
   'Junior Secondary': ['JSS 1', 'JSS 2', 'JSS 3'],
   'Senior Secondary': ['SS 1', 'SS 2', 'SS 3']
 };
@@ -61,7 +63,7 @@ function resizePhoto(file) {
 function buildInitialState(draft, data) {
   const activeTerm = data.terms?.find(t => t.status === 'Active') || data.terms?.[0];
   const defaultCls = data.classes?.[0]?.name || 'JSS 1A';
-  const match = /^(Creche|KG\s*[12]|Nursery\s*[12]|(?:Primary|JSS|SS)\s*\d)\s*(.*)$/i.exec(draft?.cls || defaultCls);
+  const match = /^(Creche|KG\s*[12]|Nursery\s*[12]|(?:Primary|Grade|JSS|SS)\s*\d)\s*(.*)$/i.exec(draft?.cls || defaultCls);
   const rawLvl = match ? match[1].replace(/\s+/g, ' ').trim() : 'JSS 1';
   const classLevel = /^creche$/i.test(rawLvl)
     ? 'Creche'
@@ -69,14 +71,14 @@ function buildInitialState(draft, data) {
       ? rawLvl.replace(/^kg/i, 'KG')
       : /^nursery/i.test(rawLvl)
         ? rawLvl.replace(/^nursery/i, 'Nursery')
-        : rawLvl.replace(/^primary/i, 'Primary').replace(/^jss/i, 'JSS').replace(/^ss/i, 'SS');
-  const arm = draft?.arm || (match && match[2] ? match[2].trim() : 'A');
+        : rawLvl.replace(/^primary/i, 'Primary').replace(/^grade/i, 'Grade').replace(/^jss/i, 'JSS').replace(/^ss/i, 'SS');
+  const arm = draft?.arm || (match && match[2] ? match[2].trim() : '');
   const section = draft?.section || (
     /^(Creche|KG|Nursery)/i.test(classLevel)
       ? 'Early Childhood'
       : /^SS/i.test(classLevel)
         ? 'Senior Secondary'
-        : /^Primary/i.test(classLevel)
+        : /^(Primary|Grade)/i.test(classLevel)
           ? 'Primary'
           : 'Junior Secondary'
   );
@@ -201,9 +203,7 @@ export function StudentRegistrationModal({ open, draftStudent, data, onClose, on
     if (!form.term) e.aterm = 'Select admission term.';
     if (!form.section) e.asec = 'Select school section.';
     if (!form.classLevel) e.acls = 'Select a class.';
-    if (!form.arm.trim()) e.aarm = 'Enter a class arm.';
     if (!form.boarding) e.brd = 'Select boarding status.';
-    if (!form.prevSchool.trim()) e.psch = 'Enter previous school.';
 
     const g = form.guardian;
     if (!g.name.trim()) e.gn = "Enter the parent/guardian's full name.";
@@ -286,7 +286,11 @@ export function StudentRegistrationModal({ open, draftStudent, data, onClose, on
     ? (form.arm.trim().length === 1 ? `${form.classLevel}${form.arm.trim().toUpperCase()}` : `${form.classLevel} ${form.arm.trim()}`)
     : form.classLevel;
   const sessions = [...new Set((data.terms || []).map(t => t.session).concat(['2026/2027', '2027/2028']))];
-  const classOpts = CLASSES_BY_SECTION[form.section] || ['JSS 1', 'JSS 2', 'JSS 3'];
+  // Primary classes: use the school's own naming ("Primary 3" or "Grade 3"); offer both if it has neither yet
+  const names = (data.classes || []).map(c => c.name);
+  const hasPrimary = names.some(n => /^Primary/i.test(n)), hasGrade = names.some(n => /^Grade/i.test(n));
+  const primaryOpts = hasGrade && !hasPrimary ? GRADE_LEVELS : hasPrimary && !hasGrade ? PRIMARY_LEVELS : [...PRIMARY_LEVELS, ...GRADE_LEVELS];
+  const classOpts = form.section === 'Primary' ? primaryOpts : CLASSES_BY_SECTION[form.section] || ['JSS 1', 'JSS 2', 'JSS 3'];
 
   return (
     <Modal
@@ -458,12 +462,12 @@ export function StudentRegistrationModal({ open, draftStudent, data, onClose, on
                   value={form.section}
                   onChange={e => {
                     const nextSec = e.target.value;
-                    const nextClasses = CLASSES_BY_SECTION[nextSec] || ['JSS 1'];
+                    const nextClasses = nextSec === 'Primary' ? primaryOpts : CLASSES_BY_SECTION[nextSec] || ['JSS 1'];
                     setForm(f => ({ ...f, section: nextSec, classLevel: nextClasses[0] }));
                   }}
                 >
                   <option value="Early Childhood">Early Childhood</option>
-                  <option value="Primary">Primary</option>
+                  <option value="Primary">Primary / Grade</option>
                   <option value="Junior Secondary">Junior Secondary</option>
                   <option value="Senior Secondary">Senior Secondary</option>
                 </select>
@@ -473,10 +477,10 @@ export function StudentRegistrationModal({ open, draftStudent, data, onClose, on
                   {classOpts.map(c => <option key={c} value={c}>{c}</option>)}
                 </select>
               </Field>
-              <Field label="Class Arm *" id="reg-aarm" error={errs.aarm}>
+              <Field label="Class Arm (optional)" id="reg-aarm" error={errs.aarm}>
                 <input
                   id="reg-aarm"
-                  placeholder="e.g. A, B, Gold"
+                  placeholder="e.g. A, B, Gold. Leave empty if none"
                   className={inputCls(errs.aarm)}
                   value={form.arm}
                   onChange={e => setForm(f => ({ ...f, arm: e.target.value }))}
@@ -484,7 +488,7 @@ export function StudentRegistrationModal({ open, draftStudent, data, onClose, on
               </Field>
             </div>
 
-            <Field label="Previous School *" id="reg-psch" error={errs.psch}>
+            <Field label="Previous School (optional)" id="reg-psch" error={errs.psch}>
               <input id="reg-psch" className={inputCls(errs.psch)} value={form.prevSchool} onChange={e => setForm(f => ({ ...f, prevSchool: e.target.value }))} />
             </Field>
           </div>
