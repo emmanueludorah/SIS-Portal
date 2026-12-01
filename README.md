@@ -225,6 +225,23 @@ Schools pay their plan price for each active student, **once per term** or **onc
 - When a school is suspended for an unpaid invoice, teachers and students cannot sign in, but School Admins can still sign in to the Billing page and pay. Access is restored automatically once the payment is confirmed.
 - Due period (e.g. 14 or 30 days), grace period, reminder days and the grace action are set in **Super Admin → Billing → Billing automation**.
 
+### Automatic term invoices
+
+When a paying school moves to a new term (it closes the old term or chooses the current term in Settings), SIS makes that term's invoice straight away and emails the School Admins. The daily billing check does the same for any active school whose current term has no invoice yet, so nothing is missed. Trial and suspended schools are skipped. **Super Admin → Billing → Generate term invoices** still works for catching up by hand. Schools paying per session aren't billed again for terms their session invoice already covers.
+
+### Free trial and changing plans
+
+Nothing is free after the free trial, and a higher plan never turns on until its payment is confirmed.
+
+- **Free trial ends**: access stops straight away for teachers and students. No invoice is made automatically. The School Admin signs in, sees **Choose your plan**, picks Basic, Standard or Premium and pays that plan's price (per term or per session, with the usual discounts). When the payment is confirmed, the school becomes **Active on the plan it paid for**. A school can also do this before the trial ends; a new choice replaces an unpaid one.
+- **Upgrading (active school)**: the school pays the **balance** between its plan and the new one for each student: Basic → Standard ₦1,100, Basic → Premium ₦1,600, Standard → Premium ₦500. It stays on its plan until the payment is confirmed; then the new plan turns on and the school is emailed.
+  - Example: 100 students, Standard → Premium: ₦500 × 100 = **₦50,000**.
+  - If the term was already invoiced, the balance is for the students on that invoice. If not, it's for the active students, and the amount is taken off the term's invoice when it is made (so the school pays the Premium price once, not twice).
+  - Schools that paid for the whole session also pay the balance for later terms already paid at the old price.
+- **Moving to a cheaper plan**: applies straight away; the next invoice uses the lower price.
+- An unpaid upgrade never triggers reminders, overdue status or suspension. The school can cancel it, and it lapses when the term ends.
+- The Super Admin can still change any school's plan directly (Schools → school → Plan); that applies straight away.
+
 ### Bank transfer payments (default)
 
 1. **Super Admin → Billing → Bank account for school payments**: enter the bank, account name and 10-digit account number.

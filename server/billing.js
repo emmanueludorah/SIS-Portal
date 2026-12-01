@@ -28,7 +28,7 @@ const DEFAULT_SETTINGS = {
 };
 
 module.exports = function createBilling(ctx) {
-  const { route, fail, one, all, run, tx, nowIso, today, ymd, str, school, activeTerm, termLabel, PLANS, sendMessage, audit, PUBLIC_URL, DEV_MODE, storage } = ctx;
+  const { route, fail, one, all, run, tx, nowIso, today, ymd, str, school, activeTerm, termLabel, PLANS, sendMessage, audit, PUBLIC_URL, DEV_MODE, storage, setPlan } = ctx;
   const paystackKey = () => process.env.PAYSTACK_SECRET_KEY || '';
   const PAYSTACK_API = 'https://api.paystack.co';
 
@@ -40,7 +40,8 @@ module.exports = function createBilling(ctx) {
   const priceOf = s => (PLANS.find(p => p[0] === s.plan) || PLANS[1])[1];
   const nextInvoiceId = () => 'INV-' + (Math.max(1051, ...all('SELECT id FROM invoices').map(r => +String(r.id).slice(4) || 0)) + 1);
   const adminEmails = sid => all("SELECT email FROM users WHERE school_id=? AND role='admin' AND status='Active' ORDER BY id", sid).map(r => r.email);
-  const unpaidOf = sid => all("SELECT * FROM invoices WHERE school_id=? AND status IN ('Due','Overdue') ORDER BY due, id", sid);
+  // Unpaid invoices that count for reminders, banners and suspension. Upgrade invoices don't: if one isn't paid, the school just stays on its plan.
+  const unpaidOf = sid => all("SELECT * FROM invoices WHERE school_id=? AND status IN ('Due','Overdue') AND COALESCE(source,'')<>'upgrade' ORDER BY due, id", sid);
   const superEmails = () => all("SELECT email FROM users WHERE role='super' AND status='Active' ORDER BY id").map(r => r.email);
   // A bank transfer receipt the Super Admin has not checked yet
   const pendingReceipt = invId => one("SELECT * FROM payments WHERE invoice_id=? AND provider='Bank transfer' AND status='Pending' ORDER BY created DESC LIMIT 1", invId);
@@ -85,7 +86,7 @@ module.exports = function createBilling(ctx) {
   const volumePct = (n, cfg = getSettings()) => cfg.volumeTiers.reduce((p, [min, pct]) => (n >= min ? pct : p), 0);
   const sessionTermsFrom = term => all("SELECT * FROM terms WHERE school_id=? AND session=? AND id>=? AND status<>'Closed' ORDER BY id", term.school_id, term.session, term.id);
   const termIsBilled = (sid, termId) => !!one("SELECT 1 FROM invoice_items ii JOIN invoices i ON i.id=ii.invoice_id WHERE i.school_id=? AND ii.term_id=? AND ii.kind='term' LIMIT 1", sid, termId)
-    || !!one('SELECT 1 FROM invoices WHERE school_id=? AND term_id=?', sid, termId);
+    || !!one("SELECT 1 FROM invoices WHERE school_id=? AND term_id=? AND COALESCE(source,'')<>'upgrade'", sid, termId);
   const coversLabel = terms => terms.length === 1 ? termLabel(terms[0]) : `${terms[0].name}–${terms[terms.length - 1].name.replace(/^Term\s*/i, '')}, ${terms[0].session}`;
 
   /*
@@ -115,7 +116,10 @@ module.exports = function createBilling(ctx) {
     const vPct = volumePct(count, cfg);
     if (vPct) discounts.push({ label: `Volume discount (${vPct}% for ${count.toLocaleString('en-NG')} students)`, pct: vPct, amount: Math.round(gross * vPct / 100) });
     if (cycle === 'session' && covered.length > 1 && cfg.yearlyDiscount) discounts.push({ label: `Pay-per-session discount (${cfg.yearlyDiscount}%)`, pct: cfg.yearlyDiscount, amount: Math.round(base * cfg.yearlyDiscount / 100) });
-    const amount = gross - discounts.reduce((a, d) => a + d.amount, 0);
+    // An upgrade paid before this term was invoiced already covered part of the new price: take it off
+    all("SELECT id, amount FROM invoices WHERE school_id=? AND source='upgrade' AND status='Paid' AND term_id=?", s.id, term.id)
+      .forEach(u => discounts.push({ label: `Already paid with upgrade ${u.id}`, pct: null, amount: u.amount }));
+    const amount = Math.max(0, gross - discounts.reduce((a, d) => a + d.amount, 0));
 
     const id = nextInvoiceId(), due = addDays(date, cfg.dueDays), label = coversLabel(covered);
     tx(() => {
@@ -134,7 +138,10 @@ module.exports = function createBilling(ctx) {
     const termIds = [...new Set(term.map(i => i.term_id))];
     const students = [...new Map(term.map(i => [i.id, { id: i.id, name: i.name }])).values()];
     let lines;
-    if (!items.length) {
+    if (inv.source === 'upgrade') {
+      try { lines = JSON.parse(inv.upgrade_lines || '[]'); } catch { lines = []; }
+      if (!lines.length) lines = [{ label: inv.term, qty: null, unit: null, amount: inv.amount }];
+    } else if (!items.length) {
       lines = [{ label: `Active students, ${inv.term}`, qty: inv.students || null, unit: inv.students ? Math.round(inv.amount / inv.students) : null, amount: inv.amount }];
     } else {
       lines = [];
@@ -166,13 +173,16 @@ module.exports = function createBilling(ctx) {
   function pricing(sid) {
     const s = school(sid), cfg = getSettings(), unit = priceOf(s), n = one("SELECT COUNT(*) n FROM students WHERE school_id=? AND status='Active'", sid).n;
     const t = activeTerm(sid), terms = t ? sessionTermsFrom(t).length : 3, v = volumePct(n, cfg);
-    const perTerm = Math.round(unit * n * (1 - v / 100));
-    const sessionGross = unit * n * terms;
-    const perSession = sessionGross - Math.round(sessionGross * v / 100) - (terms > 1 ? Math.round(sessionGross * cfg.yearlyDiscount / 100) : 0);
+    const cost = u => {
+      const perTerm = Math.round(u * n * (1 - v / 100)), gross = u * n * terms;
+      return { perTerm, perSession: gross - Math.round(gross * v / 100) - (terms > 1 ? Math.round(gross * cfg.yearlyDiscount / 100) : 0) };
+    };
+    const { perTerm, perSession } = cost(unit);
     const next = cfg.volumeTiers.find(([min]) => min > n);
     return {
       cycle: s.billing_cycle === 'session' ? 'session' : 'term', plan: s.plan, unit, students: n, volumePct: v, yearlyDiscount: cfg.yearlyDiscount,
-      terms, perTerm, perSession, saving: perTerm * terms - perSession, volumeTiers: cfg.volumeTiers, nextTier: next ? { students: next[0], pct: next[1] } : null
+      terms, perTerm, perSession, saving: perTerm * terms - perSession, volumeTiers: cfg.volumeTiers, nextTier: next ? { students: next[0], pct: next[1] } : null,
+      plans: Object.fromEntries(PLANS.map(p => [p[0], cost(p[1])])) // what the first invoice would be on each plan (free trial)
     };
   }
 
@@ -199,7 +209,7 @@ module.exports = function createBilling(ctx) {
   function trialEmail(s, kind, left, inv) {
     const link = `${PUBLIC_URL}/#billing`, p = pricing(s.id);
     const price = p.students ? `\n\nYour price: ${naira(p.perTerm)} per term for ${p.students} student${p.students === 1 ? '' : 's'} (${s.plan} plan), or ${naira(p.perSession)} per session.` : '';
-    if (kind === 'end') return [`Your SIS free trial has ended`, `Hello,\n\nThe free trial for ${s.name} has ended, so access for teachers and students is paused.${inv ? `\n\nYour first invoice is ${inv.id} for ${naira(inv.amount)}.` : ''}\n\nSchool Admins can still sign in and pay on the Billing page. Your school becomes active again as soon as the payment is confirmed:\n${link}\n\nAll your data is safe.`];
+    if (kind === 'end') return [`Your SIS free trial has ended`, `Hello,\n\nThe free trial for ${s.name} has ended, so access for teachers and students has stopped.${inv ? `\n\nYour invoice ${inv.id} for ${naira(inv.amount)} is waiting for payment.` : '\n\nTo continue, sign in, choose Basic, Standard or Premium on the Billing page and pay for it.'}\n\nYour school becomes active on the plan you paid for as soon as we confirm your payment:\n${link}\n\nAll your data is safe.`];
     return [`Your SIS free trial ends in ${left} day${left === 1 ? '' : 's'}`, `Hello,\n\nThe free trial for ${s.name} ends on ${niceDate(s.trial_ends)}. After that, access pauses until the first payment is made.${price}\n\nYou can activate now on the Billing page so nothing is interrupted:\n${link}`];
   }
   // Called daily: reminders 7 days and 1 day before the end; on the last day, make the first invoice and pause access
@@ -209,11 +219,11 @@ module.exports = function createBilling(ctx) {
       const left = daysFromTo(date, s.trial_ends), to = adminEmails(s.id);
       if (left <= 0) {
         if (unpaidOf(s.id).some(i => pendingReceipt(i.id))) return; // paid by transfer, waiting for the Super Admin to confirm
-        let inv = unpaidOf(s.id)[0] || null;
-        if (!inv) { const r = buildInvoice(s, Object.assign({}, cfg, { dueDays: 0 }), { date, source: 'trial' }); if (!r.skip) inv = one('SELECT * FROM invoices WHERE id=?', r.id); }
+        // Nothing is free after the trial: access stops and the school chooses a plan to pay for on its Billing page
+        const inv = unpaidOf(s.id)[0] || null;
         run("UPDATE schools SET status='Suspended', suspended_reason='trial' WHERE id=?", s.id);
         run('DELETE FROM sessions WHERE user_id IN (SELECT id FROM users WHERE school_id=?)', s.id);
-        audit(null, `Free trial ended for ${s.name}: access paused${inv ? ` until invoice ${inv.id} (${naira(inv.amount)}) is paid` : ' (no students yet, so no invoice was made)'}`, null);
+        audit(null, `Free trial ended for ${s.name}: access paused until the school pays for a plan${inv ? ` (invoice ${inv.id}, ${naira(inv.amount)}, is waiting)` : ''}`, null);
         const [subject, body] = trialEmail(s, 'end', 0, inv);
         to.forEach(a => sends.push(sendMessage('email', a, subject, body)));
         markTrialNotice(s.id, 'end');
@@ -291,8 +301,24 @@ module.exports = function createBilling(ctx) {
     if (!cur || cur.status === 'Paid') return false;
     run("UPDATE invoices SET status='Paid', paid_at=?, paid_via=? WHERE id=?", nowIso(), via, cur.id);
     audit(user || null, `Invoice ${cur.id} marked as paid (${via}${ref ? ', ref ' + ref : ''})`, cur.school_id);
+    if ((cur.source === 'upgrade' || cur.source === 'trial') && cur.upgrade_to) applyUpgrade(cur, user);
     restoreIfSettled(cur.school_id, user);
     return true;
+  }
+
+  /* ---------- automatic term invoices ----------
+   * When an active (paying) school's current term has no invoice yet, SIS makes it and emails the School Admins.
+   * Runs when the school moves to a new term, and in the daily billing check (catches anything missed).
+   */
+  function autoInvoice(sid, user = null, date = today()) {
+    const s = school(sid);
+    if (!s || s.status !== 'Active') return null; // trial schools pay through "Choose your plan"; suspended schools are skipped
+    const r = buildInvoice(s, getSettings(), { date, source: 'auto' });
+    if (r.skip) return null;
+    audit(user, `Invoice ${r.id} made automatically for ${s.name}, ${r.term} (${naira(r.amount)}, due ${r.due})`, null);
+    const body = `Hello,\n\nYour SIS invoice for ${r.term} is ready.\n\nInvoice: ${r.id}\nStudents: ${r.students}${r.carried ? ` (+${r.carried} late addition${r.carried === 1 ? '' : 's'} from last term)` : ''}\nAmount: ${naira(r.amount)}\nDue: ${niceDate(r.due)}\n\nPay on the Billing page (click Pay now to see the bank details):\n${PUBLIC_URL}/#billing`;
+    sendMessageSafe(adminEmails(sid), `Your SIS invoice for ${r.term}: ${naira(r.amount)}`, body);
+    return r;
   }
 
   /* ---------- reminders ---------- */
@@ -323,14 +349,22 @@ module.exports = function createBilling(ctx) {
     }
     const cfg = getSettings(), sends = [], summary = { date, overdue: 0, reminders: 0, suspended: 0, trialReminders: 0, trialsEnded: 0 };
 
-    // 0. Free trials: reminders, and pause access on the last day (first invoice is created so they can pay)
+    // 0. Free trials: reminders, and stop access on the last day
     runTrials(date, cfg, sends, summary);
 
+    // 0b. Term invoices: every active school whose current term has no invoice yet gets one
+    summary.invoiced = all("SELECT id FROM schools WHERE status='Active' ORDER BY id").reduce((n, x) => n + (autoInvoice(x.id, null, date) ? 1 : 0), 0);
+
     // 1. Automatic "Overdue" the day after the due date
-    summary.overdue = Number(run("UPDATE invoices SET status='Overdue' WHERE status='Due' AND due<?", date).changes);
+    summary.overdue = Number(run("UPDATE invoices SET status='Overdue' WHERE status='Due' AND due<? AND COALESCE(source,'')<>'upgrade'", date).changes);
+    // An upgrade nobody paid for lapses when its term is over (the school simply stays on its plan)
+    all("SELECT * FROM invoices WHERE source='upgrade' AND status<>'Paid'").forEach(inv => {
+      const t = activeTerm(inv.school_id);
+      if (inv.term_id && (!t || t.id !== inv.term_id) && !pendingReceipt(inv.id)) { run('DELETE FROM invoices WHERE id=?', inv.id); summary.upgradesLapsed = (summary.upgradesLapsed || 0) + 1; }
+    });
 
     // 2. Reminders (each one is sent once; a missed day is caught up within 2 days, older ones are skipped)
-    all("SELECT * FROM invoices WHERE status IN ('Due','Overdue')").forEach(inv => {
+    all("SELECT * FROM invoices WHERE status IN ('Due','Overdue') AND COALESCE(source,'')<>'upgrade'").forEach(inv => {
       const s = school(inv.school_id); if (!s || pendingReceipt(inv.id)) return;
       const reached = cfg.reminders.filter(o => addDays(inv.due, o) <= date);
       if (!reached.length) return;
@@ -350,8 +384,8 @@ module.exports = function createBilling(ctx) {
       });
     }
     await Promise.all(sends);
-    if (summary.overdue || summary.reminders || summary.suspended || summary.trialsEnded) {
-      audit(null, `Billing check ${date}: ${summary.overdue} marked overdue, ${summary.reminders} reminder(s) sent, ${summary.suspended} school(s) suspended, ${summary.trialsEnded} trial(s) ended`, null);
+    if (summary.overdue || summary.reminders || summary.suspended || summary.trialsEnded || summary.invoiced) {
+      audit(null, `Billing check ${date}: ${summary.invoiced} invoice(s) made, ${summary.overdue} marked overdue, ${summary.reminders} reminder(s) sent, ${summary.suspended} school(s) suspended, ${summary.trialsEnded} trial(s) ended`, null);
     }
     return summary;
   }
@@ -428,6 +462,7 @@ module.exports = function createBilling(ctx) {
     bank: bankReady() ? getBank() : null,
     devPayments: DEV_MODE && !paystackKey() && !bankReady(),
     pricing: pricing(sid),
+    upgrade: upgradeInfo(sid),
     trial: trialInfo(school(sid)),
     lockReason: school(sid).status === 'Suspended' ? school(sid).suspended_reason : null
   });
@@ -474,15 +509,25 @@ module.exports = function createBilling(ctx) {
     return { ok: true, cycle, pricing: pricing(sid) };
   });
   // Trial school pays before the trial ends: make its first invoice now
-  route('POST', '/api/billing/activate', ['admin'], ({ user }) => {
+  // Free trial (or trial ended): choose the plan to pay for. The school turns Active on that plan once the payment is confirmed.
+  route('POST', '/api/billing/activate', ['admin'], ({ user, body }) => {
     const s = school(user.school_id);
     if (s.status !== 'Trial' && !(s.status === 'Suspended' && s.suspended_reason === 'trial')) fail(400, 'Your school is already active.');
-    const open = unpaidOf(s.id)[0];
-    if (open) return { ok: true, invoiceId: open.id, amount: open.amount };
-    const r = buildInvoice(s, getSettings(), { source: 'trial' });
-    if (r.skip) fail(400, r.skip === 'No active students' ? 'Add or import your students first. Your price is based on the number of active students.' : r.skip + '.');
-    audit(user, `Started activation during free trial: invoice ${r.id} (${naira(r.amount)})`);
-    return { ok: true, invoiceId: r.id, amount: r.amount };
+    const plan = body.plan === undefined ? s.plan : str(body.plan, 20);
+    if (!PLANS.some(p => p[0] === plan)) fail(400, 'Choose Basic, Standard or Premium.');
+    const open = all("SELECT * FROM invoices WHERE school_id=? AND source='trial' AND status<>'Paid' ORDER BY id DESC", s.id);
+    const checking = open.find(i => pendingReceipt(i.id));
+    if (checking) fail(400, `We're checking your payment for ${checking.id}. You can change your choice once it's confirmed or rejected.`);
+    const same = open.find(i => (i.upgrade_to || s.plan) === plan);
+    if (same && open.length === 1) return { ok: true, invoiceId: same.id, amount: same.amount, plan, invoice: { id: same.id, amount: same.amount, term: same.term, due: same.due } };
+    if (!one("SELECT COUNT(*) n FROM students WHERE school_id=? AND status='Active'", s.id).n) fail(400, 'Add or import your students first. Your price is based on the number of active students.');
+    if (!activeTerm(s.id)) fail(400, 'Set your current term first, then choose your plan.');
+    open.forEach(i => run('DELETE FROM invoices WHERE id=?', i.id)); // a new choice replaces an unpaid one
+    const r = buildInvoice(Object.assign({}, s, { plan }), getSettings(), { source: 'trial' });
+    if (r.skip) fail(400, r.skip + '.');
+    run('UPDATE invoices SET upgrade_to=? WHERE id=?', plan, r.id);
+    audit(user, `Chose the ${plan} plan to activate after the free trial: invoice ${r.id} (${naira(r.amount)})`);
+    return { ok: true, invoiceId: r.id, amount: r.amount, plan, invoice: { id: r.id, amount: r.amount, term: `${r.term}`, due: r.due } };
   });
   // Super Admin: give a school more trial days (also reopens a school paused because its trial ended)
   route('POST', '/api/schools/:id/trial', SUPER, ({ user, params, body }) => {
@@ -501,6 +546,83 @@ module.exports = function createBilling(ctx) {
   });
   route('POST', '/api/billing/run', SUPER, async () => ({ ok: true, summary: await runDaily({ force: true }) }));
 
+
+
+  /* ---------- plan changes by the School Admin ----------
+   * Free trial (or trial ended): the school picks a plan and pays its full price (see /api/billing/activate).
+   * Moving DOWN: straight away; the next invoice uses the lower price.
+   * Moving UP: an upgrade invoice for the balance (new price - current price) per student. The new plan turns on
+   * only when that invoice is paid (receipt confirmed by the Super Admin). Nothing is free.
+   */
+  const priceFor = plan => (PLANS.find(p => p[0] === plan) || [])[1] || 0;
+  const pendingUpgrade = sid => one("SELECT * FROM invoices WHERE school_id=? AND source='upgrade' AND status<>'Paid' ORDER BY id DESC LIMIT 1", sid);
+  const pendingChoice = sid => one("SELECT * FROM invoices WHERE school_id=? AND source IN ('upgrade','trial') AND upgrade_to IS NOT NULL AND status<>'Paid' ORDER BY id DESC LIMIT 1", sid);
+  // Upgrade price = the balance: (new plan price - current plan price) x students, for this term,
+  // plus the same balance for later terms already paid at the old price on a session invoice.
+  function upgradeQuote(s, plan) {
+    const from = s.plan, diff = priceFor(plan) - priceFor(from);
+    if (!PLANS.some(p => p[0] === plan)) fail(400, 'Choose Basic, Standard or Premium.');
+    if (s.status === 'Trial' || (s.status === 'Suspended' && s.suspended_reason === 'trial')) return { trial: true, plan, from };
+    if (diff <= 0) return { instant: true, reason: 'cheaper', plan, from };
+    const term = activeTerm(s.id);
+    const billed = term ? all(`SELECT ii.term_id, COUNT(DISTINCT ii.student_id) c FROM invoice_items ii JOIN invoices i ON i.id=ii.invoice_id
+      WHERE i.school_id=? AND COALESCE(i.source,'')<>'upgrade' AND ii.kind IN ('term','carry') AND ii.term_id>=? GROUP BY ii.term_id ORDER BY ii.term_id`, s.id, term.id) : [];
+    const now = term && billed.find(b => b.term_id === term.id);
+    // students on this term's invoice; if the term isn't invoiced yet, the active students (the payment is taken off that invoice later)
+    const n = now ? now.c : one("SELECT COUNT(*) n FROM students WHERE school_id=? AND status='Active'", s.id).n;
+    if (!n) fail(400, 'Add or import your students first. The upgrade price is based on the number of students.');
+    const lines = [{ label: `${from} → ${plan}${term ? `, ${termLabel(term)}` : ''} (₦${diff.toLocaleString('en-NG')} balance per student)`, qty: n, unit: diff, amount: diff * n }];
+    billed.filter(b => b.term_id !== term.id).forEach(b => {
+      const t = one('SELECT * FROM terms WHERE id=?', b.term_id);
+      lines.push({ label: `${from} → ${plan}, ${t ? termLabel(t) : 'later term'} (already paid on your session invoice)`, qty: b.c, unit: diff, amount: diff * b.c });
+    });
+    const amount = lines.reduce((x, l) => x + l.amount, 0);
+    return { instant: false, plan, from, amount, lines, unit: diff, diff, students: n, term: term ? termLabel(term) : '', termId: term ? term.id : null, extra: lines.length > 1 };
+  }
+  // A paid upgrade or first (trial) invoice switches the school to the plan it paid for
+  function applyUpgrade(inv, user) {
+    const s = school(inv.school_id);
+    if (inv.upgrade_to !== s.plan) setPlan(s, inv.upgrade_to, user || null);
+    sendMessageSafe(adminEmails(s.id), `You're now on the ${inv.upgrade_to} plan`,
+      `Hello,\n\nWe've confirmed your payment for invoice ${inv.id}. ${s.name} is now on the ${inv.upgrade_to} plan${inv.source === 'trial' ? ' and everyone can sign in again' : ' and the new features are on'}.\n\n${PUBLIC_URL}/#billing`);
+  }
+  const sendMessageSafe = (to, subject, body) => { to.forEach(a => Promise.resolve(sendMessage('email', a, subject, body)).catch(() => {})); };
+  // Remove an upgrade still waiting for payment (not one whose receipt is being checked)
+  function dropUpgradeRequest(sid, user) {
+    const inv = pendingUpgrade(sid);
+    if (!inv || pendingReceipt(inv.id)) return false;
+    run('DELETE FROM invoices WHERE id=?', inv.id);
+    audit(user || null, `Cancelled upgrade request ${inv.id} (${inv.upgrade_to})`, sid);
+    return true;
+  }
+  const upgradeInfo = sid => {
+    const inv = pendingChoice(sid);
+    return inv ? { id: inv.id, plan: inv.upgrade_to, amount: inv.amount, term: inv.term, due: inv.due, checking: !!pendingReceipt(inv.id), activation: inv.source === 'trial' } : null;
+  };
+
+  route('GET', '/api/billing/upgrade-quote', ['admin'], ({ user, query }) => upgradeQuote(school(user.school_id), str(query.plan, 20)));
+  route('POST', '/api/billing/plan', ['admin'], ({ user, body }) => {
+    const s = school(user.school_id), plan = str(body.plan, 20), waiting = pendingUpgrade(s.id);
+    if (waiting && pendingReceipt(waiting.id)) fail(400, `We're checking your payment for the ${waiting.upgrade_to} upgrade (${waiting.id}). You can change plans again once it's confirmed.`);
+    const q = upgradeQuote(s, plan);
+    if (q.trial) fail(400, 'During the free trial, choose a plan to pay for on your Billing page. It turns on once your payment is confirmed.');
+    if (q.instant) {
+      if (waiting) dropUpgradeRequest(s.id, user);
+      return Object.assign(setPlan(s, plan, user), { instant: true });
+    }
+    if (waiting) run('DELETE FROM invoices WHERE id=?', waiting.id); // a new upgrade choice replaces the old one
+    const id = nextInvoiceId(), due = addDays(today(), getSettings().dueDays);
+    run(`INSERT INTO invoices(id,school_id,amount,due,status,term,term_id,created,students,source,upgrade_to,upgrade_lines)
+      VALUES(?,?,?,?,'Due',?,?,?,?,'upgrade',?,?)`, id, s.id, q.amount, due, `Upgrade to ${plan}${q.term ? ', ' + q.term : ''}`, q.termId, nowIso(), q.students, plan, JSON.stringify(q.lines));
+    audit(user, `Requested upgrade from ${s.plan} to ${plan}: invoice ${id} (${naira(q.amount)}). The plan changes when it is paid.`);
+    return { ok: true, instant: false, plan: s.plan, invoice: { id, amount: q.amount, due, term: `Upgrade to ${plan}${q.term ? ', ' + q.term : ''}` } };
+  });
+  route('DELETE', '/api/billing/upgrade', ['admin'], ({ user }) => {
+    const inv = pendingUpgrade(user.school_id) || fail(404, 'There is no upgrade waiting for payment.');
+    if (pendingReceipt(inv.id)) fail(400, "We're already checking your payment for this upgrade.");
+    dropUpgradeRequest(user.school_id, user);
+    return { ok: true };
+  });
 
   /* ---------- bank transfer with receipt ---------- */
   const fmtDate = d => (/^\d{4}-\d{2}-\d{2}$/.test(d || '') ? niceDate(d) : d || '');
@@ -574,7 +696,7 @@ module.exports = function createBilling(ctx) {
     if (inv.status !== 'Paid') markPaid(inv, 'Bank transfer', p.reference, user);
     const active = school(p.school_id).status === 'Active' ? '\n\nYour school is active and everyone can sign in as usual.' : '';
     const body = `Hello,\n\nWe have received your payment of ${naira(inv.amount)} for invoice ${inv.id} (${inv.term}). Thank you.${active}\n\nYou can see the paid invoice on the Billing page:\n${PUBLIC_URL}/#billing`;
-    await Promise.all(adminEmails(p.school_id).map(to => sendMessage('email', to, `Payment received: invoice ${inv.id}`, body)));
+    if (!inv.upgrade_to) await Promise.all(adminEmails(p.school_id).map(to => sendMessage('email', to, `Payment received: invoice ${inv.id}`, body))); // upgrades get their own "now on plan" email
     return { ok: true, school: s.name, invoiceId: inv.id, status: school(p.school_id).status };
   });
   // Super Admin: the money did not arrive (or the receipt is wrong). The school sees the reason and can send another.
@@ -635,5 +757,5 @@ module.exports = function createBilling(ctx) {
     return { ok: true, paid: true, invoiceId: inv.id };
   });
 
-  return { runDaily, handleWebhook, superBundle, adminBundle, schoolAlert, getSettings, buildInvoice, markPaid, addDays, pricing, volumePct, trialEndFor, DEFAULT_SETTINGS };
+  return { runDaily, autoInvoice, dropUpgradeRequest, upgradeQuote, handleWebhook, superBundle, adminBundle, schoolAlert, getSettings, buildInvoice, markPaid, addDays, pricing, volumePct, trialEndFor, DEFAULT_SETTINGS };
 };

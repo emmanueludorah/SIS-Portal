@@ -466,7 +466,7 @@ export function SuperViews({ screen, data, onNav, onReload, onToast }) {
               onClick={() =>
                 setConfirm({
                   title: 'Generate invoices for this term?',
-                  msg: `Each active school without an invoice for its current term gets one: plan price × active students, plus students added after last term's invoice (late additions). Trial and suspended schools are skipped. Due in ${data.billingSettings.dueDays} days.`,
+                  msg: `Invoices are made automatically when a school moves to a new term (and in the daily billing check). Use this to catch up now. Each active school without an invoice for its current term gets one: plan price × active students, plus students added after last term's invoice (late additions). Trial and suspended schools are skipped. Due in ${data.billingSettings.dueDays} days.`,
                   label: 'Generate invoices',
                   run: () => runConfirm(async () => {
                     const r = await api('POST', '/api/invoices/generate');

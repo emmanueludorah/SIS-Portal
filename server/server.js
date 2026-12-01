@@ -689,8 +689,13 @@ function setPlan(s, plan, user) {
   audit(user, `Changed ${s.name} from the ${s.plan} plan to ${plan}${lost.length ? ` (turns off: ${lost.join(', ')})` : ''}`, s.id);
   return { ok: true, plan, features: featuresOf(plan) };
 }
-route('POST', '/api/billing/plan', ['admin'], ({ user, body }) => setPlan(school(user.school_id), str(body.plan, 20), user));
-route('POST', '/api/schools/:id/plan', SUPER, ({ user, params, body }) => setPlan(school(+params.id) || fail(404, 'School not found.'), str(body.plan, 20), user));
+// School Admin plan changes (upgrades during a billed term need a payment first) are in server/billing.js
+route('POST', '/api/schools/:id/plan', SUPER, ({ user, params, body }) => {
+  const s = school(+params.id) || fail(404, 'School not found.');
+  const r = setPlan(s, str(body.plan, 20), user);
+  billing.dropUpgradeRequest(s.id, user); // the Super Admin's choice replaces any upgrade still waiting for payment
+  return r;
+});
 route('POST', '/api/schools/:id/status', SUPER, ({ user, params, body }) => {
   const s = school(+params.id) || fail(404, 'School not found.'), st = body.status === 'Suspended' ? 'Suspended' : 'Active';
   run('UPDATE schools SET status=?, suspended_reason=? WHERE id=?', st, st === 'Suspended' ? 'manual' : null, s.id); if (st === 'Suspended') run('DELETE FROM sessions WHERE user_id IN (SELECT id FROM users WHERE school_id=?)', s.id);
@@ -733,7 +738,7 @@ route('POST', '/api/users/:id/status', SUPER, ({ user, params, body }) => {
   audit(user, (st === 'Suspended' ? 'Suspended ' : 'Restored ') + u.email, null); return { ok: true };
 });
 /* ---------- billing (see server/billing.js) ---------- */
-const billing = require('./billing')({ route, fail, one, all, run, tx, nowIso, today, ymd, str, school, activeTerm, termLabel, PLANS, sendMessage, audit, PUBLIC_URL, DEV_MODE, storage });
+const billing = require('./billing')({ route, fail, one, all, run, tx, nowIso, today, ymd, str, school, activeTerm, termLabel, PLANS, sendMessage, audit, PUBLIC_URL, DEV_MODE, storage, setPlan });
 function health() {
   const t0 = process.hrtime.bigint(); one('SELECT COUNT(*) FROM users'); const dbMs = Number(process.hrtime.bigint() - t0) / 1e6;
   const hour = new Date(Date.now() - 3600000).toISOString(), day = new Date(Date.now() - 86400000).toISOString();
@@ -1183,7 +1188,9 @@ route('POST', '/api/terms/close', ADMIN, ({ user }) => {
   const t = activeTerm(user.school_id) || fail(400, 'There is no active term.');
   const next = one("SELECT * FROM terms WHERE school_id=? AND id>? AND status='Scheduled' ORDER BY id LIMIT 1", user.school_id, t.id);
   tx(() => { run("UPDATE terms SET status='Closed' WHERE id=?", t.id); if (next) run("UPDATE terms SET status='Active' WHERE id=?", next.id); });
-  audit(user, `Closed ${termLabel(t)}${next ? '; ' + next.name + ' is now active' : ''}`); return { ok: true };
+  audit(user, `Closed ${termLabel(t)}${next ? '; ' + next.name + ' is now active' : ''}`);
+  const inv = next ? billing.autoInvoice(user.school_id, user) : null; // the new term's SIS invoice
+  return { ok: true, invoice: inv ? { id: inv.id, amount: inv.amount, due: inv.due, students: inv.students, carried: inv.carried, term: inv.term } : null };
 });
 // Choose the current term of this session (Settings). Earlier terms close, later ones become scheduled.
 route('POST', '/api/terms/current', ADMIN, ({ user, body }) => {
@@ -1194,7 +1201,8 @@ route('POST', '/api/terms/current', ADMIN, ({ user, body }) => {
   if (cur.status === 'Active' && target.id === cur.id) return { ok: true, unchanged: true };
   tx(() => rows.forEach(t => run('UPDATE terms SET status=? WHERE id=?', t.id < target.id ? 'Closed' : t.id === target.id ? 'Active' : 'Scheduled', t.id)));
   audit(user, `Set current term to ${termLabel(target)}${cur.status === 'Active' ? ` (was ${cur.name})` : ''}`);
-  return { ok: true, term: termLabel(target) };
+  const inv = billing.autoInvoice(user.school_id, user); // the new term's SIS invoice
+  return { ok: true, term: termLabel(target), invoice: inv ? { id: inv.id, amount: inv.amount, due: inv.due, students: inv.students, carried: inv.carried, term: inv.term } : null };
 });
 /* Class register: the form teacher (or a School Admin) marks Present / Late / Absent in class.
    Present and Late send the same arrival alert as a gate scan. Absent children get the usual absence
