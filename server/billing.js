@@ -306,6 +306,21 @@ module.exports = function createBilling(ctx) {
     return true;
   }
 
+  /* ---------- automatic term invoices ----------
+   * When an active (paying) school's current term has no invoice yet, SIS makes it and emails the School Admins.
+   * Runs when the school moves to a new term, and in the daily billing check (catches anything missed).
+   */
+  function autoInvoice(sid, user = null, date = today()) {
+    const s = school(sid);
+    if (!s || s.status !== 'Active') return null; // trial schools pay through "Choose your plan"; suspended schools are skipped
+    const r = buildInvoice(s, getSettings(), { date, source: 'auto' });
+    if (r.skip) return null;
+    audit(user, `Invoice ${r.id} made automatically for ${s.name}, ${r.term} (${naira(r.amount)}, due ${r.due})`, null);
+    const body = `Hello,\n\nYour SIS invoice for ${r.term} is ready.\n\nInvoice: ${r.id}\nStudents: ${r.students}${r.carried ? ` (+${r.carried} late addition${r.carried === 1 ? '' : 's'} from last term)` : ''}\nAmount: ${naira(r.amount)}\nDue: ${niceDate(r.due)}\n\nPay on the Billing page (click Pay now to see the bank details):\n${PUBLIC_URL}/#billing`;
+    sendMessageSafe(adminEmails(sid), `Your SIS invoice for ${r.term}: ${naira(r.amount)}`, body);
+    return r;
+  }
+
   /* ---------- reminders ---------- */
   // rel = days from the due date to the day the reminder is sent (negative = before the due date)
   function reminderText(inv, s, offset, cfg) {
@@ -334,8 +349,11 @@ module.exports = function createBilling(ctx) {
     }
     const cfg = getSettings(), sends = [], summary = { date, overdue: 0, reminders: 0, suspended: 0, trialReminders: 0, trialsEnded: 0 };
 
-    // 0. Free trials: reminders, and pause access on the last day (first invoice is created so they can pay)
+    // 0. Free trials: reminders, and stop access on the last day
     runTrials(date, cfg, sends, summary);
+
+    // 0b. Term invoices: every active school whose current term has no invoice yet gets one
+    summary.invoiced = all("SELECT id FROM schools WHERE status='Active' ORDER BY id").reduce((n, x) => n + (autoInvoice(x.id, null, date) ? 1 : 0), 0);
 
     // 1. Automatic "Overdue" the day after the due date
     summary.overdue = Number(run("UPDATE invoices SET status='Overdue' WHERE status='Due' AND due<? AND COALESCE(source,'')<>'upgrade'", date).changes);
@@ -366,8 +384,8 @@ module.exports = function createBilling(ctx) {
       });
     }
     await Promise.all(sends);
-    if (summary.overdue || summary.reminders || summary.suspended || summary.trialsEnded) {
-      audit(null, `Billing check ${date}: ${summary.overdue} marked overdue, ${summary.reminders} reminder(s) sent, ${summary.suspended} school(s) suspended, ${summary.trialsEnded} trial(s) ended`, null);
+    if (summary.overdue || summary.reminders || summary.suspended || summary.trialsEnded || summary.invoiced) {
+      audit(null, `Billing check ${date}: ${summary.invoiced} invoice(s) made, ${summary.overdue} marked overdue, ${summary.reminders} reminder(s) sent, ${summary.suspended} school(s) suspended, ${summary.trialsEnded} trial(s) ended`, null);
     }
     return summary;
   }
@@ -739,5 +757,5 @@ module.exports = function createBilling(ctx) {
     return { ok: true, paid: true, invoiceId: inv.id };
   });
 
-  return { runDaily, dropUpgradeRequest, upgradeQuote, handleWebhook, superBundle, adminBundle, schoolAlert, getSettings, buildInvoice, markPaid, addDays, pricing, volumePct, trialEndFor, DEFAULT_SETTINGS };
+  return { runDaily, autoInvoice, dropUpgradeRequest, upgradeQuote, handleWebhook, superBundle, adminBundle, schoolAlert, getSettings, buildInvoice, markPaid, addDays, pricing, volumePct, trialEndFor, DEFAULT_SETTINGS };
 };

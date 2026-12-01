@@ -603,10 +603,14 @@ describe('SIS full-stack integration', () => {
     // A student added after the invoice is carried into next term's invoice
     assert.equal((await req('POST', '/api/students', fullStudent('Chika', '08031110003'), admin)).status, 200);
     assert.equal((await req('PUT', '/api/billing/settings', { dueDays: 30, graceDays: 7, reminders: [-3, 0, 3], graceAction: 'banner' }, superCookie)).status, 200);
-    assert.equal((await req('POST', '/api/terms/close', {}, admin)).status, 200);
-    gen = await req('POST', '/api/invoices/generate', {}, superCookie);
-    const inv2 = gen.json.made.find(m => m.school === 'Billing Test College');
+    // Moving to the next term makes its invoice automatically and emails the School Admin
+    const closed = await req('POST', '/api/terms/close', {}, admin);
+    assert.equal(closed.status, 200);
+    const inv2 = closed.json.invoice;
     assert.ok(inv2);
+    assert.ok(dbm.one("SELECT 1 FROM outbox WHERE to_addr='admin@billingtest.sch' AND subject LIKE 'Your SIS invoice for Term 2%'"));
+    gen = await req('POST', '/api/invoices/generate', {}, superCookie);
+    assert.ok(!gen.json.made.some(m => m.school === 'Billing Test College')); // not billed twice
     assert.equal(inv2.students, 3);
     assert.equal(inv2.carried, 1);
     assert.equal(inv2.amount, 4 * 900);
@@ -1691,6 +1695,7 @@ describe('SIS full-stack integration', () => {
     await billing.runDaily({ date: billing.addDays(today, 20), force: true });
     assert.equal(dbm.one('SELECT status FROM invoices WHERE id=?', std.json.invoice.id).status, 'Due');
     assert.equal(dbm.one('SELECT COUNT(*) n FROM outbox WHERE subject LIKE ?', `%${std.json.invoice.id}%`).n, 0);
+    dbm.run("DELETE FROM invoices WHERE school_id=1 AND term_id=? AND COALESCE(source,'')<>'upgrade'", term.id); // the daily check billed the term; undo for the next step
 
     // Cancel, then ask again and pay by bank transfer: confirming the receipt switches the plan
     assert.equal((await req('DELETE', '/api/billing/upgrade', undefined, admin)).status, 200);

@@ -2508,12 +2508,12 @@ export function AdminViews({ screen, data, onNav, onReload, onToast }) {
                             title: `Make ${t.name} the current term?`,
                             msg: back
                               ? `${t.name} will open again and later terms go back to scheduled. Use this only to correct a mistake. Scores and published results are kept.`
-                              : `${t.name}, ${session} becomes the current term.${i > 0 ? ' Earlier terms are closed, so their score entry is locked.' : ''} Scores and published results are kept.`,
+                              : `${t.name}, ${session} becomes the current term.${i > 0 ? ' Earlier terms are closed, so their score entry is locked.' : ''} Scores and published results are kept. If this term hasn't been billed yet, its SIS invoice is made now.`,
                             label: `Make ${t.name} current`,
                             run: () => runConfirm(async () => {
-                              await api('POST', '/api/terms/current', { term: t.name });
+                              const r = await api('POST', '/api/terms/current', { term: t.name });
                               await onReload();
-                              onToast(`${t.name} is now the current term.`);
+                              onToast(`${t.name} is now the current term.${r.invoice ? ` Your SIS invoice ${r.invoice.id} (₦${Number(r.invoice.amount).toLocaleString('en-NG')}) is on the Billing page.` : ''}`);
                             })
                           });
                         }}
@@ -2549,10 +2549,14 @@ export function AdminViews({ screen, data, onNav, onReload, onToast }) {
                 variant="secondary"
                 onClick={() => setConfirm({
                   title: `Close ${curTerm.name}?`,
-                  msg: 'Score entry for this term is locked and the next scheduled term becomes active. Published results remain visible.',
+                  msg: "Score entry for this term is locked and the next scheduled term becomes active. Published results remain visible. The new term's SIS invoice is made straight away.",
                   label: 'Close term',
                   tone: 'danger',
-                  run: () => runConfirm(async () => { await api('POST', '/api/terms/close'); await onReload(); onToast(`${curTerm.name} closed.`); })
+                  run: () => runConfirm(async () => {
+                    const r = await api('POST', '/api/terms/close');
+                    await onReload();
+                    onToast(`${curTerm.name} closed.${r.invoice ? ` Your SIS invoice ${r.invoice.id} (₦${Number(r.invoice.amount).toLocaleString('en-NG')}) for ${r.invoice.term} is on the Billing page.` : ''}`);
+                  })
                 })}
               >
                 Close {curTerm.name}

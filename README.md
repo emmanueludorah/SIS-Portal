@@ -225,6 +225,10 @@ Schools pay their plan price for each active student, **once per term** or **onc
 - When a school is suspended for an unpaid invoice, teachers and students cannot sign in, but School Admins can still sign in to the Billing page and pay. Access is restored automatically once the payment is confirmed.
 - Due period (e.g. 14 or 30 days), grace period, reminder days and the grace action are set in **Super Admin → Billing → Billing automation**.
 
+### Automatic term invoices
+
+When a paying school moves to a new term (it closes the old term or chooses the current term in Settings), SIS makes that term's invoice straight away and emails the School Admins. The daily billing check does the same for any active school whose current term has no invoice yet, so nothing is missed. Trial and suspended schools are skipped. **Super Admin → Billing → Generate term invoices** still works for catching up by hand. Schools paying per session aren't billed again for terms their session invoice already covers.
+
 ### Free trial and changing plans
 
 Nothing is free after the free trial, and a higher plan never turns on until its payment is confirmed.

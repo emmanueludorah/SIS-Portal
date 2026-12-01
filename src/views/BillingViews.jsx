@@ -439,6 +439,7 @@ export function SchoolBilling({ data, onReload, onToast }) {
       <Card title="How billing works">
         <ul className="list-disc pl-5 text-[14px] flex flex-col gap-1.5">
           <li>Your school pays your plan price for each active student, once per term or once per session (with a discount).</li>
+          <li>Your invoice is made automatically when your school moves to a new term, and emailed to School Admins.</li>
           <li>Larger schools get a volume discount automatically.</li>
           <li>Students added after a term's invoice is made are added to the next term's invoice as late additions.</li>
           <li>Reminders are emailed before and after the due date.</li>

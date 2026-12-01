@@ -1188,7 +1188,9 @@ route('POST', '/api/terms/close', ADMIN, ({ user }) => {
   const t = activeTerm(user.school_id) || fail(400, 'There is no active term.');
   const next = one("SELECT * FROM terms WHERE school_id=? AND id>? AND status='Scheduled' ORDER BY id LIMIT 1", user.school_id, t.id);
   tx(() => { run("UPDATE terms SET status='Closed' WHERE id=?", t.id); if (next) run("UPDATE terms SET status='Active' WHERE id=?", next.id); });
-  audit(user, `Closed ${termLabel(t)}${next ? '; ' + next.name + ' is now active' : ''}`); return { ok: true };
+  audit(user, `Closed ${termLabel(t)}${next ? '; ' + next.name + ' is now active' : ''}`);
+  const inv = next ? billing.autoInvoice(user.school_id, user) : null; // the new term's SIS invoice
+  return { ok: true, invoice: inv ? { id: inv.id, amount: inv.amount, due: inv.due, students: inv.students, carried: inv.carried, term: inv.term } : null };
 });
 // Choose the current term of this session (Settings). Earlier terms close, later ones become scheduled.
 route('POST', '/api/terms/current', ADMIN, ({ user, body }) => {
@@ -1199,7 +1201,8 @@ route('POST', '/api/terms/current', ADMIN, ({ user, body }) => {
   if (cur.status === 'Active' && target.id === cur.id) return { ok: true, unchanged: true };
   tx(() => rows.forEach(t => run('UPDATE terms SET status=? WHERE id=?', t.id < target.id ? 'Closed' : t.id === target.id ? 'Active' : 'Scheduled', t.id)));
   audit(user, `Set current term to ${termLabel(target)}${cur.status === 'Active' ? ` (was ${cur.name})` : ''}`);
-  return { ok: true, term: termLabel(target) };
+  const inv = billing.autoInvoice(user.school_id, user); // the new term's SIS invoice
+  return { ok: true, term: termLabel(target), invoice: inv ? { id: inv.id, amount: inv.amount, due: inv.due, students: inv.students, carried: inv.carried, term: inv.term } : null };
 });
 /* Class register: the form teacher (or a School Admin) marks Present / Late / Absent in class.
    Present and Late send the same arrival alert as a gate scan. Absent children get the usual absence
