@@ -18,7 +18,7 @@ export const CH = {
   Outage: ['bad', 'circle'], Deactivated: ['bad', 'circle'], Offline: ['bad', 'circle'],
   'Not allowed': ['bad', 'circle'], No: ['neutral', 'circle'],
   Info: ['info', 'circle'], Submitted: ['info', 'circle'], Retrying: ['info', 'circle'],
-  Departed: ['info', 'circle'], Arrival: ['info', 'circle'], 'Late arrival': ['warn', 'circle'],
+  Departed: ['info', 'circle'], Arrival: ['info', 'circle'], Collected: ['info', 'circle'], 'Late arrival': ['warn', 'circle'],
   Departure: ['info', 'circle'], 'Early release': ['info', 'circle'], Scheduled: ['info', 'circle'],
   'Upcoming exam': ['info', 'circle'], Exam: ['info', 'circle'],
   Invited: ['info', 'circle'], Trial: ['info', 'circle'], 'Own classes': ['info', 'circle'],

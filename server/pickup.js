@@ -169,7 +169,7 @@ module.exports = function createPickup(ctx) {
       else run("INSERT INTO attendance(student_id,school_id,date,dep,status,notice,edited) VALUES(?,?,?,?,'Departed','Pending',0)", stu.id, sch.id, d, t);
       run("INSERT INTO scans(school_id,student_id,code,mode,at,result,by_user) VALUES(?,?,?,'Pick-up',?,'Collected',?)", sch.id, stu.id, 'PICKUP', nowIso(), user.id);
     });
-    const nid = notifyCustom(sch.id, { id: stu.id, name: stu.name }, 'Departure', `Dear parent, ${stu.name} was collected from ${sch.name} by ${name}${rel ? ` (${rel})` : ''} at ${fmt12(t)}.`);
+    const nid = notifyCustom(sch.id, { id: stu.id, name: stu.name }, 'Collected', `Dear parent, ${stu.name} was collected from ${sch.name} by ${name}${rel ? ` (${rel})` : ''} at ${fmt12(t)}.`);
     if (!nid) run('UPDATE attendance SET notice=NULL WHERE student_id=? AND date=?', stu.id, d);
     audit(user, `Released ${stu.name} to ${name}${rel ? ` (${rel})` : ''}: ${method === 'phone' ? 'approved by parent on the phone' : method === 'card' ? 'pick-up card' : 'pick-up list'}`);
     return { ok: true, time: t, notified: !!nid, name };

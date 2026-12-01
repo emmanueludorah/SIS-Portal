@@ -357,10 +357,10 @@ function ModuleVisual({ k }) {
   return (
     <Tilt className="w-72 rounded-2xl bg-white border border-[#E4EBF2] shadow-[0_14px_28px_-22px_rgba(11,37,69,.28)] p-4 mx-auto" max={10}>
       <div className="flex justify-between items-center"><span className="text-[13px] font-semibold">Invoice INV-1052</span><span className="px-2 py-0.5 rounded-full bg-[#E8F1F2] text-[#0C858E] text-[11px] font-semibold">Paid</span></div>
-      {[['1,240 students × ₦1,500', '₦1,860,000'], ['Volume discount (10%)', '−₦186,000']].map(([a, b]) => (
+      {[['1,240 students × ₦2,000', '₦2,480,000'], ['Volume discount (10%)', '−₦248,000']].map(([a, b]) => (
         <div key={a} className="flex justify-between text-[12px] mt-3"><span className="text-[#5B6B80]">{a}</span><b className={b.startsWith('−') ? 'text-[#0F9DA8]' : ''}>{b}</b></div>
       ))}
-      <div className="mt-4 flex justify-between items-center border-t border-[#E4EBF2] pt-3"><span className="lp-mono text-[9px]! text-[#8796A8]">Total</span><span className="text-[20px] font-bold">₦1,674,000</span></div>
+      <div className="mt-4 flex justify-between items-center border-t border-[#E4EBF2] pt-3"><span className="lp-mono text-[9px]! text-[#8796A8]">Total</span><span className="text-[20px] font-bold">₦2,232,000</span></div>
       <div className="mt-3 h-9 rounded-lg bg-[#0B2545] text-white text-[12px] font-semibold flex items-center justify-center gap-2"><ShieldCheck className="w-4 h-4" />Paid with Paystack</div>
     </Tilt>
   );

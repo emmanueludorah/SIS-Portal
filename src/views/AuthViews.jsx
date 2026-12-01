@@ -624,8 +624,8 @@ export function AuthViews({ auth, setAuth, tokenInfo, clearTokenInfo, devLinks, 
                   <Field label="Plan" id="splan">
                     <select id="splan" className={inputCls(false)} value={plan} onChange={e => setPlan(e.target.value)}>
                       <option value="Basic">Basic (₦900 / student)</option>
-                      <option value="Standard">Standard (₦1,500 / student)</option>
-                      <option value="Premium">Premium (₦1,800 / student)</option>
+                      <option value="Standard">Standard (₦2,000 / student)</option>
+                      <option value="Premium">Premium (₦2,500 / student)</option>
                     </select>
                   </Field>
                 </div>

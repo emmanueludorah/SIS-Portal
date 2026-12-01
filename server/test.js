@@ -969,7 +969,7 @@ describe('SIS full-stack integration', () => {
     assert.equal((await req('POST', '/api/billing/activate', {}, early.cookie)).status, 400); // no students yet
     await req('POST', '/api/students/import', { rows: [kid('Dayo', '08032220004')] }, early.cookie);
     const act = await req('POST', '/api/billing/activate', {}, early.cookie);
-    assert.deepEqual([act.status, act.json.amount], [200, 1500]);
+    assert.deepEqual([act.status, act.json.amount], [200, 2000]);
     assert.equal((await req('POST', `/api/billing/invoices/${act.json.invoiceId}/simulate`, {}, early.cookie)).status, 200);
     assert.equal(dbm.one('SELECT status FROM schools WHERE id=?', early.sch.id).status, 'Active');
 
@@ -1533,5 +1533,38 @@ describe('SIS full-stack integration', () => {
     const fz = unzip(full.buf);
     assert.equal(fz['sis.db'].slice(0, 15).toString(), 'SQLite format 3');
     assert.ok(fz['README.txt']);
+  });
+
+  it('lets each school choose SMS and/or email for each parent alert', async () => {
+    const admin = await loginAs('admin@greenfield.sch');
+    let d = (await req('GET', '/api/data', undefined, admin)).json;
+    // default: everything by SMS and email, except departure by email only
+    assert.deepEqual(d.school.alertChannels.departure, { sms: false, email: true });
+    assert.deepEqual(d.school.alertChannels.arrival, { sms: true, email: true });
+
+    const channels = { ...d.school.alertChannels, arrival: { sms: false, email: true }, late: { sms: false, email: true }, absent: { sms: true, email: false } };
+    const put = await req('PUT', '/api/settings/notifications', { templates: d.school.settings.templates, channels }, admin);
+    assert.equal(put.status, 200);
+    d = (await req('GET', '/api/data', undefined, admin)).json;
+    assert.deepEqual(d.school.alertChannels.arrival, { sms: false, email: true });
+    assert.deepEqual(d.school.alertChannels.absent, { sms: true, email: false });
+    assert.ok(dbm.one("SELECT 1 FROM audit WHERE school_id=1 AND msg LIKE 'Updated notification settings: Arrival email%'"));
+
+    // an arrival (on time or late) now goes by email only
+    const st = dbm.one("SELECT s.id, g.phone, g.email FROM students s JOIN guardians g ON g.student_id=s.id WHERE s.school_id=1 AND s.status='Active' AND g.phone IS NOT NULL AND g.email IS NOT NULL AND NOT EXISTS (SELECT 1 FROM attendance a WHERE a.student_id=s.id AND a.date=?) LIMIT 1", dbm.ymd(new Date()));
+    const before = dbm.one('SELECT COALESCE(MAX(id),0) m FROM outbox').m;
+    const scan = await req('POST', '/api/gate/scan', { mode: 'Arrival', studentId: st.id, manual: { reason: 'Forgotten card' } }, admin);
+    assert.equal(scan.status, 200);
+    await new Promise(r => setTimeout(r, 150));
+    const sent = dbm.all('SELECT channel, to_addr FROM outbox WHERE id>? AND (to_addr=? OR to_addr=?)', before, st.phone, st.email);
+    assert.deepEqual(sent.map(x => x.channel), ['email']);
+
+    // a school saved before this setting keeps its old choices (SMS switched off for everything)
+    const old = dbm.one("SELECT id, settings FROM schools WHERE id<>1 AND status<>'Suspended' AND EXISTS (SELECT 1 FROM users u WHERE u.school_id=schools.id AND u.role='admin' AND u.status='Active') LIMIT 1");
+    const S = JSON.parse(old.settings || '{}'); delete S.channels; S.notify = { ...(S.notify || {}), sms: false, email: true, arrival: true, late: true, departure: true, absent: true };
+    dbm.run('UPDATE schools SET settings=? WHERE id=?', JSON.stringify(S), old.id);
+    const oldAdmin = dbm.one("SELECT email FROM users WHERE school_id=? AND role='admin' AND status='Active' LIMIT 1", old.id);
+    const od = (await req('GET', '/api/data', undefined, await loginAs(oldAdmin.email))).json;
+    assert.ok(Object.values(od.school.alertChannels).every(c => !c.sms && c.email), JSON.stringify(od.school.alertChannels));
   });
 });

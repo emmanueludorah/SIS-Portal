@@ -6,12 +6,12 @@ export const PLAN_LIST = [
     features: ['Student, staff and class records', 'Excel bulk student import', 'Teacher score entry and result approvals', 'Report cards in your school colours', 'Early-years skill-rating report cards', 'Class register for form teachers', 'Student portal, calendar and promotion']
   },
   {
-    name: 'Standard', price: 1500, popular: true, badge: 'Most popular',
+    name: 'Standard', price: 2000, popular: true, badge: 'Most popular',
     desc: 'Adds the gate, parent alerts and CBT exams that growing primary and secondary schools need.',
     features: ['Everything in Basic', 'Smart QR ID cards and gate scanner', 'Parent SMS and email alerts', 'CBT exams with tab-switch monitor', 'Parent profile links']
   },
   {
-    name: 'Premium', price: 1800, badge: 'Safety & scale',
+    name: 'Premium', price: 2500, badge: 'Safety & scale',
     desc: 'For nursery and primary schools that need child safety at home time, with support that answers first.',
     features: ['Everything in Standard', 'Safe pick-up with photo checks and pick-up cards', 'Priority support desk']
   }
