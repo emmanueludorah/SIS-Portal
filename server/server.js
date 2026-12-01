@@ -689,8 +689,13 @@ function setPlan(s, plan, user) {
   audit(user, `Changed ${s.name} from the ${s.plan} plan to ${plan}${lost.length ? ` (turns off: ${lost.join(', ')})` : ''}`, s.id);
   return { ok: true, plan, features: featuresOf(plan) };
 }
-route('POST', '/api/billing/plan', ['admin'], ({ user, body }) => setPlan(school(user.school_id), str(body.plan, 20), user));
-route('POST', '/api/schools/:id/plan', SUPER, ({ user, params, body }) => setPlan(school(+params.id) || fail(404, 'School not found.'), str(body.plan, 20), user));
+// School Admin plan changes (upgrades during a billed term need a payment first) are in server/billing.js
+route('POST', '/api/schools/:id/plan', SUPER, ({ user, params, body }) => {
+  const s = school(+params.id) || fail(404, 'School not found.');
+  const r = setPlan(s, str(body.plan, 20), user);
+  billing.dropUpgradeRequest(s.id, user); // the Super Admin's choice replaces any upgrade still waiting for payment
+  return r;
+});
 route('POST', '/api/schools/:id/status', SUPER, ({ user, params, body }) => {
   const s = school(+params.id) || fail(404, 'School not found.'), st = body.status === 'Suspended' ? 'Suspended' : 'Active';
   run('UPDATE schools SET status=?, suspended_reason=? WHERE id=?', st, st === 'Suspended' ? 'manual' : null, s.id); if (st === 'Suspended') run('DELETE FROM sessions WHERE user_id IN (SELECT id FROM users WHERE school_id=?)', s.id);
@@ -733,7 +738,7 @@ route('POST', '/api/users/:id/status', SUPER, ({ user, params, body }) => {
   audit(user, (st === 'Suspended' ? 'Suspended ' : 'Restored ') + u.email, null); return { ok: true };
 });
 /* ---------- billing (see server/billing.js) ---------- */
-const billing = require('./billing')({ route, fail, one, all, run, tx, nowIso, today, ymd, str, school, activeTerm, termLabel, PLANS, sendMessage, audit, PUBLIC_URL, DEV_MODE, storage });
+const billing = require('./billing')({ route, fail, one, all, run, tx, nowIso, today, ymd, str, school, activeTerm, termLabel, PLANS, sendMessage, audit, PUBLIC_URL, DEV_MODE, storage, setPlan });
 function health() {
   const t0 = process.hrtime.bigint(); one('SELECT COUNT(*) FROM users'); const dbMs = Number(process.hrtime.bigint() - t0) / 1e6;
   const hour = new Date(Date.now() - 3600000).toISOString(), day = new Date(Date.now() - 86400000).toISOString();

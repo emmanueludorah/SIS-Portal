@@ -1644,4 +1644,75 @@ describe('SIS full-stack integration', () => {
     await req('PUT', '/api/billing/bank', { bankName: '', accountName: '', accountNumber: '' }, superCookie);
     await req('PUT', '/api/billing/settings', { dueDays: 14, graceDays: 7, reminders: [-3, 0, 3], graceAction: 'banner' }, superCookie);
   });
+  it('plan upgrades: cheaper or unbilled = straight away; upgrading after the term is billed needs a paid upgrade invoice (50% of the difference)', async () => {
+    const billing = server.billing, superCookie = await loginAs('super@sis.app'), admin = await loginAs('admin@greenfield.sch');
+    const today = dbm.ymd(new Date());
+    assert.equal((await req('POST', '/api/schools/1/plan', { plan: 'Basic' }, superCookie)).status, 200);
+    dbm.run("UPDATE schools SET status='Active', suspended_reason=NULL WHERE id=1");
+    const term = dbm.one("SELECT * FROM terms WHERE school_id=1 AND status='Active' ORDER BY id LIMIT 1");
+    dbm.run("DELETE FROM invoice_items WHERE term_id=? AND invoice_id IN (SELECT id FROM invoices WHERE school_id=1)", term.id);
+
+    // Term not billed yet: the upgrade is immediate
+    let q = (await req('GET', '/api/billing/upgrade-quote?plan=Standard', undefined, admin)).json;
+    assert.deepEqual([q.instant, q.reason], [true, 'not-billed']);
+
+    // Bill the term for 4 students at the Basic price
+    const kids = dbm.all("SELECT id, name FROM students WHERE school_id=1 AND status='Active' ORDER BY id LIMIT 4");
+    dbm.run("INSERT INTO invoices(id,school_id,amount,due,status,term,term_id,created,students) VALUES('INV-90101',1,3600,?,'Paid',?,?,?,4)", today, 'Test term', term.id, today);
+    kids.forEach(k => dbm.run("INSERT INTO invoice_items(invoice_id,term_id,student_id,student_name,kind,unit,amount) VALUES('INV-90101',?,?,?,'term',900,900)", term.id, k.id, k.name));
+
+    // Now Basic -> Premium costs 50% of (2,500 - 900) x 4 = 3,200, and the plan does not change yet
+    q = (await req('GET', '/api/billing/upgrade-quote?plan=Premium', undefined, admin)).json;
+    assert.deepEqual([q.instant, q.amount, q.students, q.pct], [false, 3200, 4, 50]);
+    const asked = await req('POST', '/api/billing/plan', { plan: 'Premium' }, admin);
+    assert.equal(asked.status, 200);
+    assert.equal(asked.json.invoice.amount, 3200);
+    assert.equal(dbm.one('SELECT plan FROM schools WHERE id=1').plan, 'Basic');
+    let d = (await req('GET', '/api/data', undefined, admin)).json;
+    assert.deepEqual([d.upgrade.plan, d.upgrade.amount, d.upgrade.checking], ['Premium', 3200, false]);
+    const lines = (await req('GET', `/api/invoices/${asked.json.invoice.id}`, undefined, admin)).json.lines;
+    assert.equal(lines[0].amount, 3200);
+
+    // Asking for Standard instead replaces it (50% of 1,100 x 4 = 2,200)
+    const std = await req('POST', '/api/billing/plan', { plan: 'Standard' }, admin);
+    assert.equal(std.json.invoice.amount, 2200);
+    assert.equal(dbm.one("SELECT COUNT(*) n FROM invoices WHERE school_id=1 AND source='upgrade'").n, 1);
+
+    // An unpaid upgrade never causes reminders, overdue or suspension
+    await req('PUT', '/api/billing/settings', { dueDays: 14, graceDays: 0, reminders: [0, 3], graceAction: 'suspend' }, superCookie);
+    await billing.runDaily({ date: billing.addDays(today, 40), force: true });
+    assert.equal(dbm.one('SELECT status FROM invoices WHERE id=?', std.json.invoice.id).status, 'Due');
+    assert.notEqual(dbm.one('SELECT status FROM schools WHERE id=1').status, 'Suspended');
+    assert.equal(dbm.one('SELECT COUNT(*) n FROM outbox WHERE subject LIKE ?', `%${std.json.invoice.id}%`).n, 0);
+
+    // Cancel, then ask again and pay by bank transfer: confirming the receipt switches the plan
+    assert.equal((await req('DELETE', '/api/billing/upgrade', undefined, admin)).status, 200);
+    assert.equal((await req('GET', '/api/data', undefined, admin)).json.upgrade, null);
+    const again = await req('POST', '/api/billing/plan', { plan: 'Premium' }, admin);
+    await req('PUT', '/api/billing/bank', { bankName: 'GTBank', accountName: 'Nexora Ltd', accountNumber: '0123456789' }, superCookie);
+    const png = 'data:image/png;base64,' + Buffer.from('89504e470d0a1a0a0000000d49484452000000010000000108060000001f15c4890000000d49444154789c6360000002000154a24f5d0000000049454e44ae426082', 'hex').toString('base64');
+    const rc = await req('POST', `/api/billing/invoices/${again.json.invoice.id}/receipt`, { receipt: png, payer: 'Greenfield Ltd', sentOn: today }, admin);
+    assert.equal(rc.status, 200);
+    // while it is being checked, plan changes are on hold
+    assert.equal((await req('POST', '/api/billing/plan', { plan: 'Standard' }, admin)).status, 400);
+    assert.equal((await req('POST', `/api/billing/receipts/${rc.json.reference}/confirm`, {}, superCookie)).status, 200);
+    assert.equal(dbm.one('SELECT plan FROM schools WHERE id=1').plan, 'Premium');
+    assert.ok(dbm.one("SELECT 1 FROM outbox WHERE subject='You''re now on the Premium plan'"));
+    assert.equal((await req('GET', '/api/data', undefined, admin)).json.upgrade, null);
+
+    // Moving down is immediate and free
+    const down = await req('POST', '/api/billing/plan', { plan: 'Standard' }, admin);
+    assert.equal(down.json.instant, true);
+    assert.equal(dbm.one('SELECT plan FROM schools WHERE id=1').plan, 'Standard');
+
+    // An unpaid upgrade lapses when its term is no longer the active term
+    dbm.run("INSERT INTO invoices(id,school_id,amount,due,status,term,term_id,created,source,upgrade_to) VALUES('INV-99902',1,100,?,'Due','Old upgrade',-5,?,'upgrade','Premium')", today, today);
+    await billing.runDaily({ date: today, force: true });
+    assert.equal(dbm.one("SELECT 1 x FROM invoices WHERE id='INV-99902'"), undefined);
+
+    // Clean up
+    await req('PUT', '/api/billing/bank', { bankName: '', accountName: '', accountNumber: '' }, superCookie);
+    await req('PUT', '/api/billing/settings', { dueDays: 14, graceDays: 7, reminders: [-3, 0, 3], graceAction: 'banner' }, superCookie);
+    await req('POST', '/api/schools/1/plan', { plan: 'Premium' }, superCookie);
+  });
 });

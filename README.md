@@ -225,6 +225,14 @@ Schools pay their plan price for each active student, **once per term** or **onc
 - When a school is suspended for an unpaid invoice, teachers and students cannot sign in, but School Admins can still sign in to the Billing page and pay. Access is restored automatically once the payment is confirmed.
 - Due period (e.g. 14 or 30 days), grace period, reminder days and the grace action are set in **Super Admin → Billing → Billing automation**.
 
+### Changing plans
+
+- **Moving to a cheaper plan**, changing during the **free trial**, or changing **before the current term is invoiced**: applies straight away. The next invoice uses the new price.
+- **Upgrading after the current term is invoiced**: SIS makes an **upgrade invoice** for a share of the price difference for the rest of the term (default **50%**, set in **Billing automation → Upgrading mid-term**). Schools paying per session also pay the full difference for later terms already on their session invoice. The school stays on its plan until the upgrade invoice is paid; when you confirm the receipt (or mark it paid), the new plan turns on and the school is emailed.
+  - Example: 1,240 students, Standard (₦2,000) → Premium (₦2,500): 50% × ₦500 × 1,240 = **₦310,000**.
+- An unpaid upgrade invoice never triggers reminders, overdue status or suspension. The school can cancel it, and it lapses by itself when the term ends.
+- The Super Admin can still change any school's plan directly (Schools → school → Plan); that applies straight away.
+
 ### Bank transfer payments (default)
 
 1. **Super Admin → Billing → Bank account for school payments**: enter the bank, account name and 10-digit account number.

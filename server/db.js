@@ -218,6 +218,8 @@ ensureCols('invoices', [['cycle', 'TEXT'], ['gross', 'INTEGER'], ['discounts', '
 // free trial: last day of the trial (YYYY-MM-DD); invoices.source='trial' marks the first invoice made when a trial ends
 ensureCols('schools', [['trial_ends', 'TEXT']]);
 ensureCols('invoices', [['source', 'TEXT']]);
+// plan upgrade during a billed term: invoices.source='upgrade', the plan it switches to once paid, and its invoice lines
+ensureCols('invoices', [['upgrade_to', 'TEXT'], ['upgrade_lines', 'TEXT']]);
 // early years (Creche, Nursery, KG): a skill rating per subject instead of numeric scores
 ensureCols('scores', [['rating', 'TEXT']]);
 // school-defined score setup: marks per part are kept as JSON, and each sheet keeps the setup it was marked with

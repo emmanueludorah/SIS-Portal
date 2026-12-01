@@ -24,11 +24,12 @@ const DEFAULT_SETTINGS = {
   graceAction: 'banner',    // 'banner' = keep warning the school, 'suspend' = suspend access until paid
   volumeTiers: [[500, 5], [1000, 10], [2000, 15]], // [students on the invoice, % off]
   yearlyDiscount: 10,       // % off for schools that pay for the whole session at once
-  trialDays: 30             // free trial length for new schools
+  trialDays: 30,            // free trial length for new schools
+  upgradePct: 50            // upgrading during a term that is already billed: % of the price difference charged for that term
 };
 
 module.exports = function createBilling(ctx) {
-  const { route, fail, one, all, run, tx, nowIso, today, ymd, str, school, activeTerm, termLabel, PLANS, sendMessage, audit, PUBLIC_URL, DEV_MODE, storage } = ctx;
+  const { route, fail, one, all, run, tx, nowIso, today, ymd, str, school, activeTerm, termLabel, PLANS, sendMessage, audit, PUBLIC_URL, DEV_MODE, storage, setPlan } = ctx;
   const paystackKey = () => process.env.PAYSTACK_SECRET_KEY || '';
   const PAYSTACK_API = 'https://api.paystack.co';
 
@@ -40,7 +41,8 @@ module.exports = function createBilling(ctx) {
   const priceOf = s => (PLANS.find(p => p[0] === s.plan) || PLANS[1])[1];
   const nextInvoiceId = () => 'INV-' + (Math.max(1051, ...all('SELECT id FROM invoices').map(r => +String(r.id).slice(4) || 0)) + 1);
   const adminEmails = sid => all("SELECT email FROM users WHERE school_id=? AND role='admin' AND status='Active' ORDER BY id", sid).map(r => r.email);
-  const unpaidOf = sid => all("SELECT * FROM invoices WHERE school_id=? AND status IN ('Due','Overdue') ORDER BY due, id", sid);
+  // Unpaid invoices that count for reminders, banners and suspension. Upgrade invoices don't: if one isn't paid, the school just stays on its plan.
+  const unpaidOf = sid => all("SELECT * FROM invoices WHERE school_id=? AND status IN ('Due','Overdue') AND COALESCE(source,'')<>'upgrade' ORDER BY due, id", sid);
   const superEmails = () => all("SELECT email FROM users WHERE role='super' AND status='Active' ORDER BY id").map(r => r.email);
   // A bank transfer receipt the Super Admin has not checked yet
   const pendingReceipt = invId => one("SELECT * FROM payments WHERE invoice_id=? AND provider='Bank transfer' AND status='Pending' ORDER BY created DESC LIMIT 1", invId);
@@ -76,8 +78,10 @@ module.exports = function createBilling(ctx) {
     if (!(yearlyDiscount >= 0 && yearlyDiscount <= 50)) e.yearlyDiscount = 'Choose between 0% and 50%.';
     const trialDays = body.trialDays === undefined ? cur.trialDays : Math.round(+body.trialDays);
     if (!(trialDays >= 1 && trialDays <= 90)) e.trialDays = 'Choose between 1 and 90 days.';
+    const upgradePct = body.upgradePct === undefined ? cur.upgradePct : Math.round(+body.upgradePct);
+    if (!(upgradePct >= 0 && upgradePct <= 100)) e.upgradePct = 'Choose between 0% and 100%.';
     if (Object.keys(e).length) fail(400, 'Please fix the highlighted fields.', { fields: e });
-    return { dueDays, graceDays, reminders, graceAction, volumeTiers, yearlyDiscount, trialDays };
+    return { dueDays, graceDays, reminders, graceAction, volumeTiers, yearlyDiscount, trialDays, upgradePct };
   }
 
   /* ---------- invoices ---------- */
@@ -85,7 +89,7 @@ module.exports = function createBilling(ctx) {
   const volumePct = (n, cfg = getSettings()) => cfg.volumeTiers.reduce((p, [min, pct]) => (n >= min ? pct : p), 0);
   const sessionTermsFrom = term => all("SELECT * FROM terms WHERE school_id=? AND session=? AND id>=? AND status<>'Closed' ORDER BY id", term.school_id, term.session, term.id);
   const termIsBilled = (sid, termId) => !!one("SELECT 1 FROM invoice_items ii JOIN invoices i ON i.id=ii.invoice_id WHERE i.school_id=? AND ii.term_id=? AND ii.kind='term' LIMIT 1", sid, termId)
-    || !!one('SELECT 1 FROM invoices WHERE school_id=? AND term_id=?', sid, termId);
+    || !!one("SELECT 1 FROM invoices WHERE school_id=? AND term_id=? AND COALESCE(source,'')<>'upgrade'", sid, termId);
   const coversLabel = terms => terms.length === 1 ? termLabel(terms[0]) : `${terms[0].name}–${terms[terms.length - 1].name.replace(/^Term\s*/i, '')}, ${terms[0].session}`;
 
   /*
@@ -134,7 +138,10 @@ module.exports = function createBilling(ctx) {
     const termIds = [...new Set(term.map(i => i.term_id))];
     const students = [...new Map(term.map(i => [i.id, { id: i.id, name: i.name }])).values()];
     let lines;
-    if (!items.length) {
+    if (inv.source === 'upgrade') {
+      try { lines = JSON.parse(inv.upgrade_lines || '[]'); } catch { lines = []; }
+      if (!lines.length) lines = [{ label: inv.term, qty: null, unit: null, amount: inv.amount }];
+    } else if (!items.length) {
       lines = [{ label: `Active students, ${inv.term}`, qty: inv.students || null, unit: inv.students ? Math.round(inv.amount / inv.students) : null, amount: inv.amount }];
     } else {
       lines = [];
@@ -291,6 +298,7 @@ module.exports = function createBilling(ctx) {
     if (!cur || cur.status === 'Paid') return false;
     run("UPDATE invoices SET status='Paid', paid_at=?, paid_via=? WHERE id=?", nowIso(), via, cur.id);
     audit(user || null, `Invoice ${cur.id} marked as paid (${via}${ref ? ', ref ' + ref : ''})`, cur.school_id);
+    if (cur.source === 'upgrade' && cur.upgrade_to) applyUpgrade(cur, user);
     restoreIfSettled(cur.school_id, user);
     return true;
   }
@@ -327,10 +335,15 @@ module.exports = function createBilling(ctx) {
     runTrials(date, cfg, sends, summary);
 
     // 1. Automatic "Overdue" the day after the due date
-    summary.overdue = Number(run("UPDATE invoices SET status='Overdue' WHERE status='Due' AND due<?", date).changes);
+    summary.overdue = Number(run("UPDATE invoices SET status='Overdue' WHERE status='Due' AND due<? AND COALESCE(source,'')<>'upgrade'", date).changes);
+    // An upgrade nobody paid for lapses when its term is over (the school simply stays on its plan)
+    all("SELECT * FROM invoices WHERE source='upgrade' AND status<>'Paid'").forEach(inv => {
+      const t = activeTerm(inv.school_id);
+      if ((!t || t.id !== inv.term_id) && !pendingReceipt(inv.id)) { run('DELETE FROM invoices WHERE id=?', inv.id); summary.upgradesLapsed = (summary.upgradesLapsed || 0) + 1; }
+    });
 
     // 2. Reminders (each one is sent once; a missed day is caught up within 2 days, older ones are skipped)
-    all("SELECT * FROM invoices WHERE status IN ('Due','Overdue')").forEach(inv => {
+    all("SELECT * FROM invoices WHERE status IN ('Due','Overdue') AND COALESCE(source,'')<>'upgrade'").forEach(inv => {
       const s = school(inv.school_id); if (!s || pendingReceipt(inv.id)) return;
       const reached = cfg.reminders.filter(o => addDays(inv.due, o) <= date);
       if (!reached.length) return;
@@ -428,6 +441,8 @@ module.exports = function createBilling(ctx) {
     bank: bankReady() ? getBank() : null,
     devPayments: DEV_MODE && !paystackKey() && !bankReady(),
     pricing: pricing(sid),
+    upgrade: upgradeInfo(sid),
+    upgradePct: getSettings().upgradePct,
     trial: trialInfo(school(sid)),
     lockReason: school(sid).status === 'Suspended' ? school(sid).suspended_reason : null
   });
@@ -502,6 +517,82 @@ module.exports = function createBilling(ctx) {
   route('POST', '/api/billing/run', SUPER, async () => ({ ok: true, summary: await runDaily({ force: true }) }));
 
 
+
+  /* ---------- plan changes by the School Admin ----------
+   * Moving to a cheaper plan, during the free trial, or before the current term is billed: changes straight away
+   * (the next invoice uses the new price). Moving UP during a term that is already billed: SIS makes an upgrade
+   * invoice for upgradePct% of the price difference for that term (plus the full difference for later terms already
+   * paid for on a session invoice). The new plan turns on when that invoice is paid (bank receipt confirmed).
+   */
+  const priceFor = plan => (PLANS.find(p => p[0] === plan) || [])[1] || 0;
+  const pendingUpgrade = sid => one("SELECT * FROM invoices WHERE school_id=? AND source='upgrade' AND status<>'Paid' ORDER BY id DESC LIMIT 1", sid);
+  function upgradeQuote(s, plan, cfg = getSettings()) {
+    const from = s.plan, diff = priceFor(plan) - priceFor(from);
+    const instant = reason => ({ instant: true, reason, plan, from });
+    if (!PLANS.some(p => p[0] === plan)) fail(400, 'Choose Basic, Standard or Premium.');
+    if (diff <= 0) return instant('cheaper');
+    if (s.status === 'Trial' || (s.status === 'Suspended' && s.suspended_reason === 'trial')) return instant('trial');
+    const term = activeTerm(s.id);
+    if (!term) return instant('no-term');
+    // students already billed per term, for this term and later terms (session invoices), on the school's normal invoices
+    const billed = all(`SELECT ii.term_id, COUNT(DISTINCT ii.student_id) n FROM invoice_items ii JOIN invoices i ON i.id=ii.invoice_id
+      WHERE i.school_id=? AND COALESCE(i.source,'')<>'upgrade' AND ii.kind IN ('term','carry') AND ii.term_id>=? GROUP BY ii.term_id ORDER BY ii.term_id`, s.id, term.id);
+    const now = billed.find(b => b.term_id === term.id);
+    if (!now) return instant('not-billed');
+    const pct = cfg.upgradePct, lines = [];
+    const half = Math.round(diff * now.n * pct / 100);
+    if (half > 0) lines.push({ label: `${from} → ${plan}, rest of ${termLabel(term)} (${pct}% of the ₦${diff.toLocaleString('en-NG')} difference)`, qty: now.n, unit: Math.round(diff * pct / 100), amount: half });
+    billed.filter(b => b.term_id !== term.id).forEach(b => {
+      const t = one('SELECT * FROM terms WHERE id=?', b.term_id);
+      lines.push({ label: `${from} → ${plan}, ${t ? termLabel(t) : 'later term'} (already paid on your session invoice)`, qty: b.n, unit: diff, amount: diff * b.n });
+    });
+    const amount = lines.reduce((a, l) => a + l.amount, 0);
+    if (amount <= 0) return instant('free');
+    return { instant: false, plan, from, amount, lines, pct, diff, students: now.n, term: termLabel(term), termId: term.id };
+  }
+  function applyUpgrade(inv, user) {
+    const s = school(inv.school_id);
+    if (priceFor(inv.upgrade_to) > priceFor(s.plan)) setPlan(s, inv.upgrade_to, user || null);
+    sendMessageSafe(adminEmails(s.id), `You're now on the ${inv.upgrade_to} plan`,
+      `Hello,\n\nWe've confirmed your payment for invoice ${inv.id}. ${s.name} is now on the ${inv.upgrade_to} plan and the new features are on.\n\n${PUBLIC_URL}/#billing`);
+  }
+  const sendMessageSafe = (to, subject, body) => { to.forEach(a => Promise.resolve(sendMessage('email', a, subject, body)).catch(() => {})); };
+  // Remove an upgrade still waiting for payment (not one whose receipt is being checked)
+  function dropUpgradeRequest(sid, user) {
+    const inv = pendingUpgrade(sid);
+    if (!inv || pendingReceipt(inv.id)) return false;
+    run('DELETE FROM invoices WHERE id=?', inv.id);
+    audit(user || null, `Cancelled upgrade request ${inv.id} (${inv.upgrade_to})`, sid);
+    return true;
+  }
+  const upgradeInfo = sid => {
+    const inv = pendingUpgrade(sid);
+    return inv ? { id: inv.id, plan: inv.upgrade_to, amount: inv.amount, term: inv.term, due: inv.due, checking: !!pendingReceipt(inv.id) } : null;
+  };
+
+  route('GET', '/api/billing/upgrade-quote', ['admin'], ({ user, query }) => upgradeQuote(school(user.school_id), str(query.plan, 20)));
+  route('POST', '/api/billing/plan', ['admin'], ({ user, body }) => {
+    const s = school(user.school_id), plan = str(body.plan, 20), waiting = pendingUpgrade(s.id);
+    if (waiting && pendingReceipt(waiting.id)) fail(400, `We're checking your payment for the ${waiting.upgrade_to} upgrade (${waiting.id}). You can change plans again once it's confirmed.`);
+    const q = upgradeQuote(s, plan);
+    if (q.instant) {
+      if (waiting) dropUpgradeRequest(s.id, user);
+      return Object.assign(setPlan(s, plan, user), { instant: true });
+    }
+    if (waiting) run('DELETE FROM invoices WHERE id=?', waiting.id); // a new upgrade choice replaces the old one
+    const id = nextInvoiceId(), due = addDays(today(), getSettings().dueDays);
+    run(`INSERT INTO invoices(id,school_id,amount,due,status,term,term_id,created,students,source,upgrade_to,upgrade_lines)
+      VALUES(?,?,?,?,'Due',?,?,?,?,'upgrade',?,?)`, id, s.id, q.amount, due, `Upgrade to ${plan}, ${q.term}`, q.termId, nowIso(), q.students, plan, JSON.stringify(q.lines));
+    audit(user, `Requested upgrade from ${s.plan} to ${plan}: invoice ${id} (${naira(q.amount)}). The plan changes when it is paid.`);
+    return { ok: true, instant: false, plan: s.plan, invoice: { id, amount: q.amount, due, term: `Upgrade to ${plan}, ${q.term}` } };
+  });
+  route('DELETE', '/api/billing/upgrade', ['admin'], ({ user }) => {
+    const inv = pendingUpgrade(user.school_id) || fail(404, 'There is no upgrade waiting for payment.');
+    if (pendingReceipt(inv.id)) fail(400, "We're already checking your payment for this upgrade.");
+    dropUpgradeRequest(user.school_id, user);
+    return { ok: true };
+  });
+
   /* ---------- bank transfer with receipt ---------- */
   const fmtDate = d => (/^\d{4}-\d{2}-\d{2}$/.test(d || '') ? niceDate(d) : d || '');
   // Super Admin: the account schools pay into
@@ -574,7 +665,7 @@ module.exports = function createBilling(ctx) {
     if (inv.status !== 'Paid') markPaid(inv, 'Bank transfer', p.reference, user);
     const active = school(p.school_id).status === 'Active' ? '\n\nYour school is active and everyone can sign in as usual.' : '';
     const body = `Hello,\n\nWe have received your payment of ${naira(inv.amount)} for invoice ${inv.id} (${inv.term}). Thank you.${active}\n\nYou can see the paid invoice on the Billing page:\n${PUBLIC_URL}/#billing`;
-    await Promise.all(adminEmails(p.school_id).map(to => sendMessage('email', to, `Payment received: invoice ${inv.id}`, body)));
+    if (inv.source !== 'upgrade') await Promise.all(adminEmails(p.school_id).map(to => sendMessage('email', to, `Payment received: invoice ${inv.id}`, body))); // upgrades get their own "now on plan" email
     return { ok: true, school: s.name, invoiceId: inv.id, status: school(p.school_id).status };
   });
   // Super Admin: the money did not arrive (or the receipt is wrong). The school sees the reason and can send another.
@@ -635,5 +726,5 @@ module.exports = function createBilling(ctx) {
     return { ok: true, paid: true, invoiceId: inv.id };
   });
 
-  return { runDaily, handleWebhook, superBundle, adminBundle, schoolAlert, getSettings, buildInvoice, markPaid, addDays, pricing, volumePct, trialEndFor, DEFAULT_SETTINGS };
+  return { runDaily, dropUpgradeRequest, upgradeQuote, handleWebhook, superBundle, adminBundle, schoolAlert, getSettings, buildInvoice, markPaid, addDays, pricing, volumePct, trialEndFor, DEFAULT_SETTINGS };
 };
