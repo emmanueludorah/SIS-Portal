@@ -1,7 +1,13 @@
 'use strict';
 /*
  * SaaS billing for schools: term invoices, late-student carry-forward, automatic overdue status,
- * reminder emails, grace period with automatic suspension or warning banner, and Paystack payments.
+ * reminder emails, grace period with automatic suspension or warning banner, and payments.
+ *
+ * How schools pay
+ *   - Bank transfer (default): Pay now shows the SIS bank account. The school uploads its transfer receipt,
+ *     the Super Admin checks the bank and confirms (invoice Paid, school active) or rejects with a reason.
+ *     While a receipt waits, the school is not suspended and gets no reminders for that invoice.
+ *   - Paystack (optional): only used when PAYSTACK_SECRET_KEY is set; otherwise it stays hidden.
  *
  * How a term is billed
  *   - Each school (not Trial, not Suspended) gets ONE invoice per term: plan price x active students.
@@ -22,7 +28,7 @@ const DEFAULT_SETTINGS = {
 };
 
 module.exports = function createBilling(ctx) {
-  const { route, fail, one, all, run, tx, nowIso, today, ymd, str, school, activeTerm, termLabel, PLANS, sendMessage, audit, PUBLIC_URL, DEV_MODE } = ctx;
+  const { route, fail, one, all, run, tx, nowIso, today, ymd, str, school, activeTerm, termLabel, PLANS, sendMessage, audit, PUBLIC_URL, DEV_MODE, storage } = ctx;
   const paystackKey = () => process.env.PAYSTACK_SECRET_KEY || '';
   const PAYSTACK_API = 'https://api.paystack.co';
 
@@ -35,6 +41,18 @@ module.exports = function createBilling(ctx) {
   const nextInvoiceId = () => 'INV-' + (Math.max(1051, ...all('SELECT id FROM invoices').map(r => +String(r.id).slice(4) || 0)) + 1);
   const adminEmails = sid => all("SELECT email FROM users WHERE school_id=? AND role='admin' AND status='Active' ORDER BY id", sid).map(r => r.email);
   const unpaidOf = sid => all("SELECT * FROM invoices WHERE school_id=? AND status IN ('Due','Overdue') ORDER BY due, id", sid);
+  const superEmails = () => all("SELECT email FROM users WHERE role='super' AND status='Active' ORDER BY id").map(r => r.email);
+  // A bank transfer receipt the Super Admin has not checked yet
+  const pendingReceipt = invId => one("SELECT * FROM payments WHERE invoice_id=? AND provider='Bank transfer' AND status='Pending' ORDER BY created DESC LIMIT 1", invId);
+  const lastRejected = invId => one("SELECT reason, reviewed_at FROM payments WHERE invoice_id=? AND provider='Bank transfer' ORDER BY created DESC LIMIT 1", invId);
+
+  /* ---------- bank account shown to schools ---------- */
+  function getBank() {
+    const r = one("SELECT value FROM platform_settings WHERE key='bank'");
+    let v = {}; try { v = JSON.parse(r ? r.value : '{}'); } catch { v = {}; }
+    return { bankName: v.bankName || '', accountName: v.accountName || '', accountNumber: v.accountNumber || '', instructions: v.instructions || '' };
+  }
+  const bankReady = () => { const b = getBank(); return !!(b.bankName && b.accountName && b.accountNumber); };
 
   function getSettings() {
     const r = one("SELECT value FROM platform_settings WHERE key='billing'");
@@ -131,11 +149,18 @@ module.exports = function createBilling(ctx) {
     }
     return {
       invoice: inv, lines, students, carried: carry.map(i => ({ id: i.id, name: i.name })),
-      payments: all('SELECT reference, amount, provider, status, created, paid_at, channel FROM payments WHERE invoice_id=? ORDER BY created DESC', inv.id)
+      payments: all('SELECT reference, amount, provider, status, created, paid_at, channel, payer, sent_on, note, reason, reviewed_at, receipt IS NOT NULL hasReceipt FROM payments WHERE invoice_id=? ORDER BY created DESC', inv.id)
+        .map(p => Object.assign(p, { hasReceipt: !!p.hasReceipt }))
     };
   }
 
-  const listRows = rows => rows.map(i => Object.assign(i, { carried: one("SELECT COUNT(*) n FROM invoice_items WHERE invoice_id=? AND kind='carry'", i.id).n }));
+  const listRows = rows => rows.map(i => {
+    const p = i.status === 'Paid' ? null : pendingReceipt(i.id), r = i.status === 'Paid' || p ? null : lastRejected(i.id);
+    return Object.assign(i, {
+      carried: one("SELECT COUNT(*) n FROM invoice_items WHERE invoice_id=? AND kind='carry'", i.id).n,
+      checking: !!p, rejected: r && r.reason ? r.reason : null
+    });
+  });
 
   // What a school would pay now, per term and per session (shown on the school's Billing page)
   function pricing(sid) {
@@ -159,7 +184,7 @@ module.exports = function createBilling(ctx) {
 
   /* ---------- grace period, banner, suspension ---------- */
   function pastGrace(sid, date = today(), cfg = getSettings()) {
-    return unpaidOf(sid).some(i => date > addDays(i.due, cfg.graceDays));
+    return unpaidOf(sid).some(i => date > addDays(i.due, cfg.graceDays) && !pendingReceipt(i.id));
   }
 
   /* ---------- free trial ---------- */
@@ -183,6 +208,7 @@ module.exports = function createBilling(ctx) {
     all("SELECT * FROM schools WHERE status='Trial' AND trial_ends IS NOT NULL").forEach(s => {
       const left = daysFromTo(date, s.trial_ends), to = adminEmails(s.id);
       if (left <= 0) {
+        if (unpaidOf(s.id).some(i => pendingReceipt(i.id))) return; // paid by transfer, waiting for the Super Admin to confirm
         let inv = unpaidOf(s.id)[0] || null;
         if (!inv) { const r = buildInvoice(s, Object.assign({}, cfg, { dueDays: 0 }), { date, source: 'trial' }); if (!r.skip) inv = one('SELECT * FROM invoices WHERE id=?', r.id); }
         run("UPDATE schools SET status='Suspended', suspended_reason='trial' WHERE id=?", s.id);
@@ -212,8 +238,13 @@ module.exports = function createBilling(ctx) {
         title: left === 0 ? 'Your free trial ends today' : `Free trial: ${left} day${left === 1 ? '' : 's'} left`,
         message: `Your free trial ends on ${niceDate(tr.endsOn)}. After that, access pauses until your first payment. Activate now to avoid any interruption.` };
     }
-    const cfg = getSettings(), inv = unpaidOf(sid)[0];
-    if (!inv) return null;
+    const cfg = getSettings(), unpaid = unpaidOf(sid), inv = unpaid.find(i => !pendingReceipt(i.id));
+    if (!inv) {
+      const waiting = unpaid[0];
+      return waiting ? { level: 'info', checking: true, invoiceId: waiting.id, amount: waiting.amount, due: waiting.due,
+        title: `We're checking your payment for ${waiting.id}`,
+        message: 'Thank you. Your receipt was received and SIS is confirming the transfer. You will get an email as soon as it is confirmed.' } : null;
+    }
     const amt = naira(inv.amount), graceEnd = addDays(inv.due, cfg.graceDays), base = { invoiceId: inv.id, amount: inv.amount, due: inv.due };
     if (date <= inv.due) {
       const left = daysFromTo(date, inv.due);
@@ -277,7 +308,7 @@ module.exports = function createBilling(ctx) {
       lead = `Invoice ${inv.id} was due on ${inv.due} and is now ${offset} day${offset === 1 ? '' : 's'} overdue.` +
         (cfg.graceAction === 'suspend' && offset <= cfg.graceDays ? ` To avoid suspension of your school's access, please pay by ${graceEnd}.` : '');
     }
-    return { subject, body: `Hello,\n\n${lead}\n\nSchool: ${s.name}\nTerm: ${inv.term}\nAmount: ${amt}\n\nPay online on the Billing page:\n${link}\n\nThank you.` };
+    return { subject, body: `Hello,\n\n${lead}\n\nSchool: ${s.name}\nTerm: ${inv.term}\nAmount: ${amt}\n\nPay on the Billing page (bank details are shown when you click Pay now):\n${link}\n\nThank you.` };
   }
   function sendReminder(inv, offset) {
     const s = school(inv.school_id), msg = reminderText(inv, s, offset, getSettings()), to = adminEmails(inv.school_id);
@@ -300,7 +331,7 @@ module.exports = function createBilling(ctx) {
 
     // 2. Reminders (each one is sent once; a missed day is caught up within 2 days, older ones are skipped)
     all("SELECT * FROM invoices WHERE status IN ('Due','Overdue')").forEach(inv => {
-      const s = school(inv.school_id); if (!s) return;
+      const s = school(inv.school_id); if (!s || pendingReceipt(inv.id)) return;
       const reached = cfg.reminders.filter(o => addDays(inv.due, o) <= date);
       if (!reached.length) return;
       const latest = reached[reached.length - 1];
@@ -314,7 +345,7 @@ module.exports = function createBilling(ctx) {
     // 3. Grace period over: suspend (if chosen). With 'banner', the warning banner keeps showing instead.
     if (cfg.graceAction === 'suspend') {
       all("SELECT * FROM schools WHERE status<>'Suspended'").forEach(s => {
-        const inv = unpaidOf(s.id).find(i => date > addDays(i.due, cfg.graceDays));
+        const inv = unpaidOf(s.id).find(i => date > addDays(i.due, cfg.graceDays) && !pendingReceipt(i.id));
         if (inv) { sends.push(...suspendForBilling(s, inv)); summary.suspended++; }
       });
     }
@@ -372,7 +403,9 @@ module.exports = function createBilling(ctx) {
   const superBundle = () => ({
     billingTotals: billingTotals(),
     billingSettings: getSettings(),
-    paystackEnabled: !!paystackKey()
+    paystackEnabled: !!paystackKey(),
+    bank: getBank(),
+    pendingReceipts: one("SELECT COUNT(*) n FROM payments WHERE provider='Bank transfer' AND status='Pending'").n
   });
   // Invoices in pages: ?q= (invoice, school or term) &status= &page= &size= (size=all for CSV export)
   function invoicePage(f = {}) {
@@ -392,7 +425,8 @@ module.exports = function createBilling(ctx) {
     billingAlert: schoolAlert(sid),
     billingSettings: (({ graceDays, graceAction }) => ({ graceDays, graceAction }))(getSettings()),
     paystackEnabled: !!paystackKey(),
-    devPayments: DEV_MODE && !paystackKey(),
+    bank: bankReady() ? getBank() : null,
+    devPayments: DEV_MODE && !paystackKey() && !bankReady(),
     pricing: pricing(sid),
     trial: trialInfo(school(sid)),
     lockReason: school(sid).status === 'Suspended' ? school(sid).suspended_reason : null
@@ -467,13 +501,102 @@ module.exports = function createBilling(ctx) {
   });
   route('POST', '/api/billing/run', SUPER, async () => ({ ok: true, summary: await runDaily({ force: true }) }));
 
-  // School Admin: pay an invoice online
+
+  /* ---------- bank transfer with receipt ---------- */
+  const fmtDate = d => (/^\d{4}-\d{2}-\d{2}$/.test(d || '') ? niceDate(d) : d || '');
+  // Super Admin: the account schools pay into
+  route('PUT', '/api/billing/bank', SUPER, ({ user, body }) => {
+    const e = {}, v = {
+      bankName: str(body.bankName, 60), accountName: str(body.accountName, 100),
+      accountNumber: String(body.accountNumber || '').replace(/\s+/g, ''), instructions: str(body.instructions, 300)
+    };
+    const any = v.bankName || v.accountName || v.accountNumber;
+    if (any) {
+      if (!v.bankName) e.bankName = 'Enter the bank name.';
+      if (!v.accountName) e.accountName = 'Enter the account name.';
+      if (!/^\d{10}$/.test(v.accountNumber)) e.accountNumber = 'Enter the 10-digit account number.';
+    }
+    if (Object.keys(e).length) fail(400, 'Please fix the highlighted fields.', { fields: e });
+    run("INSERT INTO platform_settings(key,value) VALUES('bank',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value", JSON.stringify(v));
+    audit(user, any ? `Updated bank account for school payments: ${v.bankName}, ${v.accountName}, ending ${v.accountNumber.slice(-4)}` : 'Removed the bank account for school payments', null);
+    return { ok: true, bank: getBank() };
+  });
+
+  // School Admin: send the transfer receipt for an invoice
+  route('POST', '/api/billing/invoices/:id/receipt', ['admin'], async ({ user, params, body }) => {
+    const inv = ownInvoice(user, params.id);
+    if (inv.status === 'Paid') fail(400, 'This invoice is already paid.');
+    if (!bankReady()) fail(400, 'Bank transfer is not set up yet. Please contact SIS support.');
+    const e = {}, payer = str(body.payer, 100), sentOn = str(body.sentOn, 10), note = str(body.note, 300);
+    if (!payer) e.payer = 'Enter the name on the account that sent the money.';
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(sentOn) || sentOn > today()) e.sentOn = 'Choose the day you made the transfer.';
+    const file = typeof body.receipt === 'string' && body.receipt.startsWith('data:') ? storage.saveDataUrl(body.receipt, 'receipts') : null;
+    if (!file) e.receipt = 'Upload a photo, screenshot or PDF of the receipt (under 3 MB).';
+    if (Object.keys(e).length) fail(400, 'Please fix the highlighted fields.', { fields: e });
+    const old = pendingReceipt(inv.id);
+    const reference = `BANK-${inv.id}-${crypto.randomBytes(4).toString('hex')}`, s = school(inv.school_id);
+    tx(() => {
+      if (old) run("UPDATE payments SET status='Replaced' WHERE reference=?", old.reference); // a newer receipt replaces one still waiting
+      run("INSERT INTO payments(reference,invoice_id,school_id,amount,provider,status,created,receipt,payer,sent_on,note) VALUES(?,?,?,?,'Bank transfer','Pending',?,?,?,?,?)",
+        reference, inv.id, inv.school_id, inv.amount, nowIso(), file, payer, sentOn, note || null);
+    });
+    audit(user, `Sent a bank transfer receipt for invoice ${inv.id} (${naira(inv.amount)}, from ${payer}, ${sentOn})`);
+    const msg = `Hello,\n\n${s.name} has sent a bank transfer receipt.\n\nInvoice: ${inv.id} (${inv.term})\nAmount due: ${naira(inv.amount)}\nSent from: ${payer}\nTransfer date: ${fmtDate(sentOn)}${note ? `\nNote: ${note}` : ''}\n\nCheck that the money is in your bank account, then confirm or reject it on the Billing page:\n${PUBLIC_URL}/#billing`;
+    await Promise.all(superEmails().map(to => sendMessage('email', to, `Payment to confirm: ${s.name}, ${naira(inv.amount)}`, msg)));
+    return { ok: true, reference };
+  });
+
+  // Super Admin (any school) or School Admin (own school): open a receipt
+  route('GET', '/api/billing/receipts/:ref', ['super', 'admin'], ({ user, params }) => {
+    const p = one('SELECT * FROM payments WHERE reference=?', decodeURIComponent(String(params.ref)));
+    if (!p || !p.receipt || (user.role !== 'super' && p.school_id !== user.school_id)) fail(404, 'Receipt not found.');
+    const file = storage.receiptFile(p.receipt) || fail(404, 'Receipt not found.');
+    const ext = file.split('.').pop();
+    return { __download: { path: file, name: `receipt-${p.invoice_id}.${ext}`, type: storage.MIME[ext] } };
+  });
+
+  // Super Admin: receipts waiting to be checked
+  route('GET', '/api/super/receipts', SUPER, () => ({
+    rows: all(`SELECT p.reference, p.invoice_id, p.school_id, p.amount, p.payer, p.sent_on, p.note, p.created, s.name school, i.term, i.amount due_amount, i.status invoice_status
+      FROM payments p JOIN schools s ON s.id=p.school_id JOIN invoices i ON i.id=p.invoice_id
+      WHERE p.provider='Bank transfer' AND p.status='Pending' ORDER BY p.created`)
+  }));
+  const pendingByRef = ref => {
+    const p = one('SELECT * FROM payments WHERE reference=?', decodeURIComponent(String(ref)));
+    if (!p || p.provider !== 'Bank transfer') fail(404, 'Receipt not found.');
+    if (p.status !== 'Pending') fail(400, p.status === 'Success' ? 'This payment is already confirmed.' : 'This receipt was already handled.');
+    return p;
+  };
+  // Super Admin: the money is in the bank. Invoice becomes Paid and the school is (re)activated.
+  route('POST', '/api/billing/receipts/:ref/confirm', SUPER, async ({ user, params }) => {
+    const p = pendingByRef(params.ref), inv = one('SELECT * FROM invoices WHERE id=?', p.invoice_id), s = school(p.school_id);
+    run("UPDATE payments SET status='Success', paid_at=?, channel='transfer', reviewed_by=?, reviewed_at=? WHERE reference=?", nowIso(), user.email, nowIso(), p.reference);
+    if (inv.status !== 'Paid') markPaid(inv, 'Bank transfer', p.reference, user);
+    const active = school(p.school_id).status === 'Active' ? '\n\nYour school is active and everyone can sign in as usual.' : '';
+    const body = `Hello,\n\nWe have received your payment of ${naira(inv.amount)} for invoice ${inv.id} (${inv.term}). Thank you.${active}\n\nYou can see the paid invoice on the Billing page:\n${PUBLIC_URL}/#billing`;
+    await Promise.all(adminEmails(p.school_id).map(to => sendMessage('email', to, `Payment received: invoice ${inv.id}`, body)));
+    return { ok: true, school: s.name, invoiceId: inv.id, status: school(p.school_id).status };
+  });
+  // Super Admin: the money did not arrive (or the receipt is wrong). The school sees the reason and can send another.
+  route('POST', '/api/billing/receipts/:ref/reject', SUPER, async ({ user, params, body }) => {
+    const p = pendingByRef(params.ref), reason = str(body.reason, 300);
+    if (!reason) fail(400, 'Tell the school why, so they can fix it.', { fields: { reason: 'Enter a reason.' } });
+    const inv = one('SELECT * FROM invoices WHERE id=?', p.invoice_id), s = school(p.school_id);
+    run("UPDATE payments SET status='Rejected', reason=?, reviewed_by=?, reviewed_at=? WHERE reference=?", reason, user.email, nowIso(), p.reference);
+    audit(user, `Rejected bank transfer receipt for invoice ${inv.id} from ${s.name}: ${reason}`, p.school_id);
+    const msg = `Hello,\n\nWe could not confirm your bank transfer for invoice ${inv.id} (${naira(inv.amount)}).\n\nReason: ${reason}\n\nPlease check and send the receipt again from the Billing page, or reply through SIS support if you need help:\n${PUBLIC_URL}/#billing`;
+    await Promise.all(adminEmails(p.school_id).map(to => sendMessage('email', to, `Payment not confirmed: invoice ${inv.id}`, msg)));
+    return { ok: true };
+  });
+
+  // School Admin: pay an invoice (bank details, or Paystack checkout when a key is set)
   route('POST', '/api/billing/invoices/:id/pay', ['admin'], async ({ user, params }) => {
     const inv = ownInvoice(user, params.id);
     if (inv.status === 'Paid') fail(400, 'This invoice is already paid.');
     if (!paystackKey()) {
+      if (bankReady()) return { bank: getBank() };
       if (DEV_MODE) return { simulate: true };
-      fail(503, 'Online payment is not set up yet. Please pay by bank transfer and contact SIS support.');
+      fail(503, 'Payment details are not set up yet. Please contact SIS support.');
     }
     const reference = `SIS-${inv.id}-${crypto.randomBytes(6).toString('hex')}`;
     run("INSERT INTO payments(reference,invoice_id,school_id,amount,provider,status,created) VALUES(?,?,?,?,'Paystack','Pending',?)", reference, inv.id, inv.school_id, inv.amount, nowIso());
@@ -503,7 +626,7 @@ module.exports = function createBilling(ctx) {
   });
   // Dev mode only (no Paystack key): simulate a successful payment so the whole flow can be tried locally
   route('POST', '/api/billing/invoices/:id/simulate', ['admin'], ({ user, params }) => {
-    if (!DEV_MODE || paystackKey()) fail(404, 'Not found.');
+    if (!DEV_MODE || paystackKey() || bankReady()) fail(404, 'Not found.');
     const inv = ownInvoice(user, params.id);
     if (inv.status === 'Paid') fail(400, 'This invoice is already paid.');
     const reference = `DEV-${inv.id}-${crypto.randomBytes(4).toString('hex')}`;

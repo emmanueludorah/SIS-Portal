@@ -1567,4 +1567,81 @@ describe('SIS full-stack integration', () => {
     const od = (await req('GET', '/api/data', undefined, await loginAs(oldAdmin.email))).json;
     assert.ok(Object.values(od.school.alertChannels).every(c => !c.sms && c.email), JSON.stringify(od.school.alertChannels));
   });
+  it('bank transfer: Pay now shows the bank account, the school sends a receipt, the Super Admin confirms or rejects', async () => {
+    const billing = server.billing, superCookie = await loginAs('super@sis.app'), admin = await loginAs('admin@greenfield.sch');
+    const today = dbm.ymd(new Date());
+    dbm.run("INSERT INTO invoices(id,school_id,amount,due,status,term,created) VALUES('INV-90001',1,250000,?,'Due','Test term',?)", billing.addDays(today, 5), today);
+    const png = 'data:image/png;base64,' + Buffer.from('89504e470d0a1a0a0000000d4948445200000001000000010806000000' + '1f15c4890000000d49444154789c6360000002000154a24f5d0000000049454e44ae426082', 'hex').toString('base64');
+
+    // No bank account yet: dev mode falls back to the simulator, and receipts are refused
+    assert.equal((await req('PUT', '/api/billing/bank', { bankName: '', accountName: '', accountNumber: '' }, superCookie)).status, 200);
+    const p0 = await req('POST', '/api/billing/invoices/INV-90001/pay', {}, admin); assert.equal(p0.json.simulate, true, p0.text);
+    assert.equal((await req('POST', '/api/billing/invoices/INV-90001/receipt', { receipt: png, payer: 'Greenfield Ltd', sentOn: today }, admin)).status, 400);
+
+    // Super Admin adds the account (10-digit number required); only the Super Admin can
+    assert.equal((await req('PUT', '/api/billing/bank', { bankName: 'GTBank', accountName: 'Nexora Ltd', accountNumber: '01234' }, superCookie)).json.fields.accountNumber.length > 0, true);
+    assert.equal((await req('PUT', '/api/billing/bank', { bankName: 'GTBank', accountName: 'Nexora Ltd', accountNumber: '0123456789' }, admin)).status, 403);
+    assert.equal((await req('PUT', '/api/billing/bank', { bankName: 'GTBank', accountName: 'Nexora Ltd', accountNumber: '0123 456 789' }, superCookie)).status, 200);
+    let d = (await req('GET', '/api/data', undefined, admin)).json;
+    assert.equal(d.bank.accountNumber, '0123456789');
+    assert.equal(d.devPayments, false);
+    const pay = await req('POST', '/api/billing/invoices/INV-90001/pay', {}, admin);
+    assert.equal(pay.json.bank.bankName, 'GTBank');
+    assert.equal((await req('POST', '/api/billing/invoices/INV-90001/simulate', {}, admin)).status, 404);
+
+    // Receipt checks: file, payer and date are required; a future date is refused; a PDF or image is accepted
+    const bad = await req('POST', '/api/billing/invoices/INV-90001/receipt', { receipt: 'data:text/plain;base64,aGk=', payer: '', sentOn: billing.addDays(today, 2) }, admin);
+    assert.equal(bad.status, 400);
+    assert.deepEqual(Object.keys(bad.json.fields).sort(), ['payer', 'receipt', 'sentOn']);
+    const outBefore = dbm.one('SELECT COALESCE(MAX(id),0) m FROM outbox').m;
+    const sent = await req('POST', '/api/billing/invoices/INV-90001/receipt', { receipt: png, payer: 'Greenfield Ltd', sentOn: today, note: 'Paid from GTB' }, admin);
+    assert.equal(sent.status, 200);
+    assert.ok(dbm.one("SELECT 1 FROM outbox WHERE id>? AND to_addr='super@sis.app' AND subject LIKE 'Payment to confirm:%'", outBefore));
+    d = (await req('GET', '/api/data', undefined, admin)).json;
+    const row = d.invoices.find(i => i.id === 'INV-90001');
+    assert.equal(row.checking, true);
+
+    // The receipt is private: not on the public /uploads path, only through the signed-in route (own school or Super Admin)
+    const pRow = dbm.one('SELECT receipt FROM payments WHERE reference=?', sent.json.reference);
+    assert.ok(pRow.receipt.startsWith('/uploads/receipts/'));
+    assert.equal((await req('GET', pRow.receipt)).status, 404);
+    assert.equal((await req('GET', `/api/billing/receipts/${sent.json.reference}`, undefined, admin)).status, 200);
+    assert.equal((await req('GET', `/api/billing/receipts/${sent.json.reference}`, undefined, superCookie)).headers.get('content-type'), 'image/png');
+    const otherAdmin = dbm.one("SELECT email FROM users WHERE role='admin' AND status='Active' AND school_id<>1 LIMIT 1");
+    if (otherAdmin) assert.equal((await req('GET', `/api/billing/receipts/${sent.json.reference}`, undefined, await loginAs(otherAdmin.email))).status, 404);
+
+    // While the receipt waits: no reminders and no suspension for that invoice
+    await req('PUT', '/api/billing/settings', { dueDays: 30, graceDays: 0, reminders: [-3, 0, 3], graceAction: 'suspend' }, superCookie);
+    await billing.runDaily({ date: billing.addDays(today, 8), force: true });
+    assert.equal(dbm.one('SELECT status FROM schools WHERE id=1').status, 'Active');
+    assert.equal(dbm.one("SELECT COUNT(*) n FROM outbox WHERE subject LIKE '%INV-90001%' AND subject NOT LIKE 'Payment to confirm%'").n, 0);
+    assert.equal(billing.schoolAlert(1, billing.addDays(today, 8)).checking, true);
+
+    // Super Admin rejects (reason required) -> the school sees the reason and can send again
+    const list = await req('GET', '/api/super/receipts', undefined, superCookie);
+    assert.ok(list.json.rows.some(r => r.reference === sent.json.reference && r.payer === 'Greenfield Ltd'));
+    assert.equal((await req('POST', `/api/billing/receipts/${sent.json.reference}/reject`, { reason: '' }, superCookie)).status, 400);
+    assert.equal((await req('POST', `/api/billing/receipts/${sent.json.reference}/reject`, { reason: 'Not in our account yet' }, superCookie)).status, 200);
+    d = (await req('GET', '/api/data', undefined, admin)).json;
+    assert.equal(d.invoices.find(i => i.id === 'INV-90001').rejected, 'Not in our account yet');
+    assert.equal((await req('POST', `/api/billing/receipts/${sent.json.reference}/confirm`, {}, superCookie)).status, 400);
+
+    // Second receipt, then confirm -> invoice Paid, the school is emailed
+    const again = await req('POST', '/api/billing/invoices/INV-90001/receipt', { receipt: png, payer: 'Greenfield Ltd', sentOn: today }, admin);
+    assert.equal(again.status, 200);
+    assert.equal((await req('POST', `/api/billing/receipts/${again.json.reference}/confirm`, {}, admin)).status, 403);
+    const ok = await req('POST', `/api/billing/receipts/${again.json.reference}/confirm`, {}, superCookie);
+    assert.equal(ok.status, 200);
+    const inv = dbm.one("SELECT status, paid_via FROM invoices WHERE id='INV-90001'");
+    assert.deepEqual([inv.status, inv.paid_via], ['Paid', 'Bank transfer']);
+    assert.ok(dbm.one("SELECT 1 FROM outbox WHERE subject='Payment received: invoice INV-90001'"));
+    const detail = await req('GET', '/api/invoices/INV-90001', undefined, admin);
+    assert.deepEqual(detail.json.payments.map(p => p.status), ['Success', 'Rejected']);
+    assert.equal(detail.json.payments[0].hasReceipt, true);
+    assert.equal((await req('POST', '/api/billing/invoices/INV-90001/receipt', { receipt: png, payer: 'X', sentOn: today }, admin)).status, 400);
+
+    // Clean up for other tests
+    await req('PUT', '/api/billing/bank', { bankName: '', accountName: '', accountNumber: '' }, superCookie);
+    await req('PUT', '/api/billing/settings', { dueDays: 14, graceDays: 7, reminders: [-3, 0, 3], graceAction: 'banner' }, superCookie);
+  });
 });

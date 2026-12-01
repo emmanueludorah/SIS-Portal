@@ -106,5 +106,10 @@ module.exports = function addDemoExtras({ one, run, tx, ymd, hhmm }) {
         label, id, `${name.split(' ')[0]} is a cheerful child who loves songs and stories, and is learning to share with friends.`,
         'A lovely term. Keep reading together at home.', iso(now)));
     }
+    // Sample bank details so visitors can see the Pay now screen (clearly not a real account)
+    run("INSERT OR IGNORE INTO platform_settings(key,value) VALUES('bank',?)", JSON.stringify({
+      bankName: 'Sample Bank (demo only)', accountName: 'SIS Demo, do not pay', accountNumber: '0000000000',
+      instructions: 'This is the demo site. No real payment is needed.'
+    }));
   });
 };

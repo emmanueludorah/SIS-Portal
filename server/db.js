@@ -204,6 +204,7 @@ CREATE TABLE IF NOT EXISTS platform_settings(key TEXT PRIMARY KEY, value TEXT NO
 CREATE INDEX IF NOT EXISTS ix_items_invoice ON invoice_items(invoice_id);
 CREATE INDEX IF NOT EXISTS ix_items_term ON invoice_items(term_id, student_id);
 `);
+ensureCols('payments', [['receipt', 'TEXT'], ['payer', 'TEXT'], ['sent_on', 'TEXT'], ['note', 'TEXT'], ['reviewed_by', 'TEXT'], ['reviewed_at', 'TEXT'], ['reason', 'TEXT']]); // bank transfer receipts
 ensureCols('invoices', [
   ['term_id', 'INTEGER'], ['created', 'TEXT'], ['students', 'INTEGER'], ['paid_at', 'TEXT'], ['paid_via', 'TEXT']
 ]);
