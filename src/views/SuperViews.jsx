@@ -23,6 +23,7 @@ import {
 import { LinkModal } from '../components/LinkModal';
 import { BillingSettingsCard, InvoiceModal } from './BillingViews';
 import { fetchAll, usePaged } from '../lib/usePaged';
+import { BackupsCard, ExportDataButton } from '../components/DataTools';
 
 export const SUPER_NAV = [
   ['overview', 'Overview'],
@@ -115,7 +116,7 @@ export function SuperViews({ screen, data, onNav, onReload, onToast }) {
 
     const confirmDeleteSchool = s => setConfirm({
       title: `Delete ${s.name}?`,
-      msg: `Permanently delete ${s.name}, along with its ${plural(s.students, 'student')}, ${plural(s.staff, 'staff account')}, attendance logs, results, CBT exams, and invoices. This cannot be undone.`,
+      msg: `Permanently delete ${s.name}, along with its ${plural(s.students, 'student')}, ${plural(s.staff, 'staff account')}, attendance logs, results, CBT exams, and invoices. This cannot be undone. If the school asked for a copy, export its data first (View → Export all data).`,
       label: 'Delete school permanently',
       tone: 'danger',
       run: () => runConfirm(async () => {
@@ -280,7 +281,8 @@ export function SuperViews({ screen, data, onNav, onReload, onToast }) {
                   ['Status', <Chip key="st" label={viewSchool.status} />]
                 ]}
               />
-              <div className="flex justify-end">
+              <div className="flex justify-between gap-3 flex-wrap">
+                <ExportDataButton url={`/api/super/schools/${viewSchool.id}/export`} onToast={onToast} variant="secondary" label="Export all data" />
                 <Button variant="secondary" onClick={() => setViewSchool(null)}>Close</Button>
               </div>
             </>
@@ -728,6 +730,7 @@ export function SuperViews({ screen, data, onNav, onReload, onToast }) {
                 </AlertBox>
               ) : null}
             </Card>
+            <BackupsCard onToast={onToast} />
           </>
         )}
       </>

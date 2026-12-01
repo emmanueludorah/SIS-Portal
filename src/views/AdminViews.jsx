@@ -27,6 +27,7 @@ import { StudentImportModal } from './StudentImportModal';
 import { ParentLinksModal } from './ParentLinksModal';
 import { SchoolCalendar } from '../components/SchoolCalendar';
 import { ScoreSetupCard } from '../components/ScoreSetupCard';
+import { ExportDataCard } from '../components/DataTools';
 
 export const ADMIN_NAV = [
   ['dashboard', 'Dashboard'], ['students', 'Students'], ['staff', 'Staff'],
@@ -2306,9 +2307,9 @@ export function AdminViews({ screen, data, onNav, onReload, onToast }) {
 
   return (
     <>
-      <PageHead title="Settings" sub="School profile, term dates, gate windows and notifications" />
+      <PageHead title="Settings" sub="School profile, term dates, gate windows, notifications and your data" />
       <Tabs
-        items={[['school', 'School profile'], ['session', 'Academic session'], ['attendance', 'Attendance windows'], ['templates', 'Notifications']]}
+        items={[['school', 'School profile'], ['session', 'Academic session'], ['attendance', 'Attendance windows'], ['templates', 'Notifications'], ['data', 'Your data']]}
         active={setTab}
         onChange={setSetTab}
       />
@@ -2473,6 +2474,8 @@ export function AdminViews({ screen, data, onNav, onReload, onToast }) {
           />
           <div><Button onClick={saveSchool} disabled={busy}>{busy ? 'Saving…' : 'Save changes'}</Button></div>
         </Card>
+      ) : setTab === 'data' ? (
+        <ExportDataCard onToast={onToast} />
       ) : setTab === 'session' ? (
         <Card title={`${(curTerm || data.terms[data.terms.length - 1] || {}).session || 'Academic'} session`}>
           {/* Current term picker */}

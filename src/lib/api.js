@@ -48,6 +48,22 @@ export async function api(method, url, body) {
 
 export const enc = encodeURIComponent;
 
+// Download a file the server builds (exports, backups). Errors come back as JSON and are thrown like api().
+export async function downloadFile(url) {
+  const res = await fetch(url, { credentials: 'same-origin' });
+  if (!res.ok) {
+    let data = {};
+    try { data = await res.json(); } catch { /* not JSON */ }
+    if (res.status === 401 && sessionExpiredHandler) sessionExpiredHandler();
+    throw new ApiError(res.status, data);
+  }
+  const name = (/filename="([^"]+)"/.exec(res.headers.get('content-disposition') || '') || [])[1] || 'download';
+  const blob = await res.blob(), href = URL.createObjectURL(blob), a = document.createElement('a');
+  a.href = href; a.download = name; document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(href), 60000);
+  return { name, size: blob.size };
+}
+
 export function downloadCsv(name, rows) {
   const csv = rows
     .map(r =>

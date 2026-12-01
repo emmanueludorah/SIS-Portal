@@ -134,6 +134,19 @@ So big schools never type student profiles by hand:
 
 Links last 30 days and can be reopened to correct mistakes. Sending a new link to a student cancels the old one.
 
+## Export and backups
+
+- **Export all school data:** School Admin → Settings → Your data, or Super Admin → Schools → View → Export all data.
+  Downloads one ZIP: an Excel workbook (Students first, in the same columns as the Excel student import, then staff, classes,
+  attendance, scores, report comments, safe pick-up, CBT, messages, invoices…) and the school's photos. Allowed even while a
+  school is locked for an unpaid invoice.
+- **Nightly backups:** on the live site (`NODE_ENV=production`, not the demo) SIS saves a copy of the database every night after
+  02:00 to `backups/` next to the database (e.g. `/data/backups`), keeping the last 14. Turn on elsewhere with `BACKUPS=1`;
+  change the folder with `BACKUP_DIR`.
+- **Full backup:** Super Admin → Service health → Download full backup: the database plus every uploaded photo, as one ZIP.
+  Keep a recent copy off the server (your computer or Google Drive). To restore, stop SIS, put `sis.db` where `SIS_DB` points
+  and the `uploads` folder next to it, then start SIS.
+
 ## Public demo site
 
 Run a second copy of SIS with `DEMO_SITE=1` (and `NODE_ENV=production`, no volume needed). It fills itself with the
