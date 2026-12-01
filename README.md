@@ -225,12 +225,15 @@ Schools pay their plan price for each active student, **once per term** or **onc
 - When a school is suspended for an unpaid invoice, teachers and students cannot sign in, but School Admins can still sign in to the Billing page and pay. Access is restored automatically once the payment is confirmed.
 - Due period (e.g. 14 or 30 days), grace period, reminder days and the grace action are set in **Super Admin → Billing → Billing automation**.
 
-### Changing plans
+### Free trial and changing plans
 
-- **Moving to a cheaper plan**, changing during the **free trial**, or changing **before the current term is invoiced**: applies straight away. The next invoice uses the new price.
-- **Upgrading after the current term is invoiced**: SIS makes an **upgrade invoice** for a share of the price difference for the rest of the term (default **50%**, set in **Billing automation → Upgrading mid-term**). Schools paying per session also pay the full difference for later terms already on their session invoice. The school stays on its plan until the upgrade invoice is paid; when you confirm the receipt (or mark it paid), the new plan turns on and the school is emailed.
-  - Example: 1,240 students, Standard (₦2,000) → Premium (₦2,500): 50% × ₦500 × 1,240 = **₦310,000**.
-- An unpaid upgrade invoice never triggers reminders, overdue status or suspension. The school can cancel it, and it lapses by itself when the term ends.
+Nothing is free after the free trial, and a higher plan never turns on until its payment is confirmed.
+
+- **Free trial ends**: access stops straight away for teachers and students. No invoice is made automatically. The School Admin signs in, sees **Choose your plan**, picks Basic, Standard or Premium and pays that plan's price (per term or per session, with the usual discounts). When the payment is confirmed, the school becomes **Active on the plan it paid for**. A school can also do this before the trial ends; a new choice replaces an unpaid one.
+- **Upgrading (active school)**: costs **80% of the new plan's price** for each active student (setting: **Billing automation → Upgrade price**). Schools that paid for the whole session also pay the full difference for later terms already paid at the old price. The school stays on its plan until the payment is confirmed; then the new plan turns on and the school is emailed.
+  - Example: 1,240 students moving to Premium (₦2,500): 80% × ₦2,500 × 1,240 = **₦2,480,000**.
+- **Moving to a cheaper plan**: applies straight away; the next invoice uses the lower price.
+- An unpaid upgrade never triggers reminders, overdue status or suspension. The school can cancel it, and it lapses when the term ends.
 - The Super Admin can still change any school's plan directly (Schools → school → Plan); that applies straight away.
 
 ### Bank transfer payments (default)

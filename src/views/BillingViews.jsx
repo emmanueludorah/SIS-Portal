@@ -30,22 +30,27 @@ function daysUntil(iso) {
 /* Big promo-style banner for payment reminders and the free trial.
    States: trial (info / warn), payment due soon (warn), overdue (bad). */
 // Choose Basic, Standard or Premium.
-// Cheaper plan, free trial or a term not billed yet: changes straight away (the next invoice uses the new price).
-// Higher plan after the term is billed: an upgrade invoice for part of the difference; the plan changes once it is paid.
+// Free trial (or trial ended): pick the plan to pay for; it turns on once the payment is confirmed.
+// Active school, higher plan: pay upgradePct% of the new plan's price first; it turns on once the payment is confirmed.
+// Active school, cheaper plan: straight away (the next invoice uses the lower price).
 function PlanCard({ data, onReload, onToast, onPay }) {
   const cur = data.school?.plan || 'Standard';
   const students = data.pricing?.students || 0;
+  const trialMode = !!data.trial || data.lockReason === 'trial';
+  const session = data.pricing?.cycle === 'session';
   const up = data.upgrade;
+  const pct = data.upgradePct ?? 80;
   const [pick, setPick] = useState(null);
   const [quote, setQuote] = useState(null);
   const [busy, setBusy] = useState(false);
   const rank = n => PLAN_LIST.findIndex(p => p.name === n);
-  const losing = pick && rank(pick.name) < rank(cur)
+  const firstBill = name => { const c = data.pricing?.plans?.[name]; return c ? (session ? c.perSession : c.perTerm) : 0; };
+  const losing = pick && !trialMode && rank(pick.name) < rank(cur)
     ? PLAN_LIST.slice(rank(pick.name) + 1, rank(cur) + 1).flatMap(p => p.features.filter(f => !f.startsWith('Everything')))
     : [];
   const choose = async p => {
     setQuote(null);
-    if (rank(p.name) > rank(cur)) {
+    if (!trialMode && rank(p.name) > rank(cur)) {
       try { setQuote(await api('GET', `/api/billing/upgrade-quote?plan=${enc(p.name)}`)); }
       catch (e) { onToast(e.message); return; }
     }
@@ -54,6 +59,13 @@ function PlanCard({ data, onReload, onToast, onPay }) {
   const go = async () => {
     setBusy(true);
     try {
+      if (trialMode) {
+        const r = await api('POST', '/api/billing/activate', { plan: pick.name });
+        setPick(null);
+        await onReload();
+        onPay(r.invoice);
+        return;
+      }
       const r = await api('POST', '/api/billing/plan', { plan: pick.name });
       setPick(null);
       await onReload();
@@ -68,29 +80,50 @@ function PlanCard({ data, onReload, onToast, onPay }) {
     try { await api('DELETE', '/api/billing/upgrade'); await onReload(); onToast('Upgrade cancelled. You stay on your current plan.'); }
     catch (e) { onToast(e.message); } finally { setBusy(false); }
   };
-  const paid = quote && !quote.instant;
+  const paidUpgrade = quote && !quote.instant && !quote.trial;
+  let msg = '', label = '';
+  if (pick && trialMode) {
+    msg = students
+      ? `Pay ${naira(firstBill(pick.name))} for ${students.toLocaleString('en-NG')} students (${session ? 'whole session' : 'this term'}). Your school starts on ${pick.name} as soon as we confirm your payment.`
+      : 'Add or import your students first. Your price is based on the number of active students.';
+    label = `Pay for ${pick.name}`;
+  } else if (pick && losing.length) {
+    msg = `These will stop working straight away: ${losing.join(', ')}. Your data is kept, and comes back if you upgrade again.`;
+    label = `Move to ${pick.name}`;
+  } else if (pick && paidUpgrade) {
+    msg = `Upgrading costs ${quote.pct}% of the ${pick.name} price: ${naira(quote.unit)} × ${quote.students.toLocaleString('en-NG')} students = ${naira(quote.lines[0].amount)}${quote.extra ? `, plus ${naira(quote.amount - quote.lines[0].amount)} for later terms you already paid for at the ${quote.from} price` : ''}. ${pick.name} turns on once we confirm your payment. Until then you stay on ${quote.from}.`;
+    label = `Get upgrade invoice (${naira(quote.amount)})`;
+  } else if (pick) {
+    msg = `${pick.name} costs ${naira(pick.price)} per student per term. The change applies straight away and your next invoice uses the new price.`;
+    label = `Move to ${pick.name}`;
+  }
   return (
-    <Card title="Your plan">
+    <Card title={trialMode ? 'Choose your plan' : 'Your plan'}>
       {up ? (
         up.checking ? (
-          <AlertBox kind="info" label="Upgrade" title={`We're checking your payment for ${up.plan}`}>
+          <AlertBox kind="info" label={up.activation ? 'Payment' : 'Upgrade'} title={`We're checking your payment for ${up.plan}`}>
             {up.plan} turns on as soon as we confirm your transfer for {up.id} ({naira(up.amount)}). We&rsquo;ll email you.
           </AlertBox>
         ) : (
-          <AlertBox kind="warn" label="Upgrade" title={`Your move to ${up.plan} is waiting for payment`}>
-            Pay {naira(up.amount)} (invoice {up.id}) and {up.plan} turns on once we confirm it. Until then you stay on {cur}.
+          <AlertBox kind="warn" label={up.activation ? 'Payment' : 'Upgrade'} title={up.activation ? `You chose ${up.plan}: waiting for payment` : `Your move to ${up.plan} is waiting for payment`}>
+            Pay {naira(up.amount)} (invoice {up.id}) and {up.plan} turns on once we confirm it.{up.activation ? '' : ` Until then you stay on ${cur}.`}
             <span className="flex flex-wrap gap-2 mt-3">
               <Button size="sm" onClick={() => onPay({ id: up.id, amount: up.amount, term: up.term, due: up.due })}>Pay {naira(up.amount)}</Button>
-              <Button size="sm" variant="ghost" disabled={busy} onClick={cancelUpgrade}>Cancel upgrade</Button>
+              {up.activation ? null : <Button size="sm" variant="ghost" disabled={busy} onClick={cancelUpgrade}>Cancel upgrade</Button>}
             </span>
           </AlertBox>
         )
+      ) : trialMode ? (
+        <p className="text-[14px] text-[#0B2545]">
+          {data.lockReason === 'trial' ? 'Your free trial has ended. ' : 'Ready to continue after your free trial? '}
+          Choose a plan and pay for it. Your school switches to that plan as soon as we confirm your payment.
+        </p>
       ) : null}
       <div className="grid grid-cols-3 max-lg:grid-cols-1 gap-4">
         {PLAN_LIST.map(p => {
-          const on = p.name === cur, higher = rank(p.name) > rank(cur), waiting = up && up.plan === p.name;
+          const on = !trialMode && p.name === cur, higher = rank(p.name) > rank(cur), waiting = up && up.plan === p.name;
           return (
-            <div key={p.name} className={`rounded-xl border p-4 flex flex-col gap-3 ${on ? 'border-sis-blue bg-sis-tint ring-1 ring-sis-blue' : 'border-sis-border bg-white'}`}>
+            <div key={p.name} className={`rounded-xl border p-4 flex flex-col gap-3 ${on || waiting ? 'border-sis-blue bg-sis-tint ring-1 ring-sis-blue' : 'border-sis-border bg-white'}`}>
               <div className="flex items-center justify-between gap-2">
                 <b className="text-[16px] text-sis-navy">{p.name}</b>
                 {on ? <span className="text-[11px] font-extrabold uppercase tracking-[0.1em] text-sis-blue-hover">Your plan</span> : p.popular ? <span className="text-[11px] font-bold text-[#4A5C73]">Most popular</span> : null}
@@ -98,7 +131,11 @@ function PlanCard({ data, onReload, onToast, onPay }) {
               <div>
                 <span className="text-[24px] font-extrabold text-sis-navy">{naira(p.price)}</span>
                 <span className="text-[12px] text-[#4A5C73]"> per student per term</span>
-                {students ? <div className="text-[12px] text-[#4A5C73]">About {naira(p.price * students)} a term for {students.toLocaleString('en-NG')} students, before discounts</div> : null}
+                {students ? (
+                  <div className="text-[12px] text-[#4A5C73]">
+                    {trialMode ? `${naira(firstBill(p.name))} ${session ? 'for the session' : 'a term'} for your ${students.toLocaleString('en-NG')} students` : `About ${naira(p.price * students)} a term for ${students.toLocaleString('en-NG')} students, before discounts`}
+                  </div>
+                ) : null}
               </div>
               <ul className="flex flex-col gap-1.5 flex-1">
                 {p.features.map(f => <li key={f} className="flex gap-2 text-[13px] text-[#0B2545]"><Check size={15} className="mt-0.5 flex-none text-sis-blue" />{f}</li>)}
@@ -106,27 +143,26 @@ function PlanCard({ data, onReload, onToast, onPay }) {
               {on ? null : waiting ? (
                 <span className="text-[13px] font-semibold text-[#92400E]">{up.checking ? 'Checking your payment' : 'Waiting for payment'}</span>
               ) : (
-                <Button variant={higher ? 'primary' : 'secondary'} disabled={up && up.checking} onClick={() => choose(p)}>{higher ? `Upgrade to ${p.name}` : `Move to ${p.name}`}</Button>
+                <Button variant={trialMode || higher ? 'primary' : 'secondary'} disabled={up && up.checking} onClick={() => choose(p)}>
+                  {trialMode ? `Pay for ${p.name}` : higher ? `Upgrade to ${p.name}` : `Move to ${p.name}`}
+                </Button>
               )}
             </div>
           );
         })}
       </div>
       <p className="text-[12px] text-[#4A5C73] mt-3">
-        Moving to a cheaper plan applies straight away and your next invoice uses its price. Upgrading after this term&rsquo;s invoice
-        is made costs {data.upgradePct ?? 50}% of the price difference for the rest of the term; the new plan turns on once your payment is confirmed.
+        {trialMode
+          ? 'Nothing is charged until you choose a plan. After the free trial, access stops until a plan is paid for and confirmed.'
+          : `Upgrading costs ${pct}% of the new plan's price for each active student, and the new plan turns on once your payment is confirmed. Moving to a cheaper plan applies straight away; your next invoice uses its price.`}
       </p>
       <ConfirmModal
         open={!!pick}
-        title={pick ? `${rank(pick.name) > rank(cur) ? 'Upgrade' : 'Move'} to ${pick.name}?` : ''}
-        msg={pick ? (losing.length
-          ? `These will stop working straight away: ${losing.join(', ')}. Your data is kept, and comes back if you upgrade again.`
-          : paid
-            ? `Your ${quote.term} invoice is already made at the ${quote.from} price. To switch now, pay ${naira(quote.amount)}: ${quote.pct}% of the ${naira(quote.diff)} difference for ${quote.students.toLocaleString('en-NG')} students${quote.lines.length > 1 ? ', plus the full difference for later terms you have already paid for' : ''}. ${pick.name} turns on once we confirm your payment.`
-            : `${pick.name} costs ${naira(pick.price)} per student per term. The new features unlock straight away${quote && quote.reason === 'trial' ? ' (you are on your free trial)' : ''}, and your next invoice uses the new price.`) : ''}
-        label={pick ? (paid ? `Get upgrade invoice (${naira(quote.amount)})` : rank(pick.name) > rank(cur) ? `Upgrade to ${pick.name}` : `Move to ${pick.name}`) : ''}
+        title={pick ? (trialMode ? `Pay for ${pick.name}?` : `${rank(pick.name) > rank(cur) ? 'Upgrade' : 'Move'} to ${pick.name}?`) : ''}
+        msg={msg}
+        label={label}
         tone={losing.length ? 'danger' : 'primary'}
-        busy={busy}
+        busy={busy || (trialMode && !students)}
         onCancel={() => { setPick(null); setQuote(null); }}
         onConfirm={go}
       />
@@ -344,7 +380,7 @@ export function SchoolBilling({ data, onReload, onToast }) {
       {data.billingLocked ? (
         data.lockReason === 'trial' ? (
           <AlertBox kind="bad" label="Action needed" title="Your free trial has ended">
-            Teachers and students cannot sign in until your first invoice is paid. All your data is safe. Pay below and your school becomes active again as soon as the payment is confirmed.
+            Teachers and students cannot sign in until you pay for a plan. All your data is safe. Choose Basic, Standard or Premium below and pay. Your school becomes active on that plan as soon as we confirm your payment.
           </AlertBox>
         ) : (
           <AlertBox kind="bad" label="Action needed" title="Your school's access is paused">
@@ -352,7 +388,7 @@ export function SchoolBilling({ data, onReload, onToast }) {
           </AlertBox>
         )
       ) : data.trial ? (
-        <TrialCard trial={data.trial} pricing={data.pricing} hasInvoice={unpaid.length > 0} onReload={onReload} onToast={onToast} />
+        <TrialCard trial={data.trial} pricing={data.pricing} hasInvoice={unpaid.length > 0} />
       ) : (
         <BillingBanner alert={data.billingAlert} />
       )}
@@ -363,7 +399,7 @@ export function SchoolBilling({ data, onReload, onToast }) {
         <StatCard label="Paid" value={naira(invs.filter(i => i.status === 'Paid').reduce((a, i) => a + i.amount, 0))} sub="All time" />
       </div>
 
-      {data.billingLocked ? null : <PlanCard data={data} onReload={onReload} onToast={onToast} onPay={pay} />}
+      {data.billingLocked && data.lockReason !== 'trial' ? null : <div id="plans"><PlanCard data={data} onReload={onReload} onToast={onToast} onPay={pay} /></div>}
       {data.pricing ? <PricingCard pricing={data.pricing} onReload={onReload} onToast={onToast} /> : null}
 
       <Card title="Invoices">
@@ -560,8 +596,8 @@ export function BillingSettingsCard({ settings, paystackEnabled, onReload, onToa
           <Field label="Discount for paying per session (%)" id="b-yr" error={errs.yearlyDiscount} help="Schools choose this on their Billing page">
             <input id="b-yr" type="number" min="0" max="50" className={inputCls(errs.yearlyDiscount)} value={f.yearlyDiscount} onChange={e => set('yearlyDiscount', e.target.value)} />
           </Field>
-          <Field label="Upgrading mid-term: share of the price difference (%)" id="b-up" error={errs.upgradePct} help="If a school moves to a higher plan after its term is billed, it pays this share of the difference for the rest of the term. The new plan turns on once you confirm the payment.">
-            <input id="b-up" type="number" min="0" max="100" className={inputCls(errs.upgradePct)} value={f.upgradePct ?? 50} onChange={e => set('upgradePct', e.target.value)} />
+          <Field label="Upgrade price (% of the new plan's price)" id="b-up" error={errs.upgradePct} help="When a school moves to a higher plan, it pays this % of the new plan's price for each active student. The new plan turns on once you confirm the payment.">
+            <input id="b-up" type="number" min="0" max="100" className={inputCls(errs.upgradePct)} value={f.upgradePct ?? 80} onChange={e => set('upgradePct', e.target.value)} />
           </Field>
         </div>
       </div>
@@ -638,22 +674,10 @@ function PricingCard({ pricing: p, onReload, onToast }) {
 }
 
 /* School Admin during the free trial: countdown and early activation */
-function TrialCard({ trial, pricing, hasInvoice, onReload, onToast }) {
-  const [busy, setBusy] = useState(false);
+function TrialCard({ trial, pricing, hasInvoice }) {
   const left = trial.daysLeft;
   const pct = Math.max(0, Math.min(100, Math.round(((trial.days - left) / trial.days) * 100)));
-  const activate = async () => {
-    setBusy(true);
-    try {
-      const r = await api('POST', '/api/billing/activate');
-      await onReload();
-      onToast(`Invoice ${r.invoiceId} created (${naira(r.amount)}). Click Pay now below to activate your school.`);
-    } catch (e) {
-      onToast(e.message);
-    } finally {
-      setBusy(false);
-    }
-  };
+  const activate = () => { const el = document.getElementById('plans'); if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' }); };
   return (
     <Card title="Free trial">
       <div className="flex flex-wrap items-end justify-between gap-4">
@@ -664,14 +688,14 @@ function TrialCard({ trial, pricing, hasInvoice, onReload, onToast }) {
         {hasInvoice ? (
           <span className="text-[13px] text-[#4A5C73]">Pay the invoice below to activate your school.</span>
         ) : (
-          <Button onClick={activate} disabled={busy}>{busy ? 'Preparing…' : 'Activate now'}</Button>
+          <Button onClick={activate}>Choose a plan</Button>
         )}
       </div>
       <div className="h-2 rounded-full bg-sis-tint overflow-hidden" role="progressbar" aria-valuenow={pct} aria-valuemin={0} aria-valuemax={100} aria-label="Trial used">
         <div className={`h-full ${left <= 7 ? 'bg-[#D97706]' : 'bg-sis-blue'}`} style={{ width: `${pct}%` }} />
       </div>
       <p className="text-[13px] text-[#4A5C73]">
-        When the trial ends, teachers and students can't sign in until your first payment{pricing?.students ? ` (${naira(pricing.cycle === 'session' ? pricing.perSession : pricing.perTerm)} for ${pricing.students} students)` : ''}. Your data is kept safe. Pay any time before then to continue without interruption.
+        When the trial ends, access stops for teachers and students until you pay for a plan{pricing?.students ? ` (from ${naira(Math.min(...Object.values(pricing.plans || {}).map(c => (pricing.cycle === 'session' ? c.perSession : c.perTerm))))} for ${pricing.students} students)` : ''}. Your data is kept safe. Choose and pay any time before then to continue without interruption.
       </p>
     </Card>
   );

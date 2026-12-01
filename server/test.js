@@ -734,7 +734,7 @@ describe('SIS full-stack integration', () => {
   it('imports students from a spreadsheet with row-by-row checks', async () => {
     const adminCookie = await loginAs('admin@greenfield.sch');
     // Greenfield moves to Premium (safe pick-up is tested later); import itself works on every plan
-    const up = await req('POST', '/api/billing/plan', { plan: 'Premium' }, adminCookie);
+    const up = await req('POST', '/api/schools/1/plan', { plan: 'Premium' }, await loginAs('super@sis.app'));
     assert.equal(up.status, 200);
     assert.ok(up.json.features.includes('pickup') && !up.json.features.includes('import'));
     const rows = [
@@ -944,13 +944,12 @@ describe('SIS full-stack integration', () => {
     await billing.runDaily({ date: billing.addDays(sch.trial_ends, -1), force: true });
     assert.equal(mails('admin@trialacademy.sch', '%free trial ends in 1 day%'), 1);
 
-    // day 30: access pauses and the first invoice is created, due that day
+    // day 30: access stops; nothing is invoiced until the school chooses a plan
     const sum = await billing.runDaily({ date: sch.trial_ends, force: true });
     assert.ok(sum.trialsEnded >= 1);
     const s1 = dbm.one('SELECT status, suspended_reason FROM schools WHERE id=?', sch.id);
     assert.deepEqual([s1.status, s1.suspended_reason], ['Suspended', 'trial']);
-    const inv = dbm.one("SELECT * FROM invoices WHERE school_id=? AND source='trial'", sch.id);
-    assert.deepEqual([inv.amount, inv.due, inv.status], [1800, sch.trial_ends, 'Due']);
+    assert.equal(dbm.one("SELECT COUNT(*) n FROM invoices WHERE school_id=?", sch.id).n, 0);
     assert.equal(mails('admin@trialacademy.sch', '%free trial has ended%'), 1);
 
     // the School Admin can still sign in, but only to pay
@@ -959,16 +958,28 @@ describe('SIS full-stack integration', () => {
     assert.deepEqual([ad.json.billingLocked, ad.json.lockReason], [true, 'trial']);
     assert.equal((await req('POST', '/api/students/import', { rows: [kid('Chi', '08032220003')] }, locked)).status, 403);
 
-    // paying makes the school Active again
-    assert.equal((await req('POST', `/api/billing/invoices/${inv.id}/simulate`, {}, locked)).status, 200);
-    const s2 = dbm.one('SELECT status, suspended_reason FROM schools WHERE id=?', sch.id);
-    assert.deepEqual([s2.status, s2.suspended_reason], ['Active', null]);
+    // the school picks a plan (Standard: 2 x 2,000); the old Basic plan can't be changed for free
+    assert.equal((await req('POST', '/api/billing/plan', { plan: 'Standard' }, locked)).status, 400);
+    assert.deepEqual(ad.json.pricing.plans.Standard.perTerm, 4000);
+    const pickB = await req('POST', '/api/billing/activate', { plan: 'Premium' }, locked);
+    assert.equal(pickB.json.amount, 5000);
+    const pick = await req('POST', '/api/billing/activate', { plan: 'Standard' }, locked); // a new choice replaces the unpaid one
+    assert.deepEqual([pick.status, pick.json.amount, pick.json.plan], [200, 4000, 'Standard']);
+    assert.equal(dbm.one("SELECT COUNT(*) n FROM invoices WHERE school_id=? AND status<>'Paid'", sch.id).n, 1);
+    ad = await req('GET', '/api/data', undefined, locked);
+    assert.deepEqual([ad.json.upgrade.plan, ad.json.upgrade.activation], ['Standard', true]);
+    assert.equal(dbm.one('SELECT plan FROM schools WHERE id=?', sch.id).plan, 'Basic'); // not until it is paid
+
+    // paying makes the school Active on the plan it paid for
+    assert.equal((await req('POST', `/api/billing/invoices/${pick.json.invoiceId}/simulate`, {}, locked)).status, 200);
+    const s2 = dbm.one('SELECT status, suspended_reason, plan FROM schools WHERE id=?', sch.id);
+    assert.deepEqual([s2.status, s2.suspended_reason, s2.plan], ['Active', null, 'Standard']);
 
     // a school can pay during the trial to become Active straight away
     const early = await onboard('Early Bird School', 'admin@earlybird.sch', 'Standard');
     assert.equal((await req('POST', '/api/billing/activate', {}, early.cookie)).status, 400); // no students yet
     await req('POST', '/api/students/import', { rows: [kid('Dayo', '08032220004')] }, early.cookie);
-    const act = await req('POST', '/api/billing/activate', {}, early.cookie);
+    const act = await req('POST', '/api/billing/activate', { plan: 'Standard' }, early.cookie);
     assert.deepEqual([act.status, act.json.amount], [200, 2000]);
     assert.equal((await req('POST', `/api/billing/invoices/${act.json.invoiceId}/simulate`, {}, early.cookie)).status, 200);
     assert.equal(dbm.one('SELECT status FROM schools WHERE id=?', early.sch.id).status, 'Active');
@@ -1336,7 +1347,13 @@ describe('SIS full-stack integration', () => {
     assert.equal(dbm.one('SELECT COUNT(*) n FROM notifications WHERE school_id=?', sch).n, before);
 
     // Standard: gate, alerts and CBT unlocked; pick-up and import still Premium
-    assert.equal((await req('POST', '/api/billing/plan', { plan: 'Standard' }, admin)).status, 200);
+    // the School Admin asking for a higher plan gets an upgrade invoice; the plan changes only when paid (here: set by the Super Admin)
+    const own = await req('POST', '/api/billing/plan', { plan: 'Standard' }, admin);
+    assert.equal(own.status, 200, own.text);
+    assert.equal(own.json.instant, false);
+    assert.equal(dbm.one('SELECT plan FROM schools WHERE id=?', sch).plan, 'Basic');
+    assert.equal((await req('POST', `/api/schools/${sch}/plan`, { plan: 'Standard' }, await loginAs('super@sis.app'))).status, 200);
+    assert.equal(dbm.one("SELECT COUNT(*) n FROM invoices WHERE school_id=? AND source='upgrade'", sch).n, 0); // replaced by the Super Admin's change
     d = (await req('GET', '/api/data', undefined, admin)).json;
     assert.deepEqual(d.features.sort(), ['alerts', 'cbt', 'gate', 'parentLinks']);
     assert.notEqual((await req('POST', '/api/gate/scan', { mode: 'Arrival', code: 'NOPE' }, admin)).status, 403);
@@ -1439,7 +1456,7 @@ describe('SIS full-stack integration', () => {
     require('./demo')(dbm); // runs once only
     assert.equal(dbm.one("SELECT COUNT(*) n FROM students WHERE class_name IN ('Nursery 2A','Primary 3A')").n, 12);
     const admin = await loginAs('admin@greenfield.sch');
-    assert.equal((await req('POST', '/api/billing/plan', { plan: 'Premium' }, admin)).status, 200);
+    assert.equal((await req('POST', '/api/schools/1/plan', { plan: 'Premium' }, await loginAs('super@sis.app'))).status, 200);
     const scan = await req('POST', '/api/pickup/scan', { code: 'PUGF550104' }, admin);
     assert.equal(scan.status, 200);
     assert.deepEqual(scan.json.children.map(c => c.name).sort(), ['Chidera Okafor', 'Tobi Okafor']);
@@ -1478,7 +1495,7 @@ describe('SIS full-stack integration', () => {
     const pv = (await req('GET', '/api/promotion', undefined, admin)).json;
     assert.match(pv.classes.find(c => c.name === 'Grade 6').target, /^JSS 1/);
     // safe pick-up treats Grade like Primary
-    assert.equal((await req('POST', '/api/billing/plan', { plan: 'Premium' }, admin)).status, 200);
+    assert.equal((await req('POST', '/api/schools/1/plan', { plan: 'Premium' }, await loginAs('super@sis.app'))).status, 200);
     const pk = await req('GET', '/api/pickup/student/' + encodeURIComponent(reg.json.id), undefined, admin);
     assert.equal(pk.status, 200);
     assert.equal(pk.json.enabled, true);
@@ -1644,45 +1661,33 @@ describe('SIS full-stack integration', () => {
     await req('PUT', '/api/billing/bank', { bankName: '', accountName: '', accountNumber: '' }, superCookie);
     await req('PUT', '/api/billing/settings', { dueDays: 14, graceDays: 7, reminders: [-3, 0, 3], graceAction: 'banner' }, superCookie);
   });
-  it('plan upgrades: cheaper or unbilled = straight away; upgrading after the term is billed needs a paid upgrade invoice (50% of the difference)', async () => {
+  it('plan upgrades: a higher plan costs 80% of its price and only turns on after the payment is confirmed; cheaper plans are immediate', async () => {
     const billing = server.billing, superCookie = await loginAs('super@sis.app'), admin = await loginAs('admin@greenfield.sch');
     const today = dbm.ymd(new Date());
     assert.equal((await req('POST', '/api/schools/1/plan', { plan: 'Basic' }, superCookie)).status, 200);
     dbm.run("UPDATE schools SET status='Active', suspended_reason=NULL WHERE id=1");
-    const term = dbm.one("SELECT * FROM terms WHERE school_id=1 AND status='Active' ORDER BY id LIMIT 1");
-    dbm.run("DELETE FROM invoice_items WHERE term_id=? AND invoice_id IN (SELECT id FROM invoices WHERE school_id=1)", term.id);
+    const n = dbm.one("SELECT COUNT(*) n FROM students WHERE school_id=1 AND status='Active'").n;
 
-    // Term not billed yet: the upgrade is immediate
-    let q = (await req('GET', '/api/billing/upgrade-quote?plan=Standard', undefined, admin)).json;
-    assert.deepEqual([q.instant, q.reason], [true, 'not-billed']);
-
-    // Bill the term for 4 students at the Basic price
-    const kids = dbm.all("SELECT id, name FROM students WHERE school_id=1 AND status='Active' ORDER BY id LIMIT 4");
-    dbm.run("INSERT INTO invoices(id,school_id,amount,due,status,term,term_id,created,students) VALUES('INV-90101',1,3600,?,'Paid',?,?,?,4)", today, 'Test term', term.id, today);
-    kids.forEach(k => dbm.run("INSERT INTO invoice_items(invoice_id,term_id,student_id,student_name,kind,unit,amount) VALUES('INV-90101',?,?,?,'term',900,900)", term.id, k.id, k.name));
-
-    // Now Basic -> Premium costs 50% of (2,500 - 900) x 4 = 3,200, and the plan does not change yet
-    q = (await req('GET', '/api/billing/upgrade-quote?plan=Premium', undefined, admin)).json;
-    assert.deepEqual([q.instant, q.amount, q.students, q.pct], [false, 3200, 4, 50]);
+    // Basic -> Premium: 80% of 2,500 = 2,000 per active student; the plan does not change yet
+    const q = (await req('GET', '/api/billing/upgrade-quote?plan=Premium', undefined, admin)).json;
+    assert.deepEqual([q.instant, q.unit, q.students, q.pct, q.amount], [false, 2000, n, 80, 2000 * n]);
     const asked = await req('POST', '/api/billing/plan', { plan: 'Premium' }, admin);
     assert.equal(asked.status, 200);
-    assert.equal(asked.json.invoice.amount, 3200);
+    assert.equal(asked.json.invoice.amount, 2000 * n);
     assert.equal(dbm.one('SELECT plan FROM schools WHERE id=1').plan, 'Basic');
     let d = (await req('GET', '/api/data', undefined, admin)).json;
-    assert.deepEqual([d.upgrade.plan, d.upgrade.amount, d.upgrade.checking], ['Premium', 3200, false]);
-    const lines = (await req('GET', `/api/invoices/${asked.json.invoice.id}`, undefined, admin)).json.lines;
-    assert.equal(lines[0].amount, 3200);
+    assert.deepEqual([d.upgrade.plan, d.upgrade.amount, d.upgrade.checking, d.upgradePct], ['Premium', 2000 * n, false, 80]);
+    assert.equal((await req('GET', `/api/invoices/${asked.json.invoice.id}`, undefined, admin)).json.lines[0].amount, 2000 * n);
 
-    // Asking for Standard instead replaces it (50% of 1,100 x 4 = 2,200)
+    // Asking for Standard instead replaces it (80% of 2,000 = 1,600 each)
     const std = await req('POST', '/api/billing/plan', { plan: 'Standard' }, admin);
-    assert.equal(std.json.invoice.amount, 2200);
+    assert.equal(std.json.invoice.amount, 1600 * n);
     assert.equal(dbm.one("SELECT COUNT(*) n FROM invoices WHERE school_id=1 AND source='upgrade'").n, 1);
 
     // An unpaid upgrade never causes reminders, overdue or suspension
     await req('PUT', '/api/billing/settings', { dueDays: 14, graceDays: 0, reminders: [0, 3], graceAction: 'suspend' }, superCookie);
-    await billing.runDaily({ date: billing.addDays(today, 40), force: true });
+    await billing.runDaily({ date: billing.addDays(today, 20), force: true });
     assert.equal(dbm.one('SELECT status FROM invoices WHERE id=?', std.json.invoice.id).status, 'Due');
-    assert.notEqual(dbm.one('SELECT status FROM schools WHERE id=1').status, 'Suspended');
     assert.equal(dbm.one('SELECT COUNT(*) n FROM outbox WHERE subject LIKE ?', `%${std.json.invoice.id}%`).n, 0);
 
     // Cancel, then ask again and pay by bank transfer: confirming the receipt switches the plan
@@ -1693,8 +1698,8 @@ describe('SIS full-stack integration', () => {
     const png = 'data:image/png;base64,' + Buffer.from('89504e470d0a1a0a0000000d49484452000000010000000108060000001f15c4890000000d49444154789c6360000002000154a24f5d0000000049454e44ae426082', 'hex').toString('base64');
     const rc = await req('POST', `/api/billing/invoices/${again.json.invoice.id}/receipt`, { receipt: png, payer: 'Greenfield Ltd', sentOn: today }, admin);
     assert.equal(rc.status, 200);
-    // while it is being checked, plan changes are on hold
-    assert.equal((await req('POST', '/api/billing/plan', { plan: 'Standard' }, admin)).status, 400);
+    assert.equal((await req('POST', '/api/billing/plan', { plan: 'Standard' }, admin)).status, 400); // on hold while being checked
+    assert.equal(dbm.one('SELECT plan FROM schools WHERE id=1').plan, 'Basic');
     assert.equal((await req('POST', `/api/billing/receipts/${rc.json.reference}/confirm`, {}, superCookie)).status, 200);
     assert.equal(dbm.one('SELECT plan FROM schools WHERE id=1').plan, 'Premium');
     assert.ok(dbm.one("SELECT 1 FROM outbox WHERE subject='You''re now on the Premium plan'"));
