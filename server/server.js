@@ -95,9 +95,22 @@ async function sendMessage(channel, to, subject, body, notificationId) {
     run("UPDATE outbox SET status='Sent' WHERE id=?", id); return true;
   } catch (e) { run("UPDATE outbox SET status='Failed', error=? WHERE id=?", String(e.message || e), id); return false; }
 }
-const KIND_KEY = { Arrival: 'arrival', 'Late arrival': 'late', Departure: 'departure', Absent: 'absent' };
+const KIND_KEY = { Arrival: 'arrival', 'Late arrival': 'late', Departure: 'departure', Absent: 'absent', Collected: 'collected' };
+const ALERTS = ['arrival', 'late', 'absent', 'departure', 'collected'];
+// SMS / email for each alert. Schools saved before this setting existed keep their old on/off choices.
+function channelsOf(s) {
+  const saved = J(s.settings, {}), def = DEFAULT_SETTINGS.channels, out = {};
+  ALERTS.forEach(k => {
+    const c = saved.channels && saved.channels[k];
+    if (c) { out[k] = { sms: !!c.sms, email: !!c.email }; return; }
+    const n = Object.assign({}, DEFAULT_SETTINGS.notify, saved.notify), on = n[k === 'collected' ? 'departure' : k] !== false;
+    out[k] = { sms: on && n.sms !== false && def[k].sms, email: on && n.email !== false && def[k].email };
+  });
+  return out;
+}
+const alertOn = (s, kind) => { const c = channelsOf(s)[KIND_KEY[kind]]; return !!(c && (c.sms || c.email)); };
 function queueNotification(schoolId, student, kind, time) {
-  const s = school(schoolId), cfg = settingsOf(s); if (!hasFeature(s, 'alerts') || !cfg.notify[KIND_KEY[kind]]) return null;
+  const s = school(schoolId), cfg = settingsOf(s); if (!hasFeature(s, 'alerts') || !alertOn(s, kind)) return null;
   const body = cfg.templates[KIND_KEY[kind]].replace(/\{student\}/g, student.name).replace(/\{school\}/g, s.name).replace(/\{time\}/g, fmt12(time));
   const id = Number(run("INSERT INTO notifications(school_id,student_id,kind,created,status,body) VALUES(?,?,?,?,'Pending',?)", schoolId, student.id, kind, nowIso(), body).lastInsertRowid);
   setImmediate(() => deliverNotification(id).catch(e => console.error('notify', e)));
@@ -105,17 +118,17 @@ function queueNotification(schoolId, student, kind, time) {
 }
 // Same as queueNotification, with a custom message (e.g. "collected by Mrs. Obi")
 function notifyCustom(schoolId, student, kind, body) {
-  const s = school(schoolId), cfg = settingsOf(s); if (!hasFeature(s, 'alerts') || !cfg.notify[KIND_KEY[kind]]) return null;
+  const s = school(schoolId); if (!hasFeature(s, 'alerts') || !alertOn(s, kind)) return null;
   const id = Number(run("INSERT INTO notifications(school_id,student_id,kind,created,status,body) VALUES(?,?,?,?,'Pending',?)", schoolId, student.id, kind, nowIso(), body).lastInsertRowid);
   setImmediate(() => deliverNotification(id).catch(e => console.error('notify', e)));
   return id;
 }
 async function deliverNotification(id) {
   const n = one('SELECT * FROM notifications WHERE id=?', id); if (!n) return;
-  const g = one('SELECT * FROM guardians WHERE student_id=?', n.student_id) || {}, cfg = settingsOf(school(n.school_id));
-  const ch = []; if (cfg.notify.sms && g.phone) ch.push(['sms', g.phone]); if (cfg.notify.email && g.email) ch.push(['email', g.email]);
+  const g = one('SELECT * FROM guardians WHERE student_id=?', n.student_id) || {}, use = channelsOf(school(n.school_id))[KIND_KEY[n.kind]] || { sms: true, email: true };
+  const ch = []; if (use.sms && g.phone) ch.push(['sms', g.phone]); if (use.email && g.email) ch.push(['email', g.email]);
   let status = 'Failed', err = null;
-  if (!ch.length) err = 'No guardian phone or email on file';
+  if (!ch.length) err = use.sms && !use.email ? 'No guardian phone on file' : !use.sms && use.email ? 'No guardian email on file' : 'No guardian phone or email on file';
   else { const ok = await Promise.all(ch.map(([c, to]) => sendMessage(c, to, c === 'email' ? 'Attendance notice' : null, n.body, id))); status = ok.some(Boolean) ? 'Delivered' : 'Failed'; if (status === 'Failed') err = 'Delivery failed on every channel'; }
   run('UPDATE notifications SET status=?, error=?, channels=?, attempts=attempts+1 WHERE id=?', status, err, ch.map(c => c[0] === 'sms' ? 'SMS' : 'email').join(' + ') || '—', id);
   if (n.kind !== 'Absent') run('UPDATE attendance SET notice=? WHERE student_id=? AND date=?', status, n.student_id, ymd(new Date(n.created)));
@@ -456,7 +469,7 @@ function pageOf(f, total, maxAll = 20000) {
   return { size, pages, page, offset: (page - 1) * size };
 }
 const likeOf = v => { const q = str(v, 80).replace(/[%_\\]/g, ''); return q ? `%${q}%` : ''; };
-function schoolInfo(s) { return { id: s.id, name: s.name, short: s.short, city: s.city, plan: s.plan, status: s.status, motto: s.motto, email: s.email, phone: s.phone, address: s.address, logo: s.logo || '', settings: settingsOf(s) }; }
+function schoolInfo(s) { return { id: s.id, name: s.name, short: s.short, city: s.city, plan: s.plan, status: s.status, motto: s.motto, email: s.email, phone: s.phone, address: s.address, logo: s.logo || '', settings: settingsOf(s), alertChannels: channelsOf(s) }; }
 function eventsFor(sid, role) {
   const audClause = role === 'student'
     ? "AND e.audience IN ('All','Students')"
@@ -1159,7 +1172,12 @@ route('PUT', '/api/settings/notifications', ADMIN, ({ user, body }) => {
   Object.keys(cur.templates).forEach(k => { const v = str((body.templates || {})[k] ?? cur.templates[k], 400); if (!v.includes('{student}')) e['t_' + k] = 'Include {student} so guardians know who this is about.'; else if (v.length > 320) e['t_' + k] = 'Keep it under 320 characters.'; tpl[k] = v; });
   if (Object.keys(e).length) fail(400, 'Please fix the templates.', { fields: e });
   const notify = {}; Object.keys(cur.notify).forEach(k => notify[k] = (body.notify || {})[k] !== undefined ? !!body.notify[k] : cur.notify[k]);
-  saveSettings(user.school_id, { templates: tpl, notify }); audit(user, 'Updated notification settings and templates'); return { ok: true };
+  const was = channelsOf(school(user.school_id)), channels = {};
+  ALERTS.forEach(k => { const c = (body.channels || {})[k]; channels[k] = c ? { sms: !!c.sms, email: !!c.email } : was[k]; });
+  saveSettings(user.school_id, { templates: tpl, notify, channels });
+  const label = { arrival: 'Arrival', late: 'Late', absent: 'Absent', departure: 'Departure', collected: 'Collected' };
+  audit(user, 'Updated notification settings: ' + ALERTS.map(k => `${label[k]} ${[channels[k].sms && 'SMS', channels[k].email && 'email'].filter(Boolean).join('+') || 'off'}`).join(', '));
+  return { ok: true, channels };
 });
 route('POST', '/api/terms/close', ADMIN, ({ user }) => {
   const t = activeTerm(user.school_id) || fail(400, 'There is no active term.');
@@ -1487,7 +1505,7 @@ function jobs() {
     all("SELECT * FROM schools WHERE status<>'Suspended'").forEach(s => {
       const cfg = settingsOf(s); if (nowMins() < minsOf(cfg.arrClose) || nowMins() > minsOf(cfg.arrClose) + 120 || one("SELECT 1 FROM daily_jobs WHERE school_id=? AND date=? AND job='absent'", s.id, d)) return;
       run("INSERT INTO daily_jobs(school_id,date,job) VALUES(?,?,'absent')", s.id, d);
-      if (!cfg.notify.absent) return;
+      if (!alertOn(s, 'Absent')) return;
       all("SELECT s.id, s.name FROM students s WHERE s.school_id=? AND s.status='Active' AND NOT EXISTS (SELECT 1 FROM attendance a WHERE a.student_id=s.id AND a.date=? AND (a.arr IS NOT NULL OR a.status<>'Absent' AND a.edited=1))", s.id, d)
         .forEach(st => queueNotification(s.id, st, 'Absent', cfg.arrClose));
     });

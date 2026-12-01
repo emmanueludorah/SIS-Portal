@@ -28,6 +28,7 @@ import { ParentLinksModal } from './ParentLinksModal';
 import { SchoolCalendar } from '../components/SchoolCalendar';
 import { ScoreSetupCard } from '../components/ScoreSetupCard';
 import { ExportDataCard } from '../components/DataTools';
+import { AlertChannelsCard, smsPages, termSchoolDays } from '../components/AlertChannels';
 
 export const ADMIN_NAV = [
   ['dashboard', 'Dashboard'], ['students', 'Students'], ['staff', 'Staff'],
@@ -2263,7 +2264,8 @@ export function AdminViews({ screen, data, onNav, onReload, onToast }) {
   };
   const nVal = notifCfg || {
     notify: { ...data.school.settings.notify },
-    templates: { ...data.school.settings.templates }
+    templates: { ...data.school.settings.templates },
+    channels: JSON.parse(JSON.stringify(data.school.alertChannels || data.school.settings.channels))
   };
 
   const fillTpl = t => String(t || '').replace(/\{student\}/g, 'Tolu Adeyemi').replace(/\{school\}/g, data.school.name).replace(/\{time\}/g, '07:46 AM');
@@ -2580,25 +2582,13 @@ export function AdminViews({ screen, data, onNav, onReload, onToast }) {
         <UpgradePanel compact feature="alerts" current={data.school.plan} onNav={onNav} />
       ) : (
         <>
-          <Card title="Guardian notifications">
-            <div className="flex flex-col gap-3">
-              {[
-                ['sms', 'Send SMS'],
-                ['email', 'Send email'],
-                ['arrival', 'Notify on arrival'],
-                ['late', 'Notify on late arrival'],
-                ['departure', 'Notify on departure'],
-                ['absent', 'Notify when absent after arrival closes']
-              ].map(([k, lbl]) => (
-                <Switch
-                  key={k}
-                  label={lbl}
-                  checked={nVal.notify[k]}
-                  onChange={v => setNotifCfg({ ...nVal, notify: { ...nVal.notify, [k]: v } })}
-                />
-              ))}
-            </div>
-          </Card>
+          <AlertChannelsCard
+            value={nVal.channels}
+            onChange={c => setNotifCfg({ ...nVal, channels: c })}
+            showCollected={canUse(data, 'pickup')}
+            days={termSchoolDays(curTerm)}
+            disabled={busy}
+          />
 
           <Card title="Message templates">
             <p className="text-[12px] text-[#4A5C73]">
@@ -2624,6 +2614,11 @@ export function AdminViews({ screen, data, onNav, onReload, onToast }) {
                   <div className="text-[12px] text-[#4A5C73]">
                     {v.length}/320 characters · Preview: <em>{fillTpl(v)}</em>
                   </div>
+                  {smsPages(fillTpl(v)) > 1 && nVal.channels[k] && nVal.channels[k].sms ? (
+                    <div className="text-[12px] font-semibold text-[#9A5B00]">
+                      This message is over 160 characters, so each one is sent as {smsPages(fillTpl(v))} SMS. Shorten it to keep it to 1.
+                    </div>
+                  ) : null}
                 </div>
               );
             })}

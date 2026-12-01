@@ -77,7 +77,7 @@ const subjectsOf = (c, dept) => {
   }
   return JUNIOR;
 };
-const PLANS = [['Basic', 900, 'Records, Excel import, results and report cards'], ['Standard', 1500, 'Basic + gate attendance, parent alerts, CBT'], ['Premium', 1800, 'Standard + safe pick-up, priority support']];
+const PLANS = [['Basic', 900, 'Records, Excel import, results and report cards'], ['Standard', 2000, 'Basic + gate attendance, parent alerts, CBT'], ['Premium', 2500, 'Standard + safe pick-up, priority support']];
 // Paid features and the lowest plan that includes them. Everything not listed here is in every plan.
 const FEATURES = {
   gate: ['Standard', 'QR ID cards and gate scanner'],
@@ -99,6 +99,11 @@ const DEFAULT_SETTINGS = {
   arrOpen: '06:30', lateAfter: '08:30', arrClose: '12:00', depOpen: '13:00',
   requireBirthCert: false,
   notify: { sms: true, email: true, arrival: true, late: true, departure: true, absent: true },
+  // how each alert reaches parents; departure is email-only by default to keep SMS costs down
+  channels: {
+    arrival: { sms: true, email: true }, late: { sms: true, email: true }, absent: { sms: true, email: true },
+    departure: { sms: false, email: true }, collected: { sms: true, email: true }
+  },
   templates: {
     arrival: 'Dear parent, {student} arrived at {school} at {time}.',
     late: 'Dear parent, {student} arrived late at {school} at {time}.',
@@ -437,8 +442,8 @@ function seed() {
       .forEach(a => run('INSERT INTO audit(at,who,school_id,school,msg) VALUES(?,?,?,?,?)', iso(at(daysAgo(a[0]), a[1], a[2])), a[3], a[4], a[5], a[6]));
 
     // invoices
-    [['INV-1048', 6, 980 * 1500, '2026-11-05', 'Paid', 980], ['INV-1049', 3, 860 * 1500, '2026-11-10', 'Overdue', 860], ['INV-1050', 1, 1240 * 1500, '2026-11-15', 'Paid', 1240],
-      ['INV-1051', 2, 2150 * 1800, '2026-11-30', 'Due', 2150], ['INV-1043', 5, 1530 * 1800, '2026-10-28', 'Overdue', 1530]]
+    [['INV-1048', 6, 980 * 2000, '2026-11-05', 'Paid', 980], ['INV-1049', 3, 860 * 2000, '2026-11-10', 'Overdue', 860], ['INV-1050', 1, 1240 * 2000, '2026-11-15', 'Paid', 1240],
+      ['INV-1051', 2, 2150 * 2500, '2026-11-30', 'Due', 2150], ['INV-1043', 5, 1530 * 2500, '2026-10-28', 'Overdue', 1530]]
       .forEach(i => run(`INSERT INTO invoices(id,school_id,amount,due,status,term,term_id,created,students,paid_at,paid_via)
         VALUES(?,?,?,?,?,'Term 1, 2026/2027',(SELECT id FROM terms WHERE school_id=? AND name='Term 1'),?,?,?,?)`,
         i[0], i[1], i[2], i[3], i[4], i[1], iso(daysAgo(20)), i[5], i[4] === 'Paid' ? iso(daysAgo(5)) : null, i[4] === 'Paid' ? 'Manual' : null));

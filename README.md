@@ -134,6 +134,13 @@ So big schools never type student profiles by hand:
 
 Links last 30 days and can be reopened to correct mistakes. Sending a new link to a student cancels the old one.
 
+## Parent alerts: SMS or email per alert
+
+Settings → Notifications → **Guardian notifications** has an SMS and an Email tick box for each alert (arrival, late arrival,
+absent, departure, collected from safe pick-up). Default: everything by SMS and email, except departure by email only, which
+roughly halves SMS use. The card estimates SMS per student per term, and the templates warn when a message is over 160
+characters (sent as 2 SMS). Schools saved before this setting keep their earlier on/off choices.
+
 ## Export and backups
 
 - **Export all school data:** School Admin → Settings → Your data, or Super Admin → Schools → View → Export all data.
@@ -199,8 +206,8 @@ Schools pay their plan price for each active student, **once per term** or **onc
 | Plan | Price per student / term | Includes |
 |---|---|---|
 | Basic | ₦900 | Student, staff and class records; Excel bulk import; score entry and result approvals; report cards in school colours; early-years skill ratings; class register; student portal; calendar; promotion |
-| Standard | ₦1,500 | Everything in Basic + QR ID cards and gate scanner, parent SMS and email alerts, CBT exams, parent profile links |
-| Premium | ₦1,800 | Everything in Standard + safe pick-up, priority support |
+| Standard | ₦2,000 | Everything in Basic + QR ID cards and gate scanner, parent SMS and email alerts, CBT exams, parent profile links |
+| Premium | ₦2,500 | Everything in Standard + safe pick-up, priority support |
 
 - **Plan features are enforced.** Screens that aren't in a school's plan show a lock in the menu and an upgrade page; the server refuses those actions with a message naming the plan needed. On Basic no parent SMS or email is sent.
 - **Changing plan:** the School Admin can upgrade or move down from **Billing → Your plan** (Super Admin can change it from the school's details). It applies straight away; the next invoice uses the new price. Moving down keeps all data.
