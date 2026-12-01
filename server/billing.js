@@ -725,6 +725,7 @@ module.exports = function createBilling(ctx) {
     try {
       const data = await paystack('POST', '/transaction/initialize', {
         email: user.email, amount: inv.amount * 100, currency: 'NGN', reference,
+        channels: ['card'], // card only on Paystack; bank transfers go to the SIS account with a receipt
         callback_url: `${PUBLIC_URL}/?paystack=1`,
         metadata: { invoice_id: inv.id, school_id: inv.school_id, custom_fields: [{ display_name: 'Invoice', variable_name: 'invoice', value: inv.id }] }
       });
