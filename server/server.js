@@ -146,8 +146,9 @@ async function emailLink(user, kind, byUser) {
 /* ======================= sessions ======================= */
 function parseCookies(h) { const o = {}; (h || '').split(';').forEach(p => { const i = p.indexOf('='); if (i > 0) o[p.slice(0, i).trim()] = decodeURIComponent(p.slice(i + 1).trim()); }); return o; }
 const setCookie = (res, v, maxAge) => res.setHeader('Set-Cookie', `sis_sid=${v}; Path=/; HttpOnly; SameSite=Lax${COOKIE_SECURE ? '; Secure' : ''}; Max-Age=${maxAge}`);
-// A school suspended automatically for an unpaid invoice keeps one door open: its School Admins can sign in to pay.
-const billingAccessOnly = (u, sc) => !!sc && sc.status === 'Suspended' && ['billing', 'trial'].includes(sc.suspended_reason) && u.role === 'admin';
+// A suspended school keeps one door open: its School Admins can sign in, with only Billing and Support available.
+// (Unpaid invoice, trial ended, or suspended by the Super Admin.) Teachers, students and gate scanners stay out.
+const billingAccessOnly = (u, sc) => !!sc && sc.status === 'Suspended' && ['billing', 'trial', 'manual'].includes(sc.suspended_reason) && u.role === 'admin';
 const BILLING_LOCK_ROUTES = /^\/api\/(auth\/|data$|billing\/|invoices\/[^/]+$|support|updates\/seen$|export\/school$)/; // a school can always take its data
 function loadSession(req) {
   const t = parseCookies(req.headers.cookie).sis_sid; if (!t) return { none: true };
@@ -168,7 +169,10 @@ function loadSession(req) {
   return { user: u, token: t, billingLock };
 }
 const publicUser = u => { const s = u.school_id ? school(u.school_id) : null; return { id: u.id, name: u.name, email: u.email, role: u.role, studentId: u.student_id, school: s ? { id: s.id, name: s.name, short: s.short, status: s.status, logo: s.logo || '' } : null }; };
-const suspendedHint = sid => { const r = school(sid).suspended_reason; return r === 'billing' ? 'Your school has an unpaid SIS invoice. Ask your School Admin to sign in and pay it to restore access.' : r === 'trial' ? "Your school's free trial has ended. Ask your School Admin to sign in and pay to continue." : 'Contact SIS support or your school office.'; };
+const suspendedHint = sid => { const r = school(sid).suspended_reason; return r === 'billing' ? 'Your school has an unpaid SIS invoice. Ask your School Admin to sign in and pay it to restore access.' : r === 'trial' ? "Your school's free trial has ended. Ask your School Admin to sign in and pay to continue." : r === 'manual' ? "Your school's SIS account is suspended. Ask your School Admin to sign in and contact SIS support." : 'Contact SIS support or your school office.'; };
+const lockMessage = sid => school(sid).suspended_reason === 'manual'
+  ? "Your school's account is suspended. Only Billing and Support are available. Contact SIS support to restore access."
+  : "Your school's access is paused because of an unpaid invoice. Pay it on the Billing page to restore access.";
 const loginFails = new Map(); // unknown-email attempt counter, so responses do not reveal which emails exist
 
 /* ======================= router ======================= */
@@ -698,7 +702,9 @@ route('POST', '/api/schools/:id/plan', SUPER, ({ user, params, body }) => {
 });
 route('POST', '/api/schools/:id/status', SUPER, ({ user, params, body }) => {
   const s = school(+params.id) || fail(404, 'School not found.'), st = body.status === 'Suspended' ? 'Suspended' : 'Active';
-  run('UPDATE schools SET status=?, suspended_reason=? WHERE id=?', st, st === 'Suspended' ? 'manual' : null, s.id); if (st === 'Suspended') run('DELETE FROM sessions WHERE user_id IN (SELECT id FROM users WHERE school_id=?)', s.id);
+  run('UPDATE schools SET status=?, suspended_reason=? WHERE id=?', st, st === 'Suspended' ? 'manual' : null, s.id);
+  // everyone but School Admins is signed out; School Admins stay signed in with Billing and Support only
+  if (st === 'Suspended') run("DELETE FROM sessions WHERE user_id IN (SELECT id FROM users WHERE school_id=? AND role<>'admin')", s.id);
   audit(user, (st === 'Suspended' ? 'Suspended ' : 'Reactivated ') + s.name, null); return { ok: true };
 });
 route('DELETE', '/api/schools/:id', SUPER, ({ user, params }) => {
@@ -1566,7 +1572,7 @@ const server = http.createServer(async (req, res) => {
     const session = loadSession(req);
     if (r.roles) { if (!session.user) fail(401, 'Your session has ended. Please sign in again.', { expired: !!session.expired }); if (!r.roles.includes(session.user.role)) fail(403, "You don't have permission to do that."); }
     if (r.feature && session.user && session.user.school_id) needFeature(school(session.user.school_id), r.feature);
-    if (session.billingLock && !BILLING_LOCK_ROUTES.test(r.pattern)) fail(403, "Your school's access is paused because of an unpaid invoice. Pay it on the Billing page to restore access.", { billingLock: true });
+    if (session.billingLock && !BILLING_LOCK_ROUTES.test(r.pattern)) fail(403, lockMessage(session.user.school_id), { billingLock: true });
     const body = req.method === 'GET' ? {} : await readBody(req);
     const out = await r.fn({ req, res, session, user: session.user, body, params: r.re.exec(pathname).groups || {}, query: Object.fromEntries(url.searchParams) });
     if (out && out.__download) return sendDownload(res, out.__download);
