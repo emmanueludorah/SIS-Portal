@@ -224,7 +224,7 @@ export function SuperViews({ screen, data, onNav, onReload, onToast }) {
                           setConfirm({
                             title: `${sus ? 'Suspend' : 'Reactivate'} ${s.name}?`,
                             msg: sus
-                              ? 'Staff and students are signed out and cannot sign in. Gate scanners stop accepting scans. Data is kept. You can reactivate at any time.'
+                              ? 'Teachers, students and gate scanners are signed out and cannot sign in. School Admins can still sign in, but only Billing and Support are open to them. Data is kept. You can reactivate at any time.'
                               : 'Access is restored immediately for all users of this school.',
                             label: sus ? 'Suspend school' : 'Reactivate',
                             tone: sus ? 'danger' : 'primary',

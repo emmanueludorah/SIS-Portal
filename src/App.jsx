@@ -305,7 +305,7 @@ export function App() {
     );
   } else {
     const role = user.role;
-    const locked = role === 'admin' && !!data.billingLocked; // school suspended for an unpaid invoice: billing only
+    const locked = role === 'admin' && !!data.billingLocked; // school suspended (unpaid, trial ended or by SIS): Billing and Support only
     // plan features: admins see locked items (with an upgrade page); teachers and students just don't see them
     const navItems = locked ? [['billing', 'Billing'], ['support', 'Support']] : (NAV_BY_ROLE[role] || []).flatMap(([k, l]) => {
       const f = SCREEN_FEATURE[k];
@@ -341,7 +341,7 @@ export function App() {
         ) : role === 'super' ? (
           <SuperViews screen={activeScreen} data={data} onNav={navigate} onReload={reload} onToast={showToast} />
         ) : role === 'admin' && activeScreen === 'billing' ? (
-          <SchoolBilling data={data} onReload={reload} onToast={showToast} />
+          <SchoolBilling data={data} onReload={reload} onToast={showToast} onOpenSupport={() => navigate('support')} />
         ) : role === 'admin' && activeScreen === 'promotion' ? (
           <PromotionView onReload={reload} onToast={showToast} />
         ) : role === 'teacher' && activeScreen === 'comments' ? (

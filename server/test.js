@@ -1767,4 +1767,31 @@ describe('SIS full-stack integration', () => {
       dbm.run("DELETE FROM invoices WHERE id IN ('INV-99950','INV-99951')");
     }
   });
+  it('Super Admin suspends a school: School Admins can still sign in, but only Billing and Support work; others are kept out', async () => {
+    const superCookie = await loginAs('super@sis.app');
+    const admin = await loginAs('admin@greenfield.sch'), teacher = await loginAs('teacher@greenfield.sch');
+    assert.equal((await req('POST', '/api/schools/1/status', { status: 'Suspended' }, superCookie)).status, 200);
+    try {
+      // the teacher is signed out and can't sign back in
+      assert.equal((await req('GET', '/api/data', undefined, teacher)).status, 401);
+      const tl = await req('POST', '/api/auth/login', { email: 'teacher@greenfield.sch', password: 'demo1234' });
+      assert.equal(tl.status, 403);
+      assert.match(tl.json.hint, /suspended/);
+      // the School Admin stays signed in (and can sign in again) with Billing and Support only
+      let d = await req('GET', '/api/data', undefined, admin);
+      assert.equal(d.status, 200);
+      assert.deepEqual([d.json.billingLocked, d.json.lockReason], [true, 'manual']);
+      const again = await loginAs('admin@greenfield.sch');
+      assert.equal((await req('GET', '/api/data', undefined, again)).json.billingLocked, true);
+      const blocked = await req('GET', '/api/students', undefined, admin);
+      assert.equal(blocked.status, 403);
+      assert.match(blocked.json.error, /suspended/);
+      assert.equal((await req('GET', '/api/support', undefined, admin)).status, 200);
+      assert.equal((await req('POST', '/api/support', { subject: 'Why are we suspended?', body: 'Please help us restore access.' }, admin)).status < 500, true);
+    } finally {
+      assert.equal((await req('POST', '/api/schools/1/status', { status: 'Active' }, superCookie)).status, 200);
+    }
+    // reactivated: everything is open again
+    assert.equal((await req('GET', '/api/students', undefined, await loginAs('admin@greenfield.sch'))).status, 200);
+  });
 });

@@ -356,7 +356,7 @@ export function InvoiceModal({ invoiceId, onClose, onToast }) {
   );
 }
 
-export function SchoolBilling({ data, onReload, onToast }) {
+export function SchoolBilling({ data, onReload, onToast, onOpenSupport }) {
   const [viewId, setViewId] = useState(null);
   const [simulate, setSimulate] = useState(null);
   const [bankInv, setBankInv] = useState(null);
@@ -380,6 +380,11 @@ export function SchoolBilling({ data, onReload, onToast }) {
         data.lockReason === 'trial' ? (
           <AlertBox kind="bad" label="Action needed" title="Your free trial has ended">
             Teachers and students cannot sign in until you pay for a plan. All your data is safe. Choose Basic, Standard or Premium below and pay. Your school becomes active on that plan as soon as we confirm your payment.
+          </AlertBox>
+        ) : data.lockReason === 'manual' ? (
+          <AlertBox kind="bad" label="Account suspended" title="Your school's account has been suspended">
+            Teachers, students and gate scanners can&rsquo;t sign in for now, and only Billing and Support are open to you. All your data is safe.
+            Please message SIS on the <button type="button" onClick={() => onOpenSupport && onOpenSupport()} className="underline font-semibold cursor-pointer">Support</button> page to find out why and how to restore access.
           </AlertBox>
         ) : (
           <AlertBox kind="bad" label="Action needed" title="Your school's access is paused">
