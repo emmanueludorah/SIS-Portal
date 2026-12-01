@@ -591,7 +591,7 @@ export function SuperViews({ screen, data, onNav, onReload, onToast }) {
         </Card>
 
         <BankAccountCard key={JSON.stringify(data.bank || {})} bank={data.bank} onReload={onReload} onToast={onToast} />
-        <BillingSettingsCard settings={data.billingSettings} paystackEnabled={data.paystackEnabled} onReload={onReload} onToast={onToast} />
+        <BillingSettingsCard settings={data.billingSettings} paystackEnabled={data.paystackEnabled} cardCollected={data.cardCollected} onReload={onReload} onToast={onToast} />
         <InvoiceModal invoiceId={viewInv} onClose={() => setViewInv(null)} onToast={onToast} />
 
         <Card title="Plans">
