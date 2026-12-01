@@ -1483,4 +1483,55 @@ describe('SIS full-stack integration', () => {
     assert.equal(pk.status, 200);
     assert.equal(pk.json.enabled, true);
   });
+
+  it('exports all of a school\'s data as a ZIP, and makes backups', async () => {
+    const zlib = require('node:zlib');
+    const unzip = buf => {
+      let e = buf.length - 22; while (e >= 0 && buf.readUInt32LE(e) !== 0x06054b50) e--;
+      const n = buf.readUInt16LE(e + 10), out = {}; let p = buf.readUInt32LE(e + 16);
+      for (let i = 0; i < n; i++) {
+        const method = buf.readUInt16LE(p + 10), csize = buf.readUInt32LE(p + 20), nl = buf.readUInt16LE(p + 28), xl = buf.readUInt16LE(p + 30), cl = buf.readUInt16LE(p + 32), off = buf.readUInt32LE(p + 42);
+        const name = buf.slice(p + 46, p + 46 + nl).toString('utf8'), start = off + 30 + buf.readUInt16LE(off + 26) + buf.readUInt16LE(off + 28), data = buf.slice(start, start + csize);
+        out[name] = method === 8 ? zlib.inflateRawSync(data) : data; p += 46 + nl + xl + cl;
+      }
+      return out;
+    };
+    const get = async (url, cookie) => { const r = await fetch(baseUrl + url, { headers: { Cookie: cookie } }); return { status: r.status, type: r.headers.get('content-type'), disp: r.headers.get('content-disposition') || '', buf: Buffer.from(await r.arrayBuffer()) }; };
+    const admin = await loginAs('admin@greenfield.sch'), sup = await loginAs('super@sis.app');
+
+    const ex = await get('/api/export/school', admin);
+    assert.equal(ex.status, 200);
+    assert.equal(ex.type, 'application/zip');
+    assert.match(ex.disp, /^attachment; filename=".*-sis-data-.*\.zip"$/);
+    const files = unzip(ex.buf), book = Object.keys(files).find(f => f.endsWith('-data.xlsx'));
+    assert.ok(files['README.txt'] && book);
+    const inner = unzip(files[book]), wb = inner['xl/workbook.xml'].toString();
+    for (const s of ['School', 'Students', 'Users', 'Attendance', 'Scores', 'Report card comments', 'Pick-up people', 'CBT results', 'Invoices']) assert.ok(wb.includes(`name="${s}"`), s);
+    const studentsXml = inner['xl/worksheets/sheet1.xml'].toString();
+    assert.ok(studentsXml.includes('First name *') && studentsXml.includes('Guardian phone *')); // first sheet, same columns as the Excel import
+    assert.ok(wb.indexOf('name="Students"') < wb.indexOf('name="School"'));
+    const all = Object.values(inner).map(b => b.toString()).join('');
+    assert.ok(!/pw_hash|scrypt\$|\$scrypt/.test(all)); // no password hashes
+    const other = dbm.one("SELECT name FROM students WHERE school_id<>1 LIMIT 1");
+    if (other) assert.ok(!all.includes(`>${other.name}<`)); // only this school's records
+    assert.ok(dbm.one("SELECT 1 FROM audit WHERE school_id=1 AND msg LIKE 'Exported all school data%'"));
+
+    assert.equal((await get('/api/export/school', await loginAs('teacher@greenfield.sch'))).status, 403);
+    assert.equal((await get('/api/super/schools/1/export', admin)).status, 403);
+    assert.equal((await get('/api/super/schools/1/export', sup)).status, 200);
+
+    // backups (Super Admin only)
+    assert.equal((await req('GET', '/api/super/backups', undefined, admin)).status, 403);
+    const now = await req('POST', '/api/super/backups/now', {}, sup);
+    assert.equal(now.status, 200);
+    assert.match(now.json.backups[0].name, /^sis-\d{4}-\d{2}-\d{2}\.db$/);
+    const nightly = await get('/api/super/backups/file?name=' + now.json.backups[0].name, sup);
+    assert.equal(nightly.buf.slice(0, 15).toString(), 'SQLite format 3');
+    assert.equal((await get('/api/super/backups/file?name=../sis.db', sup)).status, 404);
+    const full = await get('/api/super/backups/full', sup);
+    assert.equal(full.status, 200);
+    const fz = unzip(full.buf);
+    assert.equal(fz['sis.db'].slice(0, 15).toString(), 'SQLite format 3');
+    assert.ok(fz['README.txt']);
+  });
 });

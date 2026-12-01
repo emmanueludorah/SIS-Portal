@@ -135,7 +135,7 @@ function parseCookies(h) { const o = {}; (h || '').split(';').forEach(p => { con
 const setCookie = (res, v, maxAge) => res.setHeader('Set-Cookie', `sis_sid=${v}; Path=/; HttpOnly; SameSite=Lax${COOKIE_SECURE ? '; Secure' : ''}; Max-Age=${maxAge}`);
 // A school suspended automatically for an unpaid invoice keeps one door open: its School Admins can sign in to pay.
 const billingAccessOnly = (u, sc) => !!sc && sc.status === 'Suspended' && ['billing', 'trial'].includes(sc.suspended_reason) && u.role === 'admin';
-const BILLING_LOCK_ROUTES = /^\/api\/(auth\/|data$|billing\/|invoices\/[^/]+$|support|updates\/seen$)/;
+const BILLING_LOCK_ROUTES = /^\/api\/(auth\/|data$|billing\/|invoices\/[^/]+$|support|updates\/seen$|export\/school$)/; // a school can always take its data
 function loadSession(req) {
   const t = parseCookies(req.headers.cookie).sis_sid; if (!t) return { none: true };
   const s = one('SELECT s.*, u.id uid FROM sessions s JOIN users u ON u.id=s.user_id WHERE s.token=?', t); if (!s) return { expired: true };
@@ -1469,6 +1469,9 @@ const parentLinks = require('./parentlinks')({ hasFeature, route, fail, one, all
 const pickup = require('./pickup')({ hasFeature, needFeature, route, fail, one, all, run, tx, nowIso, today, str, school, audit, isPhone, sendMessage, storage, settingsOf, saveSettings, hhmm, fmt12, notifyCustom, linkFromToken: parentLinks.linkFromToken, ADMIN });
 // Demo site only: add Nursery and Primary pupils so visitors can try safe pick-up and early-years report cards
 if (DEMO_SITE) require('./demo')({ one, run, tx, ymd, hhmm });
+// Export all of a school's data, and backups (nightly copy + full download for the Super Admin)
+const exporter = require('./exporter')({ route, one, all, run, fail, audit, school, J, ymd, termLabel, schemeOf, partsOf, splitScore, storage, DB_FILE, SUPER, ADMIN,
+  enabled: (LIVE && !DEMO_SITE) || process.env.BACKUPS === '1' });
 
 /* ---------- support channel and app updates (see server/support.js) ---------- */
 const support = require('./support')({ route, fail, one, all, run, tx, nowIso, str, school, audit, sendMessage, PUBLIC_URL, storage });
@@ -1496,6 +1499,15 @@ setInterval(jobs, 60000).unref(); setTimeout(jobs, 3000).unref();
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.png': 'image/png', '.ico': 'image/x-icon', '.json': 'application/json', '.webmanifest': 'application/manifest+json', '.xlsx': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', '.csv': 'text/csv; charset=utf-8' };
 const SEC_HEADERS = { 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'strict-origin-when-cross-origin', 'X-Frame-Options': 'DENY',
   'Content-Security-Policy': "default-src 'self'; script-src 'self' https://accounts.google.com/gsi/client; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com https://accounts.google.com/gsi/style; font-src https://fonts.gstatic.com; img-src 'self' data: blob: https://*.googleusercontent.com; media-src 'self' blob:; connect-src 'self' https://accounts.google.com/gsi/; frame-src https://accounts.google.com/gsi/; frame-ancestors 'none'" };
+// Send a file as a download (exports, backups); temporary files are deleted once sent
+function sendDownload(res, d) {
+  let size;
+  try { size = fs.statSync(d.path).size; } catch { return sendJson(res, 404, { error: 'File not found.' }); }
+  res.writeHead(200, Object.assign({ 'Content-Type': d.type || 'application/octet-stream', 'Content-Length': size, 'Cache-Control': 'no-store',
+    'Content-Disposition': `attachment; filename="${String(d.name).replace(/[^A-Za-z0-9._-]/g, '_')}"` }, SEC_HEADERS));
+  const done = () => { if (d.temp) fs.rm(d.path, { force: true }, () => {}); };
+  fs.createReadStream(d.path).on('error', () => { res.destroy(); done(); }).on('close', done).pipe(res);
+}
 function sendJson(res, status, obj) { const b = JSON.stringify(obj); res.writeHead(status, Object.assign({ 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' }, SEC_HEADERS)); res.end(b); }
 function readRaw(req) {
   return new Promise((resolve, reject) => { let size = 0; const chunks = []; req.on('data', c => { size += c.length; if (size > 1e6) { reject(new HttpError(413, 'Request too large.')); req.destroy(); } else chunks.push(c); });
@@ -1531,6 +1543,7 @@ const server = http.createServer(async (req, res) => {
     if (session.billingLock && !BILLING_LOCK_ROUTES.test(r.pattern)) fail(403, "Your school's access is paused because of an unpaid invoice. Pay it on the Billing page to restore access.", { billingLock: true });
     const body = req.method === 'GET' ? {} : await readBody(req);
     const out = await r.fn({ req, res, session, user: session.user, body, params: r.re.exec(pathname).groups || {}, query: Object.fromEntries(url.searchParams) });
+    if (out && out.__download) return sendDownload(res, out.__download);
     sendJson(res, 200, out || { ok: true });
   } catch (e) {
     if (e instanceof HttpError) return sendJson(res, e.status, Object.assign({ error: e.message }, e.extra));
