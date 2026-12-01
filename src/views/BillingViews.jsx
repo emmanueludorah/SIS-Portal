@@ -31,7 +31,7 @@ function daysUntil(iso) {
    States: trial (info / warn), payment due soon (warn), overdue (bad). */
 // Choose Basic, Standard or Premium.
 // Free trial (or trial ended): pick the plan to pay for; it turns on once the payment is confirmed.
-// Active school, higher plan: pay upgradePct% of the new plan's price first; it turns on once the payment is confirmed.
+// Active school, higher plan: pay the balance (new price - current price) per student first; it turns on once the payment is confirmed.
 // Active school, cheaper plan: straight away (the next invoice uses the lower price).
 function PlanCard({ data, onReload, onToast, onPay }) {
   const cur = data.school?.plan || 'Standard';
@@ -39,7 +39,6 @@ function PlanCard({ data, onReload, onToast, onPay }) {
   const trialMode = !!data.trial || data.lockReason === 'trial';
   const session = data.pricing?.cycle === 'session';
   const up = data.upgrade;
-  const pct = data.upgradePct ?? 80;
   const [pick, setPick] = useState(null);
   const [quote, setQuote] = useState(null);
   const [busy, setBusy] = useState(false);
@@ -91,7 +90,7 @@ function PlanCard({ data, onReload, onToast, onPay }) {
     msg = `These will stop working straight away: ${losing.join(', ')}. Your data is kept, and comes back if you upgrade again.`;
     label = `Move to ${pick.name}`;
   } else if (pick && paidUpgrade) {
-    msg = `Upgrading costs ${quote.pct}% of the ${pick.name} price: ${naira(quote.unit)} × ${quote.students.toLocaleString('en-NG')} students = ${naira(quote.lines[0].amount)}${quote.extra ? `, plus ${naira(quote.amount - quote.lines[0].amount)} for later terms you already paid for at the ${quote.from} price` : ''}. ${pick.name} turns on once we confirm your payment. Until then you stay on ${quote.from}.`;
+    msg = `You pay the balance between ${quote.from} and ${pick.name}: ${naira(quote.unit)} × ${quote.students.toLocaleString('en-NG')} students = ${naira(quote.lines[0].amount)}${quote.extra ? `, plus ${naira(quote.amount - quote.lines[0].amount)} for later terms you already paid for at the ${quote.from} price` : ''}. ${pick.name} turns on once we confirm your payment. Until then you stay on ${quote.from}.`;
     label = `Get upgrade invoice (${naira(quote.amount)})`;
   } else if (pick) {
     msg = `${pick.name} costs ${naira(pick.price)} per student per term. The change applies straight away and your next invoice uses the new price.`;
@@ -154,7 +153,7 @@ function PlanCard({ data, onReload, onToast, onPay }) {
       <p className="text-[12px] text-[#4A5C73] mt-3">
         {trialMode
           ? 'Nothing is charged until you choose a plan. After the free trial, access stops until a plan is paid for and confirmed.'
-          : `Upgrading costs ${pct}% of the new plan's price for each active student, and the new plan turns on once your payment is confirmed. Moving to a cheaper plan applies straight away; your next invoice uses its price.`}
+          : `To upgrade, you pay the balance between your plan and the new one for each student (e.g. Standard to Premium: ₦500 each). The new plan turns on once your payment is confirmed. Moving to a cheaper plan applies straight away; your next invoice uses its price.`}
       </p>
       <ConfirmModal
         open={!!pick}
@@ -511,7 +510,7 @@ export function BillingSettingsCard({ settings, paystackEnabled, onReload, onToa
       const reminders = String(f.reminders).split(/[,\s]+/).filter(Boolean).map(Number);
       await api('PUT', '/api/billing/settings', {
         dueDays: +f.dueDays, graceDays: +f.graceDays, reminders, graceAction: f.graceAction,
-        volumeTiers: f.volumeTiers.filter(t => t[0] !== '' && t[1] !== '').map(t => [+t[0], +t[1]]), yearlyDiscount: +f.yearlyDiscount, trialDays: +f.trialDays, upgradePct: +f.upgradePct
+        volumeTiers: f.volumeTiers.filter(t => t[0] !== '' && t[1] !== '').map(t => [+t[0], +t[1]]), yearlyDiscount: +f.yearlyDiscount, trialDays: +f.trialDays
       });
       await onReload();
       onToast('Billing settings saved.');
@@ -595,9 +594,6 @@ export function BillingSettingsCard({ settings, paystackEnabled, onReload, onToa
           </Field>
           <Field label="Discount for paying per session (%)" id="b-yr" error={errs.yearlyDiscount} help="Schools choose this on their Billing page">
             <input id="b-yr" type="number" min="0" max="50" className={inputCls(errs.yearlyDiscount)} value={f.yearlyDiscount} onChange={e => set('yearlyDiscount', e.target.value)} />
-          </Field>
-          <Field label="Upgrade price (% of the new plan's price)" id="b-up" error={errs.upgradePct} help="When a school moves to a higher plan, it pays this % of the new plan's price for each active student. The new plan turns on once you confirm the payment.">
-            <input id="b-up" type="number" min="0" max="100" className={inputCls(errs.upgradePct)} value={f.upgradePct ?? 80} onChange={e => set('upgradePct', e.target.value)} />
           </Field>
         </div>
       </div>

@@ -230,8 +230,10 @@ Schools pay their plan price for each active student, **once per term** or **onc
 Nothing is free after the free trial, and a higher plan never turns on until its payment is confirmed.
 
 - **Free trial ends**: access stops straight away for teachers and students. No invoice is made automatically. The School Admin signs in, sees **Choose your plan**, picks Basic, Standard or Premium and pays that plan's price (per term or per session, with the usual discounts). When the payment is confirmed, the school becomes **Active on the plan it paid for**. A school can also do this before the trial ends; a new choice replaces an unpaid one.
-- **Upgrading (active school)**: costs **80% of the new plan's price** for each active student (setting: **Billing automation → Upgrade price**). Schools that paid for the whole session also pay the full difference for later terms already paid at the old price. The school stays on its plan until the payment is confirmed; then the new plan turns on and the school is emailed.
-  - Example: 1,240 students moving to Premium (₦2,500): 80% × ₦2,500 × 1,240 = **₦2,480,000**.
+- **Upgrading (active school)**: the school pays the **balance** between its plan and the new one for each student: Basic → Standard ₦1,100, Basic → Premium ₦1,600, Standard → Premium ₦500. It stays on its plan until the payment is confirmed; then the new plan turns on and the school is emailed.
+  - Example: 100 students, Standard → Premium: ₦500 × 100 = **₦50,000**.
+  - If the term was already invoiced, the balance is for the students on that invoice. If not, it's for the active students, and the amount is taken off the term's invoice when it is made (so the school pays the Premium price once, not twice).
+  - Schools that paid for the whole session also pay the balance for later terms already paid at the old price.
 - **Moving to a cheaper plan**: applies straight away; the next invoice uses the lower price.
 - An unpaid upgrade never triggers reminders, overdue status or suspension. The school can cancel it, and it lapses when the term ends.
 - The Super Admin can still change any school's plan directly (Schools → school → Plan); that applies straight away.

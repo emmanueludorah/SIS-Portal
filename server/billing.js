@@ -24,8 +24,7 @@ const DEFAULT_SETTINGS = {
   graceAction: 'banner',    // 'banner' = keep warning the school, 'suspend' = suspend access until paid
   volumeTiers: [[500, 5], [1000, 10], [2000, 15]], // [students on the invoice, % off]
   yearlyDiscount: 10,       // % off for schools that pay for the whole session at once
-  trialDays: 30,            // free trial length for new schools
-  upgradePct: 80            // moving up to a higher plan: % of the NEW plan's price (per active student) to pay before it turns on
+  trialDays: 30             // free trial length for new schools
 };
 
 module.exports = function createBilling(ctx) {
@@ -78,10 +77,8 @@ module.exports = function createBilling(ctx) {
     if (!(yearlyDiscount >= 0 && yearlyDiscount <= 50)) e.yearlyDiscount = 'Choose between 0% and 50%.';
     const trialDays = body.trialDays === undefined ? cur.trialDays : Math.round(+body.trialDays);
     if (!(trialDays >= 1 && trialDays <= 90)) e.trialDays = 'Choose between 1 and 90 days.';
-    const upgradePct = body.upgradePct === undefined ? cur.upgradePct : Math.round(+body.upgradePct);
-    if (!(upgradePct >= 0 && upgradePct <= 100)) e.upgradePct = 'Choose between 0% and 100%.';
     if (Object.keys(e).length) fail(400, 'Please fix the highlighted fields.', { fields: e });
-    return { dueDays, graceDays, reminders, graceAction, volumeTiers, yearlyDiscount, trialDays, upgradePct };
+    return { dueDays, graceDays, reminders, graceAction, volumeTiers, yearlyDiscount, trialDays };
   }
 
   /* ---------- invoices ---------- */
@@ -119,7 +116,10 @@ module.exports = function createBilling(ctx) {
     const vPct = volumePct(count, cfg);
     if (vPct) discounts.push({ label: `Volume discount (${vPct}% for ${count.toLocaleString('en-NG')} students)`, pct: vPct, amount: Math.round(gross * vPct / 100) });
     if (cycle === 'session' && covered.length > 1 && cfg.yearlyDiscount) discounts.push({ label: `Pay-per-session discount (${cfg.yearlyDiscount}%)`, pct: cfg.yearlyDiscount, amount: Math.round(base * cfg.yearlyDiscount / 100) });
-    const amount = gross - discounts.reduce((a, d) => a + d.amount, 0);
+    // An upgrade paid before this term was invoiced already covered part of the new price: take it off
+    all("SELECT id, amount FROM invoices WHERE school_id=? AND source='upgrade' AND status='Paid' AND term_id=?", s.id, term.id)
+      .forEach(u => discounts.push({ label: `Already paid with upgrade ${u.id}`, pct: null, amount: u.amount }));
+    const amount = Math.max(0, gross - discounts.reduce((a, d) => a + d.amount, 0));
 
     const id = nextInvoiceId(), due = addDays(date, cfg.dueDays), label = coversLabel(covered);
     tx(() => {
@@ -445,7 +445,6 @@ module.exports = function createBilling(ctx) {
     devPayments: DEV_MODE && !paystackKey() && !bankReady(),
     pricing: pricing(sid),
     upgrade: upgradeInfo(sid),
-    upgradePct: getSettings().upgradePct,
     trial: trialInfo(school(sid)),
     lockReason: school(sid).status === 'Suspended' ? school(sid).suspended_reason : null
   });
@@ -532,33 +531,35 @@ module.exports = function createBilling(ctx) {
 
 
   /* ---------- plan changes by the School Admin ----------
-   * Moving to a cheaper plan, during the free trial, or before the current term is billed: changes straight away
-   * (the next invoice uses the new price). Moving UP during a term that is already billed: SIS makes an upgrade
-   * invoice for upgradePct% of the price difference for that term (plus the full difference for later terms already
-   * paid for on a session invoice). The new plan turns on when that invoice is paid (bank receipt confirmed).
+   * Free trial (or trial ended): the school picks a plan and pays its full price (see /api/billing/activate).
+   * Moving DOWN: straight away; the next invoice uses the lower price.
+   * Moving UP: an upgrade invoice for the balance (new price - current price) per student. The new plan turns on
+   * only when that invoice is paid (receipt confirmed by the Super Admin). Nothing is free.
    */
   const priceFor = plan => (PLANS.find(p => p[0] === plan) || [])[1] || 0;
   const pendingUpgrade = sid => one("SELECT * FROM invoices WHERE school_id=? AND source='upgrade' AND status<>'Paid' ORDER BY id DESC LIMIT 1", sid);
   const pendingChoice = sid => one("SELECT * FROM invoices WHERE school_id=? AND source IN ('upgrade','trial') AND upgrade_to IS NOT NULL AND status<>'Paid' ORDER BY id DESC LIMIT 1", sid);
-  function upgradeQuote(s, plan, cfg = getSettings()) {
+  // Upgrade price = the balance: (new plan price - current plan price) x students, for this term,
+  // plus the same balance for later terms already paid at the old price on a session invoice.
+  function upgradeQuote(s, plan) {
     const from = s.plan, diff = priceFor(plan) - priceFor(from);
     if (!PLANS.some(p => p[0] === plan)) fail(400, 'Choose Basic, Standard or Premium.');
     if (s.status === 'Trial' || (s.status === 'Suspended' && s.suspended_reason === 'trial')) return { trial: true, plan, from };
     if (diff <= 0) return { instant: true, reason: 'cheaper', plan, from };
-    const n = one("SELECT COUNT(*) n FROM students WHERE school_id=? AND status='Active'", s.id).n;
-    if (!n) fail(400, 'Add or import your students first. The upgrade price is based on the number of active students.');
-    const term = activeTerm(s.id), pct = cfg.upgradePct, unit = Math.round(priceFor(plan) * pct / 100), lines = [];
-    lines.push({ label: `Upgrade to ${plan}${term ? `, ${termLabel(term)}` : ''} (${pct}% of the ${plan} price)`, qty: n, unit, amount: unit * n });
-    // a school that paid for the whole session pays the full difference for the later terms it already paid for
-    if (term) {
-      all(`SELECT ii.term_id, COUNT(DISTINCT ii.student_id) c FROM invoice_items ii JOIN invoices i ON i.id=ii.invoice_id
-        WHERE i.school_id=? AND COALESCE(i.source,'')<>'upgrade' AND ii.kind IN ('term','carry') AND ii.term_id>? GROUP BY ii.term_id ORDER BY ii.term_id`, s.id, term.id).forEach(b => {
-        const t = one('SELECT * FROM terms WHERE id=?', b.term_id);
-        lines.push({ label: `${from} → ${plan}, ${t ? termLabel(t) : 'later term'} (already paid on your session invoice)`, qty: b.c, unit: diff, amount: diff * b.c });
-      });
-    }
+    const term = activeTerm(s.id);
+    const billed = term ? all(`SELECT ii.term_id, COUNT(DISTINCT ii.student_id) c FROM invoice_items ii JOIN invoices i ON i.id=ii.invoice_id
+      WHERE i.school_id=? AND COALESCE(i.source,'')<>'upgrade' AND ii.kind IN ('term','carry') AND ii.term_id>=? GROUP BY ii.term_id ORDER BY ii.term_id`, s.id, term.id) : [];
+    const now = term && billed.find(b => b.term_id === term.id);
+    // students on this term's invoice; if the term isn't invoiced yet, the active students (the payment is taken off that invoice later)
+    const n = now ? now.c : one("SELECT COUNT(*) n FROM students WHERE school_id=? AND status='Active'", s.id).n;
+    if (!n) fail(400, 'Add or import your students first. The upgrade price is based on the number of students.');
+    const lines = [{ label: `${from} → ${plan}${term ? `, ${termLabel(term)}` : ''} (₦${diff.toLocaleString('en-NG')} balance per student)`, qty: n, unit: diff, amount: diff * n }];
+    billed.filter(b => b.term_id !== term.id).forEach(b => {
+      const t = one('SELECT * FROM terms WHERE id=?', b.term_id);
+      lines.push({ label: `${from} → ${plan}, ${t ? termLabel(t) : 'later term'} (already paid on your session invoice)`, qty: b.c, unit: diff, amount: diff * b.c });
+    });
     const amount = lines.reduce((x, l) => x + l.amount, 0);
-    return { instant: false, plan, from, amount, lines, pct, unit, students: n, term: term ? termLabel(term) : '', termId: term ? term.id : null, extra: lines.length > 1 };
+    return { instant: false, plan, from, amount, lines, unit: diff, diff, students: n, term: term ? termLabel(term) : '', termId: term ? term.id : null, extra: lines.length > 1 };
   }
   // A paid upgrade or first (trial) invoice switches the school to the plan it paid for
   function applyUpgrade(inv, user) {
