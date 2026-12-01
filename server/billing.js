@@ -24,7 +24,8 @@ const DEFAULT_SETTINGS = {
   graceAction: 'banner',    // 'banner' = keep warning the school, 'suspend' = suspend access until paid
   volumeTiers: [[500, 5], [1000, 10], [2000, 15]], // [students on the invoice, % off]
   yearlyDiscount: 10,       // % off for schools that pay for the whole session at once
-  trialDays: 30             // free trial length for new schools
+  trialDays: 30,            // free trial length for new schools
+  cardLimit: 8000000        // most SIS can collect by card through Paystack in total (Starter account limit); 0 = no limit
 };
 
 module.exports = function createBilling(ctx) {
@@ -46,6 +47,14 @@ module.exports = function createBilling(ctx) {
   // A bank transfer receipt the Super Admin has not checked yet
   const pendingReceipt = invId => one("SELECT * FROM payments WHERE invoice_id=? AND provider='Bank transfer' AND status='Pending' ORDER BY created DESC LIMIT 1", invId);
   const lastRejected = invId => one("SELECT reason, reviewed_at FROM payments WHERE invoice_id=? AND provider='Bank transfer' ORDER BY created DESC LIMIT 1", invId);
+
+  /* ---------- card limit ----------
+   * A Paystack Starter account stops taking payments after a lifetime total (₦8m in Nigeria). Card is offered only
+   * when the invoice fits in what is left; bigger invoices are paid by bank transfer. cardLimit 0 = no limit.
+   */
+  const cardCollected = () => one("SELECT COALESCE(SUM(amount),0) n FROM payments WHERE provider='Paystack' AND status='Success'").n;
+  const cardRoom = () => { const lim = getSettings().cardLimit; return lim ? Math.max(0, lim - cardCollected()) : null; }; // null = no limit
+  const cardAllowed = amount => !!paystackKey() && (cardRoom() === null || amount <= cardRoom());
 
   /* ---------- bank account shown to schools ---------- */
   function getBank() {
@@ -77,8 +86,10 @@ module.exports = function createBilling(ctx) {
     if (!(yearlyDiscount >= 0 && yearlyDiscount <= 50)) e.yearlyDiscount = 'Choose between 0% and 50%.';
     const trialDays = body.trialDays === undefined ? cur.trialDays : Math.round(+body.trialDays);
     if (!(trialDays >= 1 && trialDays <= 90)) e.trialDays = 'Choose between 1 and 90 days.';
+    const cardLimit = body.cardLimit === undefined || body.cardLimit === '' ? cur.cardLimit : Math.round(+body.cardLimit);
+    if (!(cardLimit >= 0 && cardLimit <= 10000000000)) e.cardLimit = 'Enter an amount in naira, or 0 for no limit.';
     if (Object.keys(e).length) fail(400, 'Please fix the highlighted fields.', { fields: e });
-    return { dueDays, graceDays, reminders, graceAction, volumeTiers, yearlyDiscount, trialDays };
+    return { dueDays, graceDays, reminders, graceAction, volumeTiers, yearlyDiscount, trialDays, cardLimit };
   }
 
   /* ---------- invoices ---------- */
@@ -438,6 +449,7 @@ module.exports = function createBilling(ctx) {
     billingTotals: billingTotals(),
     billingSettings: getSettings(),
     paystackEnabled: !!paystackKey(),
+    cardCollected: cardCollected(),
     bank: getBank(),
     pendingReceipts: one("SELECT COUNT(*) n FROM payments WHERE provider='Bank transfer' AND status='Pending'").n
   });
@@ -459,6 +471,7 @@ module.exports = function createBilling(ctx) {
     billingAlert: schoolAlert(sid),
     billingSettings: (({ graceDays, graceAction }) => ({ graceDays, graceAction }))(getSettings()),
     paystackEnabled: !!paystackKey(),
+    cardRoom: paystackKey() ? cardRoom() : 0, // how much an invoice can be to pay by card (null = any amount)
     bank: bankReady() ? getBank() : null,
     devPayments: DEV_MODE && !paystackKey() && !bankReady(),
     pricing: pricing(sid),
@@ -715,6 +728,10 @@ module.exports = function createBilling(ctx) {
   route('POST', '/api/billing/invoices/:id/pay', ['admin'], async ({ user, params }) => {
     const inv = ownInvoice(user, params.id);
     if (inv.status === 'Paid') fail(400, 'This invoice is already paid.');
+    if (paystackKey() && !cardAllowed(inv.amount)) {
+      if (bankReady()) return { bank: getBank(), cardOff: true };
+      fail(400, 'This invoice is too large to pay by card. Please pay by bank transfer; contact SIS support for the account details.');
+    }
     if (!paystackKey()) {
       if (bankReady()) return { bank: getBank() };
       if (DEV_MODE) return { simulate: true };
@@ -725,6 +742,7 @@ module.exports = function createBilling(ctx) {
     try {
       const data = await paystack('POST', '/transaction/initialize', {
         email: user.email, amount: inv.amount * 100, currency: 'NGN', reference,
+        channels: ['card'], // card only on Paystack; bank transfers go to the SIS account with a receipt
         callback_url: `${PUBLIC_URL}/?paystack=1`,
         metadata: { invoice_id: inv.id, school_id: inv.school_id, custom_fields: [{ display_name: 'Invoice', variable_name: 'invoice', value: inv.id }] }
       });

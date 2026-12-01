@@ -1739,4 +1739,32 @@ describe('SIS full-stack integration', () => {
     await req('PUT', '/api/billing/settings', { dueDays: 14, graceDays: 7, reminders: [-3, 0, 3], graceAction: 'banner' }, superCookie);
     await req('POST', '/api/schools/1/plan', { plan: 'Premium' }, superCookie);
   });
+  it('card payments: hidden for invoices bigger than what is left of the card limit (Paystack Starter)', async () => {
+    const superCookie = await loginAs('super@sis.app'), admin = await loginAs('admin@greenfield.sch');
+    const today = dbm.ymd(new Date());
+    process.env.PAYSTACK_SECRET_KEY = 'sk_test_unit';
+    try {
+      await req('PUT', '/api/billing/bank', { bankName: 'GTBank', accountName: 'Nexora Ltd', accountNumber: '0123456789' }, superCookie);
+      assert.equal((await req('PUT', '/api/billing/settings', { dueDays: 14, graceDays: 7, reminders: [-3, 0, 3], graceAction: 'banner', cardLimit: 1000000 }, superCookie)).status, 200);
+      const before = (await req('GET', '/api/data', undefined, superCookie)).json.cardCollected;
+      dbm.run("INSERT INTO invoices(id,school_id,amount,due,status,term,created) VALUES('INV-99950',1,700000,?,'Paid','Card test',?)", today, today);
+      dbm.run("INSERT INTO payments(reference,invoice_id,school_id,amount,provider,status,created) VALUES('CARDTEST1','INV-99950',1,700000,'Paystack','Success',?)", today);
+      let d = (await req('GET', '/api/data', undefined, admin)).json;
+      assert.equal(d.cardRoom, Math.max(0, 1000000 - before - 700000));
+      // an invoice bigger than what is left: card refused, bank details instead
+      dbm.run("INSERT INTO invoices(id,school_id,amount,due,status,term,created) VALUES('INV-99951',1,400000,?,'Due','Card test',?)", today, today);
+      const pay = await req('POST', '/api/billing/invoices/INV-99951/pay', {}, admin);
+      assert.equal(pay.status, 200);
+      assert.deepEqual([!!pay.json.bank, pay.json.cardOff, pay.json.url], [true, true, undefined]);
+      // 0 = no limit
+      await req('PUT', '/api/billing/settings', { dueDays: 14, graceDays: 7, reminders: [-3, 0, 3], graceAction: 'banner', cardLimit: 0 }, superCookie);
+      d = (await req('GET', '/api/data', undefined, admin)).json;
+      assert.equal(d.cardRoom, null);
+    } finally {
+      delete process.env.PAYSTACK_SECRET_KEY;
+      await req('PUT', '/api/billing/settings', { dueDays: 14, graceDays: 7, reminders: [-3, 0, 3], graceAction: 'banner', cardLimit: 8000000 }, superCookie);
+      await req('PUT', '/api/billing/bank', { bankName: '', accountName: '', accountNumber: '' }, superCookie);
+      dbm.run("DELETE FROM invoices WHERE id IN ('INV-99950','INV-99951')");
+    }
+  });
 });

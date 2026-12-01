@@ -461,6 +461,7 @@ export function SchoolBilling({ data, onReload, onToast }) {
         inv={bankInv}
         bank={data.bank}
         paystackEnabled={data.paystackEnabled}
+        cardRoom={data.cardRoom}
         onPayOnline={payOnline}
         onClose={() => setBankInv(null)}
         onToast={onToast}
@@ -497,7 +498,7 @@ export function SchoolBilling({ data, onReload, onToast }) {
 
 const describeOffset = n => (n < 0 ? `${-n} day${n === -1 ? '' : 's'} before` : n === 0 ? 'on the due date' : `${n} day${n === 1 ? '' : 's'} after`);
 
-export function BillingSettingsCard({ settings, paystackEnabled, onReload, onToast }) {
+export function BillingSettingsCard({ settings, paystackEnabled, cardCollected, onReload, onToast }) {
   const [f, setF] = useState(() => ({ ...settings, reminders: settings.reminders.join(', '), volumeTiers: (settings.volumeTiers || []).map(t => [String(t[0]), String(t[1])]) }));
   const [errs, setErrs] = useState({});
   const [saving, setSaving] = useState(false);
@@ -511,7 +512,7 @@ export function BillingSettingsCard({ settings, paystackEnabled, onReload, onToa
       const reminders = String(f.reminders).split(/[,\s]+/).filter(Boolean).map(Number);
       await api('PUT', '/api/billing/settings', {
         dueDays: +f.dueDays, graceDays: +f.graceDays, reminders, graceAction: f.graceAction,
-        volumeTiers: f.volumeTiers.filter(t => t[0] !== '' && t[1] !== '').map(t => [+t[0], +t[1]]), yearlyDiscount: +f.yearlyDiscount, trialDays: +f.trialDays
+        volumeTiers: f.volumeTiers.filter(t => t[0] !== '' && t[1] !== '').map(t => [+t[0], +t[1]]), yearlyDiscount: +f.yearlyDiscount, trialDays: +f.trialDays, cardLimit: f.cardLimit === '' ? '' : +f.cardLimit
       });
       await onReload();
       onToast('Billing settings saved.');
@@ -602,6 +603,12 @@ export function BillingSettingsCard({ settings, paystackEnabled, onReload, onToa
         <p className="text-[13px] text-[#4A5C73]">
           Suspended schools' teachers and students cannot sign in. School Admins can still sign in to pay, and access comes back automatically once the payment is confirmed.
         </p>
+      ) : null}
+      {paystackEnabled ? (
+        <Field label="Card payment limit (₦)" id="b-card" error={errs.cardLimit}
+          help={`Card is hidden for any invoice bigger than what's left of this limit; those schools pay by bank transfer. Paystack Starter accounts stop at ₦8,000,000 in total. Set 0 once you're a Registered Business (no limit). Collected by card so far: ₦${Number(cardCollected || 0).toLocaleString('en-NG')}.`}>
+          <input id="b-card" type="number" min="0" className={inputCls(errs.cardLimit)} value={f.cardLimit ?? 8000000} onChange={e => set('cardLimit', e.target.value)} />
+        </Field>
       ) : null}
       <p className="text-[13px]">
         Card payments (Paystack): <Chip label={paystackEnabled ? 'On' : 'Off'} kindOverride={paystackEnabled ? 'Active' : 'No'} />

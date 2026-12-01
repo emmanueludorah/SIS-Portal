@@ -260,7 +260,9 @@ Card payments stay hidden unless `PAYSTACK_SECRET_KEY` is set. To turn them on:
 
 1. Set `PAYSTACK_SECRET_KEY` and `PUBLIC_URL` (your live https address) on the server.
 2. In the Paystack dashboard → Settings → API Keys & Webhooks, set the **Webhook URL** to `https://YOUR-DOMAIN/api/paystack/webhook`.
-3. With a bank account also set, **Pay now** shows the bank details with a **Pay by card instead** button. Card payments are marked **Paid** automatically (confirmed on return and by the signed webhook).
+3. With a bank account also set, **Pay now** shows the bank details plus a **Pay with card** option. Paystack checkout is limited to **card only** (bank transfers go to your account with a receipt instead). Card payments are marked **Paid** automatically (confirmed on return and by the signed webhook).
+
+**Card limit:** a Paystack Starter account stops taking payments after ₦8,000,000 in total. SIS keeps count of card payments, and the card option is hidden for any invoice bigger than what's left, so those schools pay by bank transfer. Change it in **Billing automation → Card payment limit**; set **0** once you're a Registered Business (no limit).
 
 With neither set, live servers ask schools to contact support. In dev mode Pay now offers a simulated payment so you can test the flow.
 

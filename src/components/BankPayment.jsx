@@ -67,7 +67,7 @@ function CopyRow({ label, value, big }) {
 }
 
 /* School Admin: bank details, then send the receipt */
-export function BankPayModal({ inv, bank, paystackEnabled, onPayOnline, onClose, onSent, onToast }) {
+export function BankPayModal({ inv, bank, paystackEnabled, cardRoom, onPayOnline, onClose, onSent, onToast }) {
   const [step, setStep] = useState(1);
   const [f, setF] = useState({ payer: '', sentOn: todayIso(), note: '' });
   const [file, setFile] = useState(null);
@@ -125,9 +125,18 @@ export function BankPayModal({ inv, bank, paystackEnabled, onPayOnline, onClose,
           {bank.instructions ? <p className="text-[13px] text-[#4A5C73] whitespace-pre-line">{bank.instructions}</p> : null}
           <p className="text-[13px] text-[#4A5C73]">Put <b>{inv.id}</b> in the transfer note so we can match your payment quickly.</p>
           <div className="flex flex-wrap gap-2 justify-end">
-            {paystackEnabled ? <Button variant="ghost" onClick={() => onPayOnline(inv)}>Pay by card instead</Button> : null}
             <Button onClick={() => setStep(2)}>I&rsquo;ve made the transfer</Button>
           </div>
+          {/* card only when Paystack is on and this invoice fits in what is left of the card limit */}
+          {paystackEnabled && (cardRoom == null || inv.amount <= cardRoom) ? (
+            <div className="rounded-xl border border-sis-border px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <div className="text-[14px] font-bold text-sis-navy">Prefer to pay by card?</div>
+                <div className="text-[12px] text-[#4A5C73]">Visa, Mastercard or Verve, secured by Paystack. Confirmed instantly, no receipt needed.</div>
+              </div>
+              <Button variant="secondary" onClick={() => onPayOnline(inv)}>Pay with card</Button>
+            </div>
+          ) : null}
         </div>
       ) : (
         <div className="flex flex-col gap-4">
