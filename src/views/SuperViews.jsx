@@ -22,6 +22,7 @@ import {
 } from '../components/ui';
 import { LinkModal } from '../components/LinkModal';
 import { BillingSettingsCard, InvoiceModal } from './BillingViews';
+import { BankAccountCard, PaymentsToConfirmCard } from '../components/BankPayment';
 import { fetchAll, usePaged } from '../lib/usePaged';
 import { BackupsCard, ExportDataButton } from '../components/DataTools';
 
@@ -487,6 +488,8 @@ export function SuperViews({ screen, data, onNav, onReload, onToast }) {
           <StatCard label="Collected" value={naira(tot.collected)} sub="All time" />
         </div>
 
+        <PaymentsToConfirmCard refreshKey={data.now} onReload={onReload} onToast={onToast} />
+
         <Card
           title="Invoices"
           action={
@@ -587,6 +590,7 @@ export function SuperViews({ screen, data, onNav, onReload, onToast }) {
           <Pager page={invList.page} pages={invList.pages} total={invList.total} onPage={setInvPage} busy={invList.loading} noun="invoices" />
         </Card>
 
+        <BankAccountCard key={JSON.stringify(data.bank || {})} bank={data.bank} onReload={onReload} onToast={onToast} />
         <BillingSettingsCard settings={data.billingSettings} paystackEnabled={data.paystackEnabled} onReload={onReload} onToast={onToast} />
         <InvoiceModal invoiceId={viewInv} onClose={() => setViewInv(null)} onToast={onToast} />
 
@@ -747,6 +751,22 @@ export function SuperViews({ screen, data, onNav, onReload, onToast }) {
   return (
     <>
       <PageHead title="Platform overview" sub={`All schools on SIS · ${fmtDate(new Date())}`} />
+      {data.pendingReceipts ? (
+        <AlertBox kind="warn" label="Payments" title={`${data.pendingReceipts} payment receipt${data.pendingReceipts === 1 ? '' : 's'} to confirm`}>
+          Schools have sent bank transfer receipts. Check your bank, then confirm or reject them.{' '}
+          <button type="button" onClick={() => onNav('billing')} className="text-sis-azure hover:text-sis-azure-hover underline">
+            Open Billing
+          </button>
+        </AlertBox>
+      ) : null}
+      {data.bank && !data.bank.accountNumber ? (
+        <AlertBox kind="warn" label="Payments" title="Add your bank account so schools can pay">
+          Schools see your bank details when they click Pay now.{' '}
+          <button type="button" onClick={() => onNav('billing')} className="text-sis-azure hover:text-sis-azure-hover underline">
+            Add it in Billing
+          </button>
+        </AlertBox>
+      ) : null}
       {bad.length ? (
         <AlertBox kind="warn" label="Service status" title={`${bad.map(s => s[0]).join(', ')} ${bad.length > 1 ? 'are' : 'is'} ${bad[0][1].toLowerCase()}`}>
           Attendance records are unaffected.{' '}

@@ -75,7 +75,7 @@ Safety on a live server (`NODE_ENV=production`):
 - `DEV_MODE` — Set to `1` to turn on dev mode (see above). Off by default.
 - `NODE_ENV` — Set to `production` on live servers. This also forces dev mode off.
 - `UPLOAD_DIR` — Folder for uploaded photos and logos. Default: `data/uploads` next to the database.
-- `PAYSTACK_SECRET_KEY` — Your Paystack secret key (`sk_live_...` or `sk_test_...`). Turns on online invoice payments for schools.
+- `PAYSTACK_SECRET_KEY` — Optional. Your Paystack secret key (`sk_live_...` or `sk_test_...`). Adds card payments next to bank transfer. Leave it unset to take bank transfers only.
 - `GOOGLE_CLIENT_ID` — Your Google OAuth Client ID. Turns on the real "Sign in with Google" button (see below).
 
 ## Google sign-in
@@ -225,13 +225,27 @@ Schools pay their plan price for each active student, **once per term** or **onc
 - When a school is suspended for an unpaid invoice, teachers and students cannot sign in, but School Admins can still sign in to the Billing page and pay. Access is restored automatically once the payment is confirmed.
 - Due period (e.g. 14 or 30 days), grace period, reminder days and the grace action are set in **Super Admin → Billing → Billing automation**.
 
-### Paystack setup
+### Bank transfer payments (default)
+
+1. **Super Admin → Billing → Bank account for school payments**: enter the bank, account name and 10-digit account number.
+2. A School Admin clicks **Pay now**. They see the amount, your bank details (with copy buttons) and the invoice number to use as the transfer note.
+3. After paying, they tap **I've made the transfer** and upload the receipt (photo, screenshot or PDF up to 3 MB) with the sender's name and the transfer date. The invoice shows **Checking payment**.
+4. Every Super Admin gets an email, and **Billing → Payments to confirm** (plus a note on the overview) lists the receipt.
+5. Open the receipt, **check your bank app**, then:
+   - **Money received: confirm** → the invoice is **Paid**, a trial or paused school becomes **Active**, and the school is emailed.
+   - **Reject** with a reason → the school is emailed the reason and can pay again or send another receipt.
+
+While a receipt is waiting, that invoice gets no reminders and the school is not suspended or paused for it. Receipts are private: only signed-in School Admins (their own) and Super Admins can open them. They are stored in the uploads folder, so they are included in full backups.
+
+### Paystack (optional, off by default)
+
+Card payments stay hidden unless `PAYSTACK_SECRET_KEY` is set. To turn them on:
 
 1. Set `PAYSTACK_SECRET_KEY` and `PUBLIC_URL` (your live https address) on the server.
 2. In the Paystack dashboard → Settings → API Keys & Webhooks, set the **Webhook URL** to `https://YOUR-DOMAIN/api/paystack/webhook`.
-3. School Admins click **Pay now** on the Billing page, pay with card, bank transfer or USSD, and are sent back to SIS. The invoice is marked **Paid** automatically (confirmed both on return and by the webhook, which is checked with Paystack's signature).
+3. With a bank account also set, **Pay now** shows the bank details with a **Pay by card instead** button. Card payments are marked **Paid** automatically (confirmed on return and by the signed webhook).
 
-Without a Paystack key, **Pay now** is disabled on live servers. In dev mode it offers a simulated payment so you can test the whole flow.
+With neither set, live servers ask schools to contact support. In dev mode Pay now offers a simulated payment so you can test the flow.
 
 ## Running tests
 

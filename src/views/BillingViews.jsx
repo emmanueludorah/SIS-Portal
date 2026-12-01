@@ -4,12 +4,15 @@ import { PLAN_LIST } from '../lib/plans';
 import { api, enc } from '../lib/api';
 import { fmtDay, fmtStamp, naira, plural } from '../lib/format';
 import { AlertBox, Button, Card, Chip, ConfirmModal, DataTable, EmptyBox, Field, Modal, PageHead, Skeleton, StatCard, inputCls } from '../components/ui';
+import { BankPayModal, ReceiptView, receiptStatus } from '../components/BankPayment';
 
-/* Start an online payment. Paystack: redirect to checkout. Dev mode without Paystack: ask to simulate. */
-async function startPayment(inv, { onSimulate, onToast }) {
+/* Start a payment. Paystack (only when a key is set): redirect to checkout. Bank transfer: show the bank details.
+   Dev mode with neither: ask to simulate. */
+async function startPayment(inv, { onSimulate, onBank, onToast }) {
   try {
     const r = await api('POST', `/api/billing/invoices/${enc(inv.id)}/pay`);
     if (r.url) window.location.href = r.url;
+    else if (r.bank && onBank) onBank(inv, r.bank);
     else if (r.simulate) onSimulate(inv);
   } catch (e) {
     onToast(e.message);
@@ -90,7 +93,10 @@ export function BillingBanner({ alert, onOpenBilling }) {
   const left = daysUntil(alert.due);
 
   let eyebrow, headline;
-  if (trial) {
+  if (alert.checking) {
+    eyebrow = 'Receipt received';
+    headline = alert.title;
+  } else if (trial) {
     eyebrow = 'Free trial';
     headline = alert.title;
   } else if (overdue) {
@@ -133,7 +139,7 @@ export function BillingBanner({ alert, onOpenBilling }) {
           </h2>
           <p className="text-[15px] max-sm:text-[14px] leading-6 text-white/80 max-w-140">{alert.message}</p>
           <div className="flex flex-wrap items-center gap-3 mt-2">
-            {onOpenBilling ? (
+            {onOpenBilling && !alert.checking ? (
               <button
                 type="button"
                 onClick={onOpenBilling}
@@ -143,7 +149,7 @@ export function BillingBanner({ alert, onOpenBilling }) {
                 <svg aria-hidden="true" viewBox="0 0 20 20" className="w-4 h-4" fill="currentColor"><path d="M11.3 4.3a1 1 0 0 1 1.4 0l5 5a1 1 0 0 1 0 1.4l-5 5a1 1 0 0 1-1.4-1.4l3.3-3.3H3a1 1 0 1 1 0-2h11.6l-3.3-3.3a1 1 0 0 1 0-1.4z" /></svg>
               </button>
             ) : null}
-            {!trial && alert.due ? (
+            {!trial && !alert.checking && alert.due ? (
               <span className="text-[13px] text-white/70">
                 Due date: <b className={overdue ? 'text-[#FCA5A5]' : 'text-white'}>{fmtDay(alert.due)}</b>
               </span>
@@ -158,7 +164,7 @@ export function BillingBanner({ alert, onOpenBilling }) {
             <div className="flex items-center justify-between">
               <span className="text-[12px] font-bold">{trial ? 'SIS Standard' : alert.invoiceId || 'Invoice'}</span>
               <span className={`text-[10px] font-bold uppercase tracking-wide px-2 py-0.5 rounded-full ${overdue ? 'bg-[#FEE2E2] text-[#B91C1C]' : trial ? 'bg-sis-tint text-[#0C858E]' : 'bg-[#FEF3C7] text-[#92400E]'}`}>
-                {trial ? 'Trial' : overdue ? 'Overdue' : 'Due'}
+                {trial ? 'Trial' : alert.checking ? 'Checking' : overdue ? 'Overdue' : 'Due'}
               </span>
             </div>
             <div className="mt-3 flex flex-col gap-1.5">
@@ -171,7 +177,7 @@ export function BillingBanner({ alert, onOpenBilling }) {
               <span className="text-[20px] font-extrabold tracking-tight">{trial ? 'Free' : naira(alert.amount)}</span>
             </div>
           </div>
-          {dueDay && !trial ? (
+          {dueDay && !trial && !alert.checking ? (
             <div className="absolute -left-4 bottom-0 w-20 rounded-xl bg-white text-center overflow-hidden shadow-[0_16px_30px_-12px_rgba(0,0,0,0.55)] rotate-[-8deg] lp-float" style={{ '--fdur': '5s', '--fd': '-2s' }}>
               <div className={`text-[10px] font-bold uppercase tracking-widest text-white py-1 ${overdue ? 'bg-sis-danger' : 'bg-[#D97706]'}`}>
                 {dueDay.toLocaleDateString('en-GB', { month: 'short' })}
@@ -190,12 +196,14 @@ export function BillingBanner({ alert, onOpenBilling }) {
 
 export function InvoiceModal({ invoiceId, onClose, onToast }) {
   const [d, setD] = useState(null);
+  const [receipt, setReceipt] = useState(null);
   const cb = useRef({ onClose, onToast });
   cb.current = { onClose, onToast };
   useEffect(() => {
     if (!invoiceId) return;
     let off = false;
     setD(null);
+    setReceipt(null);
     api('GET', `/api/invoices/${enc(invoiceId)}`)
       .then(r => { if (!off) setD(r); })
       .catch(e => { if (!off) { cb.current.onToast(e.message); cb.current.onClose(); } });
@@ -240,17 +248,22 @@ export function InvoiceModal({ invoiceId, onClose, onToast }) {
           ) : null}
           {d.payments.length ? (
             <div>
-              <strong className="block mb-2">Payment attempts</strong>
-              <DataTable heads={['Reference', 'Method', 'Status', 'Date']}>
+              <strong className="block mb-2">Payments</strong>
+              <DataTable heads={['Method', 'Status', 'Date', '']}>
                 {d.payments.map(p => (
                   <tr key={p.reference}>
-                    <td className="text-[12px]">{p.reference}</td>
-                    <td>{p.provider}{p.channel ? ` · ${p.channel}` : ''}</td>
-                    <td><Chip label={p.status === 'Success' ? 'Paid' : p.status} /></td>
+                    <td>
+                      {p.provider}{p.channel && p.provider !== 'Bank transfer' ? ` · ${p.channel}` : ''}
+                      {p.payer ? <span className="block text-[11px] text-[#4A5C73]">From {p.payer}{p.sent_on ? `, ${fmtDay(p.sent_on)}` : ''}</span> : null}
+                      {p.reason ? <span className="block text-[12px] text-[#B91C1C]">Not accepted: {p.reason}</span> : null}
+                    </td>
+                    <td><Chip label={receiptStatus(p) || (p.status === 'Success' ? 'Paid' : p.status)} kindOverride={p.status === 'Pending' ? 'Pending' : p.status === 'Rejected' ? 'Overdue' : undefined} /></td>
                     <td>{fmtStamp(p.paid_at || p.created)}</td>
+                    <td>{p.hasReceipt ? <Button variant="ghost" size="sm" onClick={() => setReceipt(p.reference)}>Receipt</Button> : null}</td>
                   </tr>
                 ))}
               </DataTable>
+              {receipt ? <div className="mt-3"><ReceiptView reference={receipt} /></div> : null}
             </div>
           ) : null}
         </div>
@@ -262,15 +275,18 @@ export function InvoiceModal({ invoiceId, onClose, onToast }) {
 export function SchoolBilling({ data, onReload, onToast }) {
   const [viewId, setViewId] = useState(null);
   const [simulate, setSimulate] = useState(null);
+  const [bankInv, setBankInv] = useState(null);
   const [busy, setBusy] = useState(false);
   const invs = data.invoices || [];
   const unpaid = invs.filter(i => i.status !== 'Paid');
   const outstanding = unpaid.reduce((a, i) => a + i.amount, 0);
   const next = [...unpaid].sort((a, b) => (a.due < b.due ? -1 : 1))[0];
-  const canPay = data.paystackEnabled || data.devPayments;
+  const canPay = data.paystackEnabled || !!data.bank || data.devPayments;
   const s = data.billingSettings || {};
 
-  const pay = inv => startPayment(inv, { onSimulate: setSimulate, onToast });
+  // Bank transfer first when it is set up; Paystack checkout is offered inside it (or used alone) only when a key is set
+  const pay = inv => (data.bank ? setBankInv(inv) : startPayment(inv, { onSimulate: setSimulate, onBank: inv2 => setBankInv(inv2), onToast }));
+  const payOnline = inv => { setBankInv(null); startPayment(inv, { onSimulate: setSimulate, onToast }); };
 
   return (
     <>
@@ -313,11 +329,14 @@ export function SchoolBilling({ data, onReload, onToast }) {
               <td className="text-center">{i.students ?? '—'}{i.carried ? <span className="block text-[11px] text-[#4A5C73]">incl. {i.carried} late</span> : null}</td>
               <td className="text-center">{naira(i.amount)}</td>
               <td className={i.status !== 'Paid' ? 'text-sis-danger font-semibold' : ''}>{fmtDay(i.due)}</td>
-              <td><Chip label={i.status} /></td>
+              <td>
+                {i.checking ? <Chip label="Checking payment" kindOverride="Pending" /> : <Chip label={i.status} />}
+                {i.rejected ? <span className="block text-[12px] text-[#B91C1C] mt-1 max-w-56">Receipt not accepted: {i.rejected}</span> : null}
+              </td>
               <td>
                 <div className="flex gap-2">
-                  {i.status !== 'Paid' ? (
-                    <Button size="sm" variant="danger" disabled={!canPay} onClick={() => pay(i)}>Pay now</Button>
+                  {i.status !== 'Paid' && !i.checking ? (
+                    <Button size="sm" variant="danger" disabled={!canPay} onClick={() => pay(i)}>{i.rejected ? 'Pay again' : 'Pay now'}</Button>
                   ) : null}
                   <Button variant="ghost" size="sm" onClick={() => setViewId(i.id)}>View</Button>
                 </div>
@@ -326,7 +345,10 @@ export function SchoolBilling({ data, onReload, onToast }) {
           ))}
         </DataTable>
         {!canPay && unpaid.length ? (
-          <p className="text-[13px] text-[#4A5C73]">Online payment is not available yet. Please pay by bank transfer and send proof of payment to SIS support.</p>
+          <p className="text-[13px] text-[#4A5C73]">Payment details are not set up yet. Please contact SIS support to pay.</p>
+        ) : null}
+        {invs.some(i => i.checking) ? (
+          <p className="text-[13px] text-[#4A5C73]">We&rsquo;re checking your transfer. You&rsquo;ll get an email once it&rsquo;s confirmed, and your school won&rsquo;t be paused while you wait.</p>
         ) : null}
       </Card>
 
@@ -341,11 +363,28 @@ export function SchoolBilling({ data, onReload, onToast }) {
               ? `If an invoice is still unpaid ${plural(s.graceDays ?? 7, 'day')} after the due date, access for teachers and students is paused until it is paid.`
               : 'Unpaid invoices show a warning on your dashboard until they are paid.'}
           </li>
-          <li>Payments are processed securely by Paystack (card, bank transfer or USSD).</li>
+          <li>
+            {data.bank
+              ? `Pay by bank transfer: click Pay now, transfer to the account shown, then upload your receipt. We confirm it and email you.${data.paystackEnabled ? ' You can also pay by card.' : ''}`
+              : data.paystackEnabled ? 'Payments are processed securely by Paystack (card, bank transfer or USSD).' : 'Contact SIS support for payment details.'}
+          </li>
         </ul>
       </Card>
 
       <InvoiceModal invoiceId={viewId} onClose={() => setViewId(null)} onToast={onToast} />
+      <BankPayModal
+        inv={bankInv}
+        bank={data.bank}
+        paystackEnabled={data.paystackEnabled}
+        onPayOnline={payOnline}
+        onClose={() => setBankInv(null)}
+        onToast={onToast}
+        onSent={async inv => {
+          setBankInv(null);
+          await onReload();
+          onToast(`Receipt sent for ${inv.id}. We'll email you once the payment is confirmed.`);
+        }}
+      />
       <ConfirmModal
         open={!!simulate}
         title="Simulate payment (dev mode)"
@@ -480,8 +519,8 @@ export function BillingSettingsCard({ settings, paystackEnabled, onReload, onToa
         </p>
       ) : null}
       <p className="text-[13px]">
-        Online payments: <Chip label={paystackEnabled ? 'Active' : 'Not set up'} kindOverride={paystackEnabled ? 'Active' : 'No'} />
-        {!paystackEnabled ? <span className="text-[#4A5C73]"> Set PAYSTACK_SECRET_KEY on the server to accept payments.</span> : null}
+        Card payments (Paystack): <Chip label={paystackEnabled ? 'On' : 'Off'} kindOverride={paystackEnabled ? 'Active' : 'No'} />
+        <span className="text-[#4A5C73]">{paystackEnabled ? ' Schools can pay by card or by bank transfer.' : ' Schools pay by bank transfer and upload a receipt. To add card payments later, set PAYSTACK_SECRET_KEY on the server.'}</span>
       </p>
       <div>
         <Button onClick={save} disabled={saving}>{saving ? 'Saving…' : 'Save billing settings'}</Button>

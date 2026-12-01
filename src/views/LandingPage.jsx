@@ -36,7 +36,7 @@ const MODULES = [
     desc: 'Close the session in one go: promote, repeat or graduate whole classes, then start the new session.',
     point: 'A new session in minutes, not weeks.', tint: '#E8F1F2' },
   { key: 'billing', icon: CreditCard, name: 'Billing & payments', tag: 'Operate', title: 'Billing',
-    desc: 'Simple per-student pricing, volume discounts and Paystack payments. Invoices and reminders run themselves.',
+    desc: 'Simple per-student pricing, volume discounts and simple bank transfer payments. Invoices and reminders run themselves.',
     point: 'Pay online. Stay active.', tint: '#EDF2F7' }
 ];
 
@@ -361,7 +361,7 @@ function ModuleVisual({ k }) {
         <div key={a} className="flex justify-between text-[12px] mt-3"><span className="text-[#5B6B80]">{a}</span><b className={b.startsWith('−') ? 'text-[#0F9DA8]' : ''}>{b}</b></div>
       ))}
       <div className="mt-4 flex justify-between items-center border-t border-[#E4EBF2] pt-3"><span className="lp-mono text-[9px]! text-[#8796A8]">Total</span><span className="text-[20px] font-bold">₦2,232,000</span></div>
-      <div className="mt-3 h-9 rounded-lg bg-[#0B2545] text-white text-[12px] font-semibold flex items-center justify-center gap-2"><ShieldCheck className="w-4 h-4" />Paid with Paystack</div>
+      <div className="mt-3 h-9 rounded-lg bg-[#0B2545] text-white text-[12px] font-semibold flex items-center justify-center gap-2"><ShieldCheck className="w-4 h-4" />Payment confirmed</div>
     </Tilt>
   );
 }
@@ -904,7 +904,7 @@ export function LandingPage({ authConfig, onOpenAuth, onSignedIn, onToast }) {
               [GraduationCap, 'Built for Nigerian schools', 'Curriculum', 'Primary · JSS · SS'],
               [Smartphone, 'Works on any phone', 'Mobile', 'Nothing to install'],
               [ShieldCheck, 'Secure by design', 'Security', 'Every action logged'],
-              [CreditCard, 'Pay with Paystack', 'Payments', 'Card · Transfer · USSD'],
+              [CreditCard, 'Pay by bank transfer', 'Payments', 'Upload receipt · Confirmed fast'],
               [LifeBuoy, 'Real people on support', 'Support', 'In the app and by email'],
               [FileText, `Free for ${trialDays} days`, 'Trial', 'No card needed']
             ].map(([Icon, t, s, v], i) => (

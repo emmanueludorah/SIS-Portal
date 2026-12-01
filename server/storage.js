@@ -8,17 +8,21 @@ const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
 
-const KINDS = ['students', 'logos', 'support', 'pickup'];
-const EXT = { 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp' };
-const MIME = { jpg: 'image/jpeg', png: 'image/png', webp: 'image/webp' };
+const KINDS = ['students', 'logos', 'support', 'pickup', 'receipts'];
+const EXT = { 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp', 'application/pdf': 'pdf' };
+const MIME = { jpg: 'image/jpeg', png: 'image/png', webp: 'image/webp', pdf: 'application/pdf' };
 const MAX_BYTES = 2 * 1024 * 1024;
+const RECEIPT_MAX = 3 * 1024 * 1024;
+// Public images. Payment receipts are NOT served here: only signed-in staff can open them (see RECEIPT_RE).
 const URL_RE = /^\/uploads\/(students|logos|support|pickup)\/([a-f0-9]{64})\.(jpg|png|webp)$/;
+const RECEIPT_RE = /^\/uploads\/receipts\/([a-f0-9]{64})\.(jpg|png|webp|pdf)$/;
 
 // Check the file really is the image type it claims to be
 function looksLike(buf, ext) {
   if (ext === 'jpg') return buf[0] === 0xff && buf[1] === 0xd8 && buf[2] === 0xff;
   if (ext === 'png') return buf.slice(0, 4).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47]));
   if (ext === 'webp') return buf.slice(0, 4).toString('latin1') === 'RIFF' && buf.slice(8, 12).toString('latin1') === 'WEBP';
+  if (ext === 'pdf') return buf.slice(0, 5).toString('latin1') === '%PDF-';
   return false;
 }
 
@@ -28,14 +32,15 @@ module.exports = function createStorage({ dir, fail }) {
 
   const fileOf = url => { const m = URL_RE.exec(url || ''); return m ? path.join(ROOT, m[1], `${m[2]}.${m[3]}`) : null; };
   const exists = url => { const f = fileOf(url); return !!f && fs.existsSync(f); };
+  const receiptFile = url => { const m = RECEIPT_RE.exec(url || ''); return m ? path.join(ROOT, 'receipts', `${m[1]}.${m[2]}`) : null; };
 
   // Save a data: URL as a file and return its /uploads/ URL (or null if it isn't a valid image)
   function saveDataUrl(dataUrl, kind) {
     if (!KINDS.includes(kind)) return null;
-    const m = /^data:(image\/(?:jpeg|png|webp));base64,([A-Za-z0-9+/=\s]+)$/.exec(String(dataUrl || ''));
-    if (!m) return null;
+    const m = /^data:(image\/(?:jpeg|png|webp)|application\/pdf);base64,([A-Za-z0-9+/=\s]+)$/.exec(String(dataUrl || ''));
+    if (!m || (m[1] === 'application/pdf' && kind !== 'receipts')) return null;
     const ext = EXT[m[1]], buf = Buffer.from(m[2], 'base64');
-    if (!buf.length || buf.length > MAX_BYTES || !looksLike(buf, ext)) return null;
+    if (!buf.length || buf.length > (kind === 'receipts' ? RECEIPT_MAX : MAX_BYTES) || !looksLike(buf, ext)) return null;
     const name = `${crypto.createHash('sha256').update(buf).digest('hex')}.${ext}`;
     const file = path.join(ROOT, kind, name);
     if (!fs.existsSync(file)) { const tmp = `${file}.${process.pid}.tmp`; fs.writeFileSync(tmp, buf); fs.renameSync(tmp, file); }
@@ -96,5 +101,5 @@ module.exports = function createStorage({ dir, fail }) {
     return moved;
   }
 
-  return { ROOT, saveDataUrl, accept, serve, migrate, exists, URL_RE };
+  return { ROOT, saveDataUrl, accept, serve, migrate, exists, receiptFile, URL_RE, MIME };
 };
