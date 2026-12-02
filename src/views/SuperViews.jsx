@@ -25,6 +25,7 @@ import { BillingSettingsCard, InvoiceModal } from './BillingViews';
 import { BankAccountCard, PaymentsToConfirmCard } from '../components/BankPayment';
 import { fetchAll, usePaged } from '../lib/usePaged';
 import { BackupsCard, ExportDataButton } from '../components/DataTools';
+import { AccountSecurityCard, TwoStepNudge } from '../components/AccountSecurity';
 
 export const SUPER_NAV = [
   ['overview', 'Overview'],
@@ -34,7 +35,8 @@ export const SUPER_NAV = [
   ['support', 'Support'],
   ['updates', 'App updates'],
   ['audit', 'Audit logs'],
-  ['health', 'Service health']
+  ['health', 'Service health'],
+  ['security', 'Account security']
 ];
 
 export function SuperViews({ screen, data, onNav, onReload, onToast }) {
@@ -685,6 +687,15 @@ export function SuperViews({ screen, data, onNav, onReload, onToast }) {
     );
   }
 
+  if (screen === 'security') {
+    return (
+      <>
+        <PageHead title="Account security" sub="Two-step verification and your password" />
+        <AccountSecurityCard onToast={onToast} />
+      </>
+    );
+  }
+
   if (screen === 'health') {
     const h = health || data.health;
     const runCheck = async () => {
@@ -752,6 +763,7 @@ export function SuperViews({ screen, data, onNav, onReload, onToast }) {
   return (
     <>
       <PageHead title="Platform overview" sub={`All schools on SIS · ${fmtDate(new Date())}`} />
+      <TwoStepNudge onOpen={() => onNav('security')} />
       {data.pendingReceipts ? (
         <AlertBox kind="warn" label="Payments" title={`${data.pendingReceipts} payment receipt${data.pendingReceipts === 1 ? '' : 's'} to confirm`}>
           Schools have sent bank transfer receipts. Check your bank, then confirm or reject them.{' '}

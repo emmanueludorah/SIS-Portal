@@ -79,6 +79,16 @@ Safety on a live server (`NODE_ENV=production`):
 - `BREVO_API_KEY`, `EMAIL_FROM` — Send emails through Brevo (see Email). Optional: `EMAIL_FROM_NAME`, `EMAIL_REPLY_TO`.
 - `GOOGLE_CLIENT_ID` — Your Google OAuth Client ID. Turns on the real "Sign in with Google" button (see below).
 
+## Security
+
+- **Passwords** are stored as salted scrypt hashes. 5 wrong passwords lock an account for 15 minutes (and the owner is emailed).
+- **Rate limits per network (IP):** 20 wrong passwords or codes in 15 minutes pauses sign-in from that network; new school accounts (10/hour), password-reset requests (10 per 15 minutes, and at most 3 reset emails an hour per address), public links and the whole API are also limited. Limits on successful use are generous because a whole school can share one IP. Over the limit: HTTP 429 with `Retry-After`.
+- **Two-step verification** (School Admins and Super Admins): **Account security → Turn on two-step verification**, scan the QR code with an authenticator app (Google Authenticator, Microsoft Authenticator, Authy…), and save the 8 recovery codes. Sign-in then needs a 6-digit code; codes can't be reused. Turning it on signs out other devices. The Super Admin overview shows a reminder until it's on.
+- **Super Admin sign-in alerts:** every Super Admin sign-in is emailed to that Super Admin (time, device, IP).
+- **Headers:** strict Content-Security-Policy, no framing, HSTS on the live site, camera allowed only for this site (gate scanner).
+- Sessions: HttpOnly, SameSite, Secure cookie; 30 minutes idle, 12 hours at most. Cross-site form posts are refused.
+- On Railway the visitor's IP is read from the proxy headers automatically; elsewhere set `TRUST_PROXY=1` when behind a proxy.
+
 ## Privacy Policy and Terms
 
 Public pages at `/privacy` and `/terms` (no sign-in needed), linked from the site footer and the sign-up checkboxes. The text lives in `src/views/LegalPage.jsx`; keep it in step with prices, the trial, billing rules, providers and data retention when those change. Use `https://YOUR-DOMAIN/privacy` as the privacy policy URL in Google Cloud (Google Auth Platform → Branding).

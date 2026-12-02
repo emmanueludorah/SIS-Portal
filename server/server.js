@@ -58,6 +58,7 @@ run(`UPDATE sheets SET scheme=? WHERE scheme IS NULL AND EXISTS(SELECT 1 FROM sc
 class HttpError extends Error { constructor(status, msg, extra) { super(msg); this.status = status; this.extra = extra; } }
 const fail = (status, msg, extra) => { throw new HttpError(status, msg, extra); };
 // photos and logos are stored as files (see server/storage.js); back up this folder together with the database
+const sec = require('./security');
 const storage = require('./storage')({ dir: process.env.UPLOAD_DIR || path.join(path.dirname(DB_FILE), 'uploads'), fail });
 const nowIso = () => new Date().toISOString();
 const today = () => ymd(new Date());
@@ -196,12 +197,55 @@ function loadSession(req) {
   if (now - Date.parse(s.last_seen) > 30000) run('UPDATE sessions SET last_seen=? WHERE token=?', nowIso(), t);
   return { user: u, token: t, billingLock };
 }
-const publicUser = u => { const s = u.school_id ? school(u.school_id) : null; return { id: u.id, name: u.name, email: u.email, role: u.role, studentId: u.student_id, school: s ? { id: s.id, name: s.name, short: s.short, status: s.status, logo: s.logo || '' } : null }; };
+const publicUser = u => { const s = u.school_id ? school(u.school_id) : null; return { id: u.id, name: u.name, email: u.email, role: u.role, studentId: u.student_id, twoStep: !!u.totp_on, hasPassword: !!u.pw_hash, school: s ? { id: s.id, name: s.name, short: s.short, status: s.status, logo: s.logo || '' } : null }; };
 const suspendedHint = sid => { const r = school(sid).suspended_reason; return r === 'billing' ? 'Your school has an unpaid SIS invoice. Ask your School Admin to sign in and pay it to restore access.' : r === 'trial' ? "Your school's free trial has ended. Ask your School Admin to sign in and pay to continue." : r === 'manual' ? "Your school's SIS account is suspended. Ask your School Admin to sign in and contact SIS support." : 'Contact SIS support or your school office.'; };
 const lockMessage = sid => school(sid).suspended_reason === 'manual'
   ? "Your school's account is suspended. Only Billing and Support are available. Contact SIS support to restore access."
   : "Your school's access is paused because of an unpaid invoice. Pay it on the Billing page to restore access.";
 const loginFails = new Map(); // unknown-email attempt counter, so responses do not reveal which emails exist
+
+/* ---------- rate limits and sign-in protection ----------
+ * Per visitor IP (a whole school can share one IP, so limits on successful use are generous; limits on
+ * failures are strict). Over the limit: HTTP 429 with Retry-After.
+ */
+function limit(req, name, max, windowMs, msg, key) {
+  const wait = sec.hit(name, key || sec.clientIp(req), max, windowMs);
+  if (wait) fail(429, msg || 'Too many attempts. Please wait a few minutes and try again.', { retryAfter: wait });
+}
+const FAIL_MAX = 20, FAIL_WINDOW = 15 * 60000; // wrong passwords / codes from one IP before it is paused
+function guardFailures(req) {
+  const wait = sec.over('fail', sec.clientIp(req), FAIL_MAX);
+  if (wait) fail(429, 'Too many wrong sign-in attempts from your network. Please wait 15 minutes and try again.', { retryAfter: wait });
+}
+const noteFailure = req => sec.hit('fail', sec.clientIp(req), FAIL_MAX, FAIL_WINDOW);
+const device = req => {
+  const ua = String(req.headers['user-agent'] || '');
+  const os = /Android/i.test(ua) ? 'Android' : /iPhone|iPad/i.test(ua) ? 'iPhone/iPad' : /Windows/i.test(ua) ? 'Windows' : /Mac OS/i.test(ua) ? 'Mac' : /Linux/i.test(ua) ? 'Linux' : 'Unknown device';
+  const br = /Edg\//.test(ua) ? 'Edge' : /OPR\//.test(ua) ? 'Opera' : /Chrome\//.test(ua) ? 'Chrome' : /Firefox\//.test(ua) ? 'Firefox' : /Safari\//.test(ua) ? 'Safari' : 'browser';
+  return `${br} on ${os}`;
+};
+const lagosTime = () => new Date().toLocaleString('en-GB', { timeZone: 'Africa/Lagos', dateStyle: 'medium', timeStyle: 'short' });
+// Super Admin sign-ins are emailed to that Super Admin, so an unexpected one is noticed at once
+function signInAlert(req, u, how) {
+  if (u.role !== 'super') return;
+  sendMessage('email', u.email, 'New Super Admin sign-in to SIS',
+    `Hello ${u.name},\n\nYour SIS Super Admin account was just signed in to.\n\nWhen: ${lagosTime()} (Lagos time)\nHow: ${how}\nDevice: ${device(req)}\nNetwork (IP): ${sec.clientIp(req)}\n\nIf this was you, there's nothing to do.\nIf it wasn't, reset your password now and turn on two-step verification:\n${PUBLIC_URL}`).catch(() => {});
+}
+/* Two-step verification at sign-in: after the password (or Google) is accepted, accounts with it turned on
+   get a short-lived ticket instead of a session, and must send a 6-digit code (or a recovery code). */
+const twoStepTickets = new Map();
+function twoStepTicket(u, how) {
+  const t = crypto.randomBytes(24).toString('hex');
+  twoStepTickets.set(t, { uid: u.id, how, exp: Date.now() + 5 * 60000, tries: 0 });
+  if (twoStepTickets.size > 5000) for (const [k, v] of twoStepTickets) if (v.exp < Date.now()) twoStepTickets.delete(k);
+  return { needCode: true, ticket: t };
+}
+function finishSignIn(req, res, u, how) {
+  if (u.totp_on) return twoStepTicket(u, how);
+  const out = issueSession(res, u);
+  signInAlert(req, u, how);
+  return out;
+}
 
 /* ======================= router ======================= */
 const ROUTES = [];
@@ -282,25 +326,112 @@ function createSchoolAndAdmin({ schoolName, city, plan, logo, name, email, pwHas
   audit(created, `Signed up ${sname} (${authProvider === 'google' ? 'Google' : 'Email'})`, created.school_id);
   return issueSession(res, created);
 }
-route('POST', '/api/auth/login', null, ({ body, res }) => {
+route('POST', '/api/auth/login', null, ({ req, body, res }) => {
+  guardFailures(req);
+  limit(req, 'login', 120, 10 * 60000); // generous: a whole school (or a CBT lab) can share one IP
   const email = str(body.email).toLowerCase(), pw = String(body.password || '');
   if (!isEmail(email) || !pw) fail(400, 'Enter your email and password.');
   const u = one('SELECT * FROM users WHERE email=?', email), now = Date.now();
-  if (!u) { if (loginFails.size > 10000) loginFails.clear(); const n = (loginFails.get(email) || 0) + 1; loginFails.set(email, n % 5); if (n >= 5) fail(423, 'Account locked.'); fail(401, 'Email or password is incorrect.', { left: 5 - n }); }
+  if (!u) { noteFailure(req); if (loginFails.size > 10000) loginFails.clear(); const n = (loginFails.get(email) || 0) + 1; loginFails.set(email, n % 5); if (n >= 5) fail(423, 'Account locked.'); fail(401, 'Email or password is incorrect.', { left: 5 - n }); }
   if (u.locked_until && Date.parse(u.locked_until) > now) fail(423, 'Account locked.', { until: u.locked_until });
   if (!u.pw_hash) fail(401, 'This account uses Google Sign-In. Click Continue with Google or reset your password.');
   if (!checkPw(pw, u.pw_hash)) {
+    noteFailure(req);
     const n = u.fails + 1;
-    if (n >= 5) { run('UPDATE users SET fails=0, locked_until=? WHERE id=?', new Date(now + 15 * 60000).toISOString(), u.id); audit(null, 'Locked ' + u.email + ' after 5 failed sign-in attempts', u.school_id); fail(423, 'Account locked.'); }
+    if (n >= 5) {
+      run('UPDATE users SET fails=0, locked_until=? WHERE id=?', new Date(now + 15 * 60000).toISOString(), u.id);
+      audit(null, `Locked ${u.email} after 5 failed sign-in attempts (IP ${sec.clientIp(req)})`, u.school_id);
+      sendMessage('email', u.email, 'Your SIS account was locked for 15 minutes',
+        `Hello ${u.name},\n\nSomeone entered the wrong password for your SIS account 5 times, so it is locked for 15 minutes.\n\nWhen: ${lagosTime()} (Lagos time)\nDevice: ${device(req)}\nNetwork (IP): ${sec.clientIp(req)}\n\nIf this wasn't you, reset your password once the lock ends:\n${PUBLIC_URL}`).catch(() => {});
+      fail(423, 'Account locked.');
+    }
     run('UPDATE users SET fails=? WHERE id=?', n, u.id); fail(401, 'Email or password is incorrect.', { left: 5 - n });
   }
   if (u.role === 'gate') fail(403, 'Separate gate login is deactivated.', { hint: 'Sign in as School Admin and open Gate scanner from the dashboard.' });
   if (u.status === 'Suspended') fail(403, 'This account is deactivated.', { hint: 'Ask your School Admin to restore access.' });
   if (u.status === 'Invited') fail(403, 'This account is not activated yet.', { hint: 'Use the link in your invitation email to set a password.' });
   if (u.school_id && school(u.school_id).status === 'Suspended' && !billingAccessOnly(u, school(u.school_id))) fail(403, "Your school's access is suspended.", { hint: suspendedHint(u.school_id) });
-  return issueSession(res, u);
+  return finishSignIn(req, res, u, 'Email and password');
 });
-route('POST', '/api/auth/signup', null, ({ body, res }) => {
+// Second step of sign-in: the 6-digit code from the authenticator app, or a one-time recovery code
+route('POST', '/api/auth/2fa/verify', null, ({ req, body, res }) => {
+  guardFailures(req);
+  const t = twoStepTickets.get(str(body.ticket, 100));
+  if (!t || t.exp < Date.now()) { twoStepTickets.delete(str(body.ticket, 100)); fail(410, 'This sign-in took too long. Please sign in again.'); }
+  const u = one('SELECT * FROM users WHERE id=?', t.uid);
+  if (!u || !u.totp_on) { twoStepTickets.delete(body.ticket); fail(410, 'Please sign in again.'); }
+  const code = str(body.code, 40);
+  let okStep = sec.checkTotp(u.totp_secret, code, u.totp_last), usedRecovery = false;
+  if (!okStep && code.replace(/[^a-z0-9]/gi, '').length >= 10) {
+    const list = JSON.parse(u.totp_recovery || '[]'), h = sec.hashCode(code), i = list.indexOf(h);
+    if (i >= 0) { list.splice(i, 1); run('UPDATE users SET totp_recovery=? WHERE id=?', JSON.stringify(list), u.id); usedRecovery = true; }
+  }
+  if (!okStep && !usedRecovery) {
+    noteFailure(req);
+    t.tries += 1;
+    if (t.tries >= 5) { twoStepTickets.delete(body.ticket); audit(null, `5 wrong two-step codes for ${u.email} (IP ${sec.clientIp(req)})`, u.school_id); fail(410, 'Too many wrong codes. Please sign in again.'); }
+    fail(401, 'That code is not right. Check the 6-digit code in your authenticator app and try again.', { left: 5 - t.tries });
+  }
+  twoStepTickets.delete(body.ticket);
+  if (okStep) run('UPDATE users SET totp_last=? WHERE id=?', okStep, u.id);
+  if (usedRecovery) audit(u, `Signed in with a recovery code (${JSON.parse(one('SELECT totp_recovery FROM users WHERE id=?', u.id).totp_recovery || '[]').length} left)`, u.school_id);
+  const out = issueSession(res, u);
+  signInAlert(req, u, t.how + ' + two-step code' + (usedRecovery ? ' (recovery code)' : ''));
+  return Object.assign(out, usedRecovery ? { recoveryLeft: JSON.parse(one('SELECT totp_recovery FROM users WHERE id=?', u.id).totp_recovery || '[]').length } : {});
+});
+
+/* Two-step verification set-up (School Admins and Super Admins) */
+const TWO_STEP_ROLES = ['super', 'admin'];
+route('POST', '/api/auth/2fa/setup', TWO_STEP_ROLES, async ({ user }) => {
+  if (DEMO_SITE) fail(403, 'Two-step verification is turned off on the demo site, so every visitor can sign in.');
+  if (user.totp_on) fail(400, 'Two-step verification is already on.');
+  const secret = sec.newTotpSecret();
+  run('UPDATE users SET totp_secret=?, totp_on=0, totp_last=0 WHERE id=?', secret, user.id);
+  const url = sec.otpauthUrl(secret, user.email, 'SIS');
+  const qr = await require('qrcode').toDataURL(url, { margin: 1, width: 240 });
+  return { secret: secret.replace(/(.{4})/g, '$1 ').trim(), url, qr };
+});
+route('POST', '/api/auth/2fa/enable', TWO_STEP_ROLES, ({ req, user, body, session }) => {
+  limit(req, '2fa-enable', 10, 15 * 60000, 'Too many tries. Please wait a few minutes.', 'u' + user.id);
+  const u = one('SELECT * FROM users WHERE id=?', user.id);
+  if (u.totp_on) fail(400, 'Two-step verification is already on.');
+  if (!u.totp_secret) fail(400, 'Start the set-up again.');
+  const step = sec.checkTotp(u.totp_secret, body.code, 0);
+  if (!step) fail(400, 'That code is not right. Type the 6-digit code your authenticator app shows now.', { field: 'code' });
+  const codes = sec.newRecoveryCodes();
+  run('UPDATE users SET totp_on=1, totp_last=?, totp_recovery=? WHERE id=?', step, JSON.stringify(codes.map(sec.hashCode)), u.id);
+  run('DELETE FROM sessions WHERE user_id=? AND token<>?', u.id, session.token); // sign out other devices
+  audit(user, 'Turned on two-step verification');
+  sendMessage('email', u.email, 'Two-step verification is on for your SIS account',
+    `Hello ${u.name},\n\nTwo-step verification was turned on for your SIS account (${lagosTime()}, ${device(req)}). From now on you'll need a code from your authenticator app to sign in.\n\nKeep your recovery codes somewhere safe.\n\nIf this wasn't you, contact SIS support at once.`).catch(() => {});
+  return { ok: true, recoveryCodes: codes };
+});
+route('POST', '/api/auth/2fa/disable', TWO_STEP_ROLES, ({ req, user, body }) => {
+  limit(req, '2fa-disable', 10, 15 * 60000, 'Too many tries. Please wait a few minutes.', 'u' + user.id);
+  const u = one('SELECT * FROM users WHERE id=?', user.id);
+  if (!u.totp_on) fail(400, 'Two-step verification is already off.');
+  if (u.pw_hash && !checkPw(String(body.password || ''), u.pw_hash)) fail(400, 'Your password is incorrect.', { field: 'password' });
+  const step = sec.checkTotp(u.totp_secret, body.code, u.totp_last);
+  if (!step) fail(400, 'That code is not right.', { field: 'code' });
+  run('UPDATE users SET totp_on=0, totp_secret=NULL, totp_last=0, totp_recovery=NULL WHERE id=?', u.id);
+  audit(user, 'Turned off two-step verification');
+  sendMessage('email', u.email, 'Two-step verification was turned off',
+    `Hello ${u.name},\n\nTwo-step verification was turned off for your SIS account (${lagosTime()}, ${device(req)}).\n\nIf this wasn't you, reset your password and contact SIS support at once.`).catch(() => {});
+  return { ok: true };
+});
+route('POST', '/api/auth/2fa/recovery', TWO_STEP_ROLES, ({ req, user, body }) => {
+  limit(req, '2fa-enable', 10, 15 * 60000, 'Too many tries. Please wait a few minutes.', 'u' + user.id);
+  const u = one('SELECT * FROM users WHERE id=?', user.id);
+  if (!u.totp_on) fail(400, 'Turn on two-step verification first.');
+  const step = sec.checkTotp(u.totp_secret, body.code, u.totp_last);
+  if (!step) fail(400, 'That code is not right.', { field: 'code' });
+  const codes = sec.newRecoveryCodes();
+  run('UPDATE users SET totp_last=?, totp_recovery=? WHERE id=?', step, JSON.stringify(codes.map(sec.hashCode)), u.id);
+  audit(user, 'Made new two-step recovery codes');
+  return { ok: true, recoveryCodes: codes };
+});
+route('POST', '/api/auth/signup', null, ({ req, body, res }) => {
+  limit(req, 'signup', 10, 60 * 60000, 'Too many new school accounts from your network. Please try again in an hour.');
   if (!pwOk(body.password)) fail(400, 'Use at least 8 characters with a letter and a number.', { field: 'pw' });
   if (!body.terms) fail(400, 'You must accept the terms to continue.', { field: 'terms' });
   return createSchoolAndAdmin({
@@ -328,8 +459,11 @@ async function verifyGoogleCredential(credential) {
   const email = String(info.email).toLowerCase();
   return { email, name: str(info.name || email.split('@')[0], 100) };
 }
-route('POST', '/api/auth/google', null, async ({ body, res }) => {
+route('POST', '/api/auth/google', null, async ({ req, body, res }) => {
+  guardFailures(req);
+  limit(req, 'google', 60, 10 * 60000);
   const intent = body.intent === 'signup' ? 'signup' : 'signin';
+  if (intent === 'signup') limit(req, 'signup', 10, 60 * 60000, 'Too many new school accounts from your network. Please try again in an hour.');
   let email = '';
   let name = '';
   if (GOOGLE_CLIENT_ID) {
@@ -360,13 +494,15 @@ route('POST', '/api/auth/google', null, async ({ body, res }) => {
   if (existing.status === 'Suspended') fail(403, 'This account is deactivated.', { hint: 'Ask your School Admin to restore access.' });
   if (existing.status === 'Invited') fail(403, 'This account is not activated yet.', { hint: 'Use the link in your invitation email to set a password.' });
   if (existing.school_id && school(existing.school_id).status === 'Suspended' && !billingAccessOnly(existing, school(existing.school_id))) fail(403, "Your school's access is suspended.", { hint: suspendedHint(existing.school_id) });
-  return issueSession(res, existing);
+  return finishSignIn(req, res, existing, 'Google');
 });
 route('POST', '/api/auth/logout', null, ({ session, res }) => { if (session.token) run('DELETE FROM sessions WHERE token=?', session.token); setCookie(res, '', 0); return { ok: true }; });
-route('POST', '/api/auth/forgot', null, async ({ body }) => {
+route('POST', '/api/auth/forgot', null, async ({ req, body }) => {
+  limit(req, 'forgot', 10, 15 * 60000, 'Too many reset requests from your network. Please wait 15 minutes.');
   const email = str(body.email).toLowerCase(); if (!isEmail(email)) fail(400, 'Enter a valid email address.');
   const u = one("SELECT * FROM users WHERE email=? AND status='Active'", email);
-  let devLink; if (u) devLink = await emailLink(u, 'reset');
+  // at most 3 reset emails an hour per address (the answer looks the same either way, so it reveals nothing)
+  let devLink; if (u && !sec.hit('forgot-email', email, 3, 60 * 60000)) devLink = await emailLink(u, 'reset');
   return { ok: true, devLink };
 });
 function useToken(t, kind) {
@@ -374,24 +510,29 @@ function useToken(t, kind) {
   if (!r || r.used || Date.parse(r.expires) < Date.now() || (kind && r.kind !== kind)) fail(410, 'This link has expired or was already used.');
   return r;
 }
-route('GET', '/api/auth/token/:t', null, ({ params }) => {
+route('GET', '/api/auth/token/:t', null, ({ req, params }) => {
+  limit(req, 'token', 60, 15 * 60000);
   const r = useToken(params.t), s = r.school_id ? school(r.school_id) : null, by = r.by_user ? one('SELECT name, role FROM users WHERE id=?', r.by_user) : null;
   const ROLE = { super: 'Super Admin', admin: 'School Admin', teacher: 'Teacher', student: 'Student', gate: 'Gate operator' };
   return { kind: r.kind, name: r.name, email: r.email, role: ROLE[r.role], school: s ? s.name : 'SIS Platform', by: by ? by.name + ', ' + ROLE[by.role] : null };
 });
 const pwOk = p => typeof p === 'string' && p.length >= 8 && /\d/.test(p) && /[a-zA-Z]/.test(p) && p.length <= 200;
-route('POST', '/api/auth/reset', null, ({ body }) => {
+route('POST', '/api/auth/reset', null, ({ req, body }) => {
+  limit(req, 'token', 60, 15 * 60000);
   const r = useToken(body.token, 'reset'); if (!pwOk(body.password)) fail(400, 'Use at least 8 characters with a letter and a number.');
   tx(() => { run('UPDATE users SET pw_hash=?, fails=0, locked_until=NULL WHERE id=?', hashPw(body.password), r.user_id); run('UPDATE tokens SET used=1 WHERE user_id=?', r.user_id); run('DELETE FROM sessions WHERE user_id=?', r.user_id); });
   audit({ email: r.email, school_id: r.school_id }, 'Reset password'); return { ok: true };
 });
-route('POST', '/api/auth/invite', null, ({ body }) => {
+route('POST', '/api/auth/invite', null, ({ req, body }) => {
+  limit(req, 'token', 60, 15 * 60000);
   const r = useToken(body.token, 'invite'); if (!pwOk(body.password)) fail(400, 'Use at least 8 characters with a letter and a number.'); if (!body.terms) fail(400, 'You must accept the terms to continue.');
   tx(() => { run("UPDATE users SET pw_hash=?, status='Active', fails=0 WHERE id=?", hashPw(body.password), r.user_id); run('UPDATE tokens SET used=1 WHERE user_id=?', r.user_id); });
   audit({ email: r.email, school_id: r.school_id }, 'Activated account'); return { ok: true };
 });
-route('POST', '/api/auth/password', ['super', 'admin', 'teacher', 'student', 'gate'], ({ user, body, session }) => {
-  if (!checkPw(body.current || '', user.pw_hash)) fail(400, 'Current password is incorrect.', { field: 'cp' });
+route('POST', '/api/auth/password', ['super', 'admin', 'teacher', 'student', 'gate'], ({ req, user, body, session }) => {
+  limit(req, 'pw-change', 10, 15 * 60000, 'Too many tries. Please wait a few minutes.', 'u' + user.id);
+  if (DEMO_SITE) fail(403, 'Passwords can\'t be changed on the demo site, so every visitor can sign in.');
+  if (user.pw_hash && !checkPw(body.current || '', user.pw_hash)) fail(400, 'Current password is incorrect.', { field: 'cp' });
   if (!pwOk(body.password)) fail(400, 'Use at least 8 characters with a letter and a number.', { field: 'pw' });
   run('UPDATE users SET pw_hash=? WHERE id=?', hashPw(body.password), user.id); run('DELETE FROM sessions WHERE user_id=? AND token<>?', user.id, session.token);
   audit(user, 'Changed own password'); return { ok: true };
@@ -1566,6 +1707,11 @@ setInterval(jobs, 60000).unref(); setTimeout(jobs, 3000).unref();
 /* ======================= http server ======================= */
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.png': 'image/png', '.ico': 'image/x-icon', '.json': 'application/json', '.webmanifest': 'application/manifest+json', '.xlsx': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', '.csv': 'text/csv; charset=utf-8' };
 const SEC_HEADERS = { 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'strict-origin-when-cross-origin', 'X-Frame-Options': 'DENY',
+  // camera only for this site (gate scanner); no microphone, location or payment APIs
+  'Permissions-Policy': 'camera=(self), microphone=(), geolocation=(), payment=(), usb=()',
+  'Cross-Origin-Opener-Policy': 'same-origin-allow-popups', // Google sign-in opens a popup
+  // live site: browsers must always use HTTPS for the next 2 years
+  ...(COOKIE_SECURE ? { 'Strict-Transport-Security': 'max-age=63072000; includeSubDomains' } : {}),
   'Content-Security-Policy': "default-src 'self'; script-src 'self' https://accounts.google.com/gsi/client; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com https://accounts.google.com/gsi/style; font-src https://fonts.gstatic.com; img-src 'self' data: blob: https://*.googleusercontent.com; media-src 'self' blob:; connect-src 'self' https://accounts.google.com/gsi/; frame-src https://accounts.google.com/gsi/; frame-ancestors 'none'" };
 // Send a file as a download (exports, backups); temporary files are deleted once sent
 function sendDownload(res, d) {
@@ -1603,7 +1749,9 @@ const server = http.createServer(async (req, res) => {
     catch (e) { console.error('paystack webhook', e); return sendJson(res, 500, { error: 'Webhook error.' }); }
   }
   try {
+    limit(req, 'api', 3000, 60000, 'Too many requests from your network. Please slow down.'); // whole schools share one IP
     const r = ROUTES.find(r => r.method === req.method && r.re.test(pathname)); if (!r) fail(404, 'Not found.');
+    if (!r.roles) limit(req, 'public', 300, 60000, 'Too many requests. Please wait a minute.'); // routes open without signing in
     if (req.method !== 'GET' && !/^application\/json/.test(req.headers['content-type'] || '')) fail(415, 'Send JSON.'); // blocks cross-site form posts (CSRF)
     const session = loadSession(req);
     if (r.roles) { if (!session.user) fail(401, 'Your session has ended. Please sign in again.', { expired: !!session.expired }); if (!r.roles.includes(session.user.role)) fail(403, "You don't have permission to do that."); }
@@ -1614,7 +1762,7 @@ const server = http.createServer(async (req, res) => {
     if (out && out.__download) return sendDownload(res, out.__download);
     sendJson(res, 200, out || { ok: true });
   } catch (e) {
-    if (e instanceof HttpError) return sendJson(res, e.status, Object.assign({ error: e.message }, e.extra));
+    if (e instanceof HttpError) { if (e.status === 429 && e.extra && e.extra.retryAfter) res.setHeader('Retry-After', String(e.extra.retryAfter)); return sendJson(res, e.status, Object.assign({ error: e.message }, e.extra)); }
     console.error(e); sendJson(res, 500, { error: 'Something went wrong on the server. Please try again.' });
   }
 });

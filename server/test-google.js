@@ -35,7 +35,8 @@ async function post(p, body) {
 describe('Sign in with Google (live client ID)', () => {
   before(async () => {
     await new Promise(r => fakeGoogle.listen(0, '127.0.0.1', r));
-    process.env.SIS_DB = path.join(tmpDir, 'test.db');
+    process.env.SIS_RATE_LIMIT = 'off'; // the security test turns limits on for itself
+process.env.SIS_DB = path.join(tmpDir, 'test.db');
     process.env.PORT = '0';
     process.env.DEV_MODE = '1';
     process.env.GOOGLE_CLIENT_ID = CLIENT;

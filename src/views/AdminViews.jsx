@@ -18,6 +18,7 @@ import {
   RegistrationConfirmationModal, StudentRegistrationModal
 } from '../components/StudentRegistrationModal';
 import { GateView } from './GateView';
+import { AccountSecurityCard } from '../components/AccountSecurity';
 import { PickupPeopleCard, PickupView } from './PickupView';
 import { UpgradeModal, UpgradePanel } from '../components/UpgradePanel';
 import { SCREEN_FEATURE, canUse } from '../lib/plans';
@@ -2311,7 +2312,7 @@ export function AdminViews({ screen, data, onNav, onReload, onToast }) {
     <>
       <PageHead title="Settings" sub="School profile, term dates, gate windows, notifications and your data" />
       <Tabs
-        items={[['school', 'School profile'], ['session', 'Academic session'], ['attendance', 'Attendance windows'], ['templates', 'Notifications'], ['data', 'Your data']]}
+        items={[['school', 'School profile'], ['session', 'Academic session'], ['attendance', 'Attendance windows'], ['templates', 'Notifications'], ['data', 'Your data'], ['security', 'Account security']]}
         active={setTab}
         onChange={setSetTab}
       />
@@ -2476,6 +2477,8 @@ export function AdminViews({ screen, data, onNav, onReload, onToast }) {
           />
           <div><Button onClick={saveSchool} disabled={busy}>{busy ? 'Saving…' : 'Save changes'}</Button></div>
         </Card>
+      ) : setTab === 'security' ? (
+        <AccountSecurityCard onToast={onToast} />
       ) : setTab === 'data' ? (
         <ExportDataCard onToast={onToast} />
       ) : setTab === 'session' ? (

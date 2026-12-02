@@ -6,7 +6,7 @@ import {
 } from '../lib/format';
 import {
   AlertBox, AlertStrip, Button, Card, Chip, ConfirmModal, DataTable, DefinitionList,
-  EmptyBox, Field, IdCard, PageHead, PasswordRules, StatCard, Tabs, inputCls
+  EmptyBox, Field, IdCard, PageHead, PasswordInput, PasswordRules, StatCard, Tabs, inputCls
 } from '../components/ui';
 import { ReportCardSheet, downloadReportCardHtml } from '../components/ReportCardSheet';
 import { SchoolCalendar } from '../components/SchoolCalendar';
@@ -611,9 +611,9 @@ export function StudentViews({ screen, data, onNav, onReload, onStartExam, examD
           <Card title="Change password">
             {pwOk ? <AlertBox kind="ok" title="Password changed">Other sessions were signed out. Use the new password next time you sign in.</AlertBox> : null}
             <form onSubmit={changePassword} noValidate className="flex flex-col gap-4 max-w-110">
-              <Field label="Current password" id="cp" error={pwErrs.cp}><input id="cp" type="password" autoComplete="current-password" className={inputCls(pwErrs.cp)} value={cp} onChange={e => setCp(e.target.value)} /></Field>
-              <Field label="New password" id="npw" error={pwErrs.pw}><input id="npw" type="password" autoComplete="new-password" className={inputCls(pwErrs.pw)} value={pw} onChange={e => setPw(e.target.value)} /></Field>
-              <Field label="Confirm new password" id="npw2" error={pwErrs.pw2}><input id="npw2" type="password" autoComplete="new-password" className={inputCls(pwErrs.pw2)} value={pw2} onChange={e => setPw2(e.target.value)} /></Field>
+              <Field label="Current password" id="cp" error={pwErrs.cp}><PasswordInput id="cp" autoComplete="current-password" error={pwErrs.cp} value={cp} onChange={e => setCp(e.target.value)} /></Field>
+              <Field label="New password" id="npw" error={pwErrs.pw}><PasswordInput id="npw" autoComplete="new-password" error={pwErrs.pw} value={pw} onChange={e => setPw(e.target.value)} /></Field>
+              <Field label="Confirm new password" id="npw2" error={pwErrs.pw2}><PasswordInput id="npw2" autoComplete="new-password" error={pwErrs.pw2} value={pw2} onChange={e => setPw2(e.target.value)} /></Field>
               <PasswordRules pw={pw} pw2={pw2} />
               <div><Button type="submit" disabled={pwBusy}>{pwBusy ? 'Updating…' : 'Update password'}</Button></div>
             </form>

@@ -6,6 +6,7 @@ const os = require('node:os');
 const path = require('node:path');
 
 const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'sis-test-'));
+process.env.SIS_RATE_LIMIT = 'off'; // the security test turns limits on for itself
 process.env.SIS_DB = path.join(tmpDir, 'test.db');
 process.env.PORT = '0';
 process.env.DEV_MODE = '1';
@@ -1839,5 +1840,77 @@ describe('SIS full-stack integration', () => {
     // without Brevo, the test email is only printed (still "sent" to the console)
     const plain = await req('POST', '/api/super/test-email', {}, superCookie);
     assert.deepEqual([plain.status, plain.json.consoleOnly], [200, true]);
+  });
+  it('security: IP limits on wrong passwords and reset emails, safety headers, Super Admin sign-in alert', async () => {
+    const sec = require('./security');
+    process.env.SIS_RATE_LIMIT = 'on'; sec.resetLimits();
+    try {
+      // 20 wrong passwords from one network, then even a correct password waits
+      for (let i = 0; i < 20; i++) {
+        const r = await req('POST', '/api/auth/login', { email: `nobody${i}@x.ng`, password: 'wrong123' });
+        assert.equal(r.status, 401);
+      }
+      const blocked = await fetch(baseUrl + '/api/auth/login', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ email: 'admin@greenfield.sch', password: 'demo1234' }) });
+      assert.equal(blocked.status, 429);
+      assert.ok(Number(blocked.headers.get('retry-after')) > 0);
+      sec.resetLimits();
+      // at most 3 reset emails an hour for one address; the answer looks the same
+      const before = dbm.one("SELECT COUNT(*) n FROM outbox WHERE to_addr='teacher@greenfield.sch' AND subject LIKE '%password%'").n;
+      for (let i = 0; i < 5; i++) assert.equal((await req('POST', '/api/auth/forgot', { email: 'teacher@greenfield.sch' })).status, 200);
+      await new Promise(r => setTimeout(r, 100));
+      assert.equal(dbm.one("SELECT COUNT(*) n FROM outbox WHERE to_addr='teacher@greenfield.sch' AND subject LIKE '%password%'").n - before, 3);
+    } finally { process.env.SIS_RATE_LIMIT = 'off'; sec.resetLimits(); }
+    // safety headers
+    const h = await fetch(baseUrl + '/api/auth/config');
+    assert.match(h.headers.get('permissions-policy'), /camera=\(self\)/);
+    assert.equal(h.headers.get('x-frame-options'), 'DENY');
+    assert.match(h.headers.get('content-security-policy'), /frame-ancestors 'none'/);
+    // a Super Admin sign-in is emailed to them
+    await loginAs('super@sis.app');
+    await new Promise(r => setTimeout(r, 100));
+    assert.ok(dbm.one("SELECT 1 FROM outbox WHERE to_addr='super@sis.app' AND subject='New Super Admin sign-in to SIS'"));
+  });
+  it('two-step verification: set up, sign in with a code (no replays), recovery codes, turn off', async () => {
+    const sec = require('./security');
+    const admin = await loginAs('admin@greenfield.sch');
+    const set = await req('POST', '/api/auth/2fa/setup', {}, admin);
+    assert.equal(set.status, 200);
+    assert.match(set.json.qr, /^data:image\/png;base64,/);
+    const secret = set.json.secret.replace(/\s+/g, '');
+    assert.equal((await req('POST', '/api/auth/2fa/enable', { code: '000000' }, admin)).status, 400);
+    const step = sec.stepNow();
+    const on = await req('POST', '/api/auth/2fa/enable', { code: sec.totpAt(secret, step) }, admin);
+    assert.equal(on.status, 200);
+    assert.equal(on.json.recoveryCodes.length, 8);
+    assert.equal((await req('GET', '/api/auth/me', undefined, admin)).json.user.twoStep, true);
+    // password alone now gives a ticket, not a session
+    const first = await fetch(baseUrl + '/api/auth/login', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ email: 'admin@greenfield.sch', password: 'demo1234' }) });
+    const fj = await first.json();
+    assert.equal(fj.needCode, true);
+    assert.equal(first.headers.get('set-cookie'), null);
+    // the code already used to turn it on can't be used again; the next one works
+    assert.equal((await req('POST', '/api/auth/2fa/verify', { ticket: fj.ticket, code: sec.totpAt(secret, step) })).status, 401);
+    const ok = await fetch(baseUrl + '/api/auth/2fa/verify', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ ticket: fj.ticket, code: sec.totpAt(secret, step + 1) }) });
+    assert.equal(ok.status, 200);
+    assert.match(ok.headers.get('set-cookie'), /sis_sid=/);
+    // a recovery code works once
+    const t2 = (await req('POST', '/api/auth/login', { email: 'admin@greenfield.sch', password: 'demo1234' })).json.ticket;
+    const rc = await req('POST', '/api/auth/2fa/verify', { ticket: t2, code: on.json.recoveryCodes[0].toUpperCase() });
+    assert.deepEqual([rc.status, rc.json.recoveryLeft], [200, 7]);
+    const t3 = (await req('POST', '/api/auth/login', { email: 'admin@greenfield.sch', password: 'demo1234' })).json.ticket;
+    assert.equal((await req('POST', '/api/auth/2fa/verify', { ticket: t3, code: on.json.recoveryCodes[0] })).status, 401);
+    // 5 wrong codes end the ticket
+    for (let i = 0; i < 4; i++) await req('POST', '/api/auth/2fa/verify', { ticket: t3, code: '123456' });
+    assert.equal((await req('POST', '/api/auth/2fa/verify', { ticket: t3, code: '123456' })).status, 410);
+    // turn off (needs the password and a code)
+    const t4 = (await req('POST', '/api/auth/login', { email: 'admin@greenfield.sch', password: 'demo1234' })).json.ticket;
+    const signed = await fetch(baseUrl + '/api/auth/2fa/verify', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ ticket: t4, code: on.json.recoveryCodes[1] }) });
+    const cookie = signed.headers.get('set-cookie').split(';')[0];
+    dbm.run("UPDATE users SET totp_last=0 WHERE email='admin@greenfield.sch'");
+    assert.equal((await req('POST', '/api/auth/2fa/disable', { password: 'wrong', code: sec.totpAt(secret, sec.stepNow()) }, cookie)).status, 400);
+    assert.equal((await req('POST', '/api/auth/2fa/disable', { password: 'demo1234', code: sec.totpAt(secret, sec.stepNow()) }, cookie)).status, 200);
+    const plain = await req('POST', '/api/auth/login', { email: 'admin@greenfield.sch', password: 'demo1234' });
+    assert.equal(plain.json.needCode, undefined);
+    assert.ok(plain.json.user);
   });
 });

@@ -5,7 +5,7 @@ import {
 } from 'lucide-react';
 import { api } from '../lib/api';
 import { TERM_NAMES, isEmail, naira, pwChecklist, sessionNow, termNow } from '../lib/format';
-import { AlertBox, Field, Modal, PasswordRules, inputCls } from '../components/ui';
+import { AlertBox, Field, Modal, PasswordInput, PasswordRules, inputCls } from '../components/ui';
 import { coloursFromImage } from '../components/ReportCardSheet';
 import { PLAN_LIST } from '../lib/plans';
 import { SisMark, SisTile } from '../components/SisLogo';
@@ -870,10 +870,10 @@ export function LandingPage({ authConfig, onOpenAuth, onSignedIn, onToast }) {
               </div>
               <div className="grid grid-cols-2 max-sm:grid-cols-1 gap-4">
                 <Field label="Password *" id="lp-pw" error={regErrs.pw}>
-                  <input id="lp-pw" type="password" autoComplete="new-password" className={inputCls(regErrs.pw)} value={reg.password} onChange={e => setReg(f => ({ ...f, password: e.target.value }))} />
+                  <PasswordInput id="lp-pw" autoComplete="new-password" error={regErrs.pw} value={reg.password} onChange={e => setReg(f => ({ ...f, password: e.target.value }))} />
                 </Field>
                 <Field label="Confirm password *" id="lp-pw2" error={regErrs.pw2}>
-                  <input id="lp-pw2" type="password" autoComplete="new-password" className={inputCls(regErrs.pw2)} value={reg.password2} onChange={e => setReg(f => ({ ...f, password2: e.target.value }))} />
+                  <PasswordInput id="lp-pw2" autoComplete="new-password" error={regErrs.pw2} value={reg.password2} onChange={e => setReg(f => ({ ...f, password2: e.target.value }))} />
                 </Field>
               </div>
               <PasswordRules pw={reg.password} pw2={reg.password2} />

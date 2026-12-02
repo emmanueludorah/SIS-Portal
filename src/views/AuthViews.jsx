@@ -2,10 +2,11 @@ import React, { useState } from 'react';
 import { Eye, EyeOff } from 'lucide-react';
 import { api } from '../lib/api';
 import { TERM_NAMES, isEmail, plural, pwChecklist, sessionNow, termNow } from '../lib/format';
-import { AlertBox, Button, Field, Modal, PasswordRules, QrCode, inputCls } from '../components/ui';
+import { AlertBox, Button, Field, Modal, PasswordInput, PasswordRules, QrCode, inputCls } from '../components/ui';
 import { SisMark, SisTile } from '../components/SisLogo';
 import { coloursFromImage } from '../components/ReportCardSheet';
 import { GoogleSignInButton, readGoogleCredential } from '../components/GoogleSignIn';
+import { TwoStepSignIn } from '../components/AccountSecurity';
 
 function GoogleButton({ label, onClick, disabled }) {
   return (
@@ -146,6 +147,13 @@ export function AuthViews({ auth, setAuth, tokenInfo, clearTokenInfo, devLinks, 
   const [fullName, setFullName] = useState('');
   const [terms, setTerms] = useState(false);
   const [showPw, setShowPw] = useState(false);
+  const [twoStep, setTwoStep] = useState(null); // ticket while waiting for the authenticator code
+  // after the password or Google is accepted: either signed in, or a code is needed (two-step verification)
+  const signedInOrCode = async (r, toast) => {
+    if (r.needCode) { setTwoStep(r.ticket); return; }
+    await onSignedIn(r.user);
+    onToast(toast(r.user));
+  };
   const [errs, setErrs] = useState(topError ? { top: topError } : {});
   const [sentTo, setSentTo] = useState('');
   const [devLink, setDevLink] = useState('');
@@ -185,8 +193,7 @@ export function AuthViews({ auth, setAuth, tokenInfo, clearTokenInfo, devLinks, 
     setBusy(true);
     try {
       const r = await api('POST', '/api/auth/login', { email, password: pw });
-      await onSignedIn(r.user);
-      onToast(`Signed in as ${r.user.email}`);
+      await signedInOrCode(r, u => `Signed in as ${u.email}`);
     } catch (err) {
       if (err.status === 423) {
         goAuth('locked');
@@ -268,8 +275,7 @@ export function AuthViews({ auth, setAuth, tokenInfo, clearTokenInfo, devLinks, 
     setBusy(true);
     try {
       const r = await api('POST', '/api/auth/login', { email, password: 'demo1234' });
-      await onSignedIn(r.user);
-      onToast(`Signed in to the demo as ${r.user.email}`);
+      await signedInOrCode(r, u => `Signed in to the demo as ${u.email}`);
     } catch (err) { setErrs({ top: { t: err.message, m: '' } }); }
     finally { setBusy(false); }
   };
@@ -279,8 +285,7 @@ export function AuthViews({ auth, setAuth, tokenInfo, clearTokenInfo, devLinks, 
     setErrs({});
     try {
       const r = await api('POST', '/api/auth/google', { intent: 'signin', credential });
-      await onSignedIn(r.user);
-      onToast(`Signed in with Google (${r.user.email})`);
+      await signedInOrCode(r, u => `Signed in with Google (${u.email})`);
     } catch (err) {
       setErrs({ top: { t: err.message, m: err.status === 404 ? 'New school? Choose "Create a school account" below.' : err.hint || '' } });
     } finally {
@@ -330,8 +335,7 @@ export function AuthViews({ auth, setAuth, tokenInfo, clearTokenInfo, devLinks, 
         terms: gForm.terms
       });
       setGoogleModal(null);
-      await onSignedIn(r.user);
-      onToast(intent === 'signup' ? `School account created with Google (${r.user.email})` : `Signed in with Google (${r.user.email})`);
+      await signedInOrCode(r, u => (intent === 'signup' ? `School account created with Google (${u.email})` : `Signed in with Google (${u.email})`));
     } catch (err) {
       setGErrs({ top: err.status === 401 && credential ? `${err.message} Close this window and choose Sign up with Google again.` : err.message });
     } finally {
@@ -398,6 +402,7 @@ export function AuthViews({ auth, setAuth, tokenInfo, clearTokenInfo, devLinks, 
 
   return (
     <div className="min-h-screen grid grid-cols-[1.05fr_1fr] max-md:grid-cols-1">
+      {twoStep ? <TwoStepSignIn ticket={twoStep} onSignedIn={onSignedIn} onCancel={() => setTwoStep(null)} onToast={onToast} /> : null}
       <div
         className="bg-linear-to-br from-sis-navy via-[#0E3157] to-[#0B4A63] text-white p-12 max-md:p-6 max-md:pb-2 flex flex-col justify-between gap-8 max-md:gap-3 relative overflow-hidden"
         onPointerMove={e => {
@@ -501,10 +506,10 @@ export function AuthViews({ auth, setAuth, tokenInfo, clearTokenInfo, devLinks, 
               {errs.top ? <AlertBox kind="bad" title={errs.top.t}>{errs.top.m}</AlertBox> : null}
               <form onSubmit={handleReset} noValidate className="flex flex-col gap-4">
                 <Field label="New password" id="pw" error={errs.pw}>
-                  <input id="pw" type="password" autoComplete="new-password" className={inputCls(errs.pw)} value={pw} onChange={e => setPw(e.target.value)} />
+                  <PasswordInput id="pw" autoComplete="new-password" error={errs.pw} value={pw} onChange={e => setPw(e.target.value)} />
                 </Field>
                 <Field label="Confirm new password" id="pw2" error={errs.pw2}>
-                  <input id="pw2" type="password" autoComplete="new-password" className={inputCls(errs.pw2)} value={pw2} onChange={e => setPw2(e.target.value)} />
+                  <PasswordInput id="pw2" autoComplete="new-password" error={errs.pw2} value={pw2} onChange={e => setPw2(e.target.value)} />
                 </Field>
                 <PasswordRules pw={pw} pw2={pw2} />
                 <Button type="submit" disabled={busy}>{busy ? 'Saving…' : 'Save password'}</Button>
@@ -531,10 +536,10 @@ export function AuthViews({ auth, setAuth, tokenInfo, clearTokenInfo, devLinks, 
                   <input id="iem" className={inputCls(false)} disabled value={tokenInfo?.email || ''} />
                 </Field>
                 <Field label="Create password" id="pw" error={errs.pw}>
-                  <input id="pw" type="password" autoComplete="new-password" className={inputCls(errs.pw)} value={pw} onChange={e => setPw(e.target.value)} />
+                  <PasswordInput id="pw" autoComplete="new-password" error={errs.pw} value={pw} onChange={e => setPw(e.target.value)} />
                 </Field>
                 <Field label="Confirm password" id="pw2" error={errs.pw2}>
-                  <input id="pw2" type="password" autoComplete="new-password" className={inputCls(errs.pw2)} value={pw2} onChange={e => setPw2(e.target.value)} />
+                  <PasswordInput id="pw2" autoComplete="new-password" error={errs.pw2} value={pw2} onChange={e => setPw2(e.target.value)} />
                 </Field>
                 <PasswordRules pw={pw} pw2={pw2} />
                 <label className="flex gap-2 items-start cursor-pointer">

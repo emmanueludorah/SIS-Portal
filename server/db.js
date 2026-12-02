@@ -182,6 +182,8 @@ ensureCols('users', [
   ['auth_provider', "TEXT NOT NULL DEFAULT 'email'"],
   ['events_seen_at', 'TEXT']
 ]);
+// two-step verification (authenticator app): secret, on/off, last used time step (no replays), recovery code hashes
+ensureCols('users', [['totp_secret', 'TEXT'], ['totp_on', 'INTEGER NOT NULL DEFAULT 0'], ['totp_last', 'INTEGER NOT NULL DEFAULT 0'], ['totp_recovery', 'TEXT']]);
 ensureCols('schools', [
   ['logo', 'TEXT']
 ]);
