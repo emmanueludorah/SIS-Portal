@@ -1845,14 +1845,19 @@ describe('SIS full-stack integration', () => {
     const sec = require('./security');
     process.env.SIS_RATE_LIMIT = 'on'; sec.resetLimits();
     try {
-      // 20 wrong passwords from one network, then even a correct password waits
-      for (let i = 0; i < 20; i++) {
-        const r = await req('POST', '/api/auth/login', { email: `nobody${i}@x.ng`, password: 'wrong123' });
-        assert.equal(r.status, 401);
-      }
-      const blocked = await fetch(baseUrl + '/api/auth/login', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ email: 'admin@greenfield.sch', password: 'demo1234' }) });
-      assert.equal(blocked.status, 429);
-      assert.ok(Number(blocked.headers.get('retry-after')) > 0);
+      const post = (email, password) => fetch(baseUrl + '/api/auth/login', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ email, password }) });
+      // a CBT lab: 30 students each mistype once from the same network; sign-in still works
+      for (let i = 0; i < 30; i++) assert.equal((await post(`student${i}@lab.ng`, 'oops1234')).status, 401);
+      assert.equal((await post('admin@greenfield.sch', 'demo1234')).status, 200);
+      // someone guessing one account: 10 wrong tries pauses THAT email from this network only
+      for (let i = 0; i < 10; i++) assert.ok([401, 423].includes((await post('target@x.ng', 'guess' + i)).status));
+      const paused = await post('target@x.ng', 'guess99');
+      assert.equal(paused.status, 429);
+      assert.ok(Number(paused.headers.get('retry-after')) > 0);
+      assert.equal((await post('admin@greenfield.sch', 'demo1234')).status, 200);
+      // someone trying many accounts: 100 wrong tries in total pauses the whole network
+      for (let i = 0; i < 60; i++) await post(`spray${i}@x.ng`, 'Password1');
+      assert.equal((await post('admin@greenfield.sch', 'demo1234')).status, 429);
       sec.resetLimits();
       // at most 3 reset emails an hour for one address; the answer looks the same
       const before = dbm.one("SELECT COUNT(*) n FROM outbox WHERE to_addr='teacher@greenfield.sch' AND subject LIKE '%password%'").n;
@@ -1912,5 +1917,43 @@ describe('SIS full-stack integration', () => {
     const plain = await req('POST', '/api/auth/login', { email: 'admin@greenfield.sch', password: 'demo1234' });
     assert.equal(plain.json.needCode, undefined);
     assert.ok(plain.json.user);
+  });
+  it('unlock: School Admin unlocks staff and student logins, Super Admin unlocks anyone and resets two-step', async () => {
+    const sec = require('./security');
+    const admin = await loginAs('admin@greenfield.sch'), superCookie = await loginAs('super@sis.app');
+    const lock = async email => { for (let i = 0; i < 5; i++) await req('POST', '/api/auth/login', { email, password: 'wrong-pass1' }); };
+    // a teacher locks their account; the School Admin sees it and unlocks it
+    await lock('teacher@greenfield.sch');
+    assert.equal((await req('POST', '/api/auth/login', { email: 'teacher@greenfield.sch', password: 'demo1234' })).status, 423);
+    const t = (await req('GET', '/api/data', undefined, admin)).json.staff.find(x => x.email === 'teacher@greenfield.sch');
+    assert.equal(t.locked, true);
+    assert.equal((await req('POST', `/api/staff/${t.id}/unlock`, {}, admin)).status, 200);
+    assert.equal((await req('POST', '/api/auth/login', { email: 'teacher@greenfield.sch', password: 'demo1234' })).status, 200);
+    await new Promise(r => setTimeout(r, 100));
+    assert.ok(dbm.one("SELECT 1 FROM outbox WHERE to_addr='teacher@greenfield.sch' AND subject='Your SIS account was unlocked'"));
+    // a student portal login
+    await lock('student@greenfield.sch');
+    const su = dbm.one("SELECT student_id FROM users WHERE email='student@greenfield.sch'");
+    const det = await req('GET', `/api/students/${encodeURIComponent(su.student_id)}`, undefined, admin);
+    assert.equal(det.json.student.portal.locked, true);
+    assert.equal((await req('POST', `/api/students/${encodeURIComponent(su.student_id)}/portal/unlock`, {}, admin)).status, 200);
+    assert.equal((await req('POST', '/api/auth/login', { email: 'student@greenfield.sch', password: 'demo1234' })).status, 200);
+    // a School Admin can't unlock another school's people; the Super Admin can unlock anyone
+    await lock('teacher@greenfield.sch');
+    const other = dbm.one("SELECT id FROM users WHERE role='teacher' AND school_id<>1 LIMIT 1");
+    if (other) assert.equal((await req('POST', `/api/staff/${other.id}/unlock`, {}, admin)).status, 404);
+    const list = await req('GET', '/api/super/users?q=teacher@greenfield.sch', undefined, superCookie);
+    const row = list.json.rows.find(r => r.email === 'teacher@greenfield.sch');
+    assert.equal(row.locked, true);
+    assert.equal((await req('POST', `/api/users/${row.id}/unlock`, {}, superCookie)).status, 200);
+    assert.equal((await req('POST', '/api/auth/login', { email: 'teacher@greenfield.sch', password: 'demo1234' })).status, 200);
+    // Super Admin turns off two-step for a School Admin who lost their phone
+    const set = await req('POST', '/api/auth/2fa/setup', {}, admin);
+    const secret = set.json.secret.replace(/\s+/g, '');
+    await req('POST', '/api/auth/2fa/enable', { code: sec.totpAt(secret, sec.stepNow()) }, admin);
+    const arow = (await req('GET', '/api/super/users?q=admin@greenfield.sch', undefined, superCookie)).json.rows.find(r => r.email === 'admin@greenfield.sch');
+    assert.equal(arow.twoStep, true);
+    assert.equal((await req('POST', `/api/users/${arow.id}/2fa-reset`, {}, superCookie)).status, 200);
+    assert.ok((await req('POST', '/api/auth/login', { email: 'admin@greenfield.sch', password: 'demo1234' })).json.user);
   });
 });

@@ -378,10 +378,49 @@ export function SuperViews({ screen, data, onNav, onReload, onToast }) {
                     </td>
                     <td>{ROLE_LABEL[u.role]}</td>
                     <td>{u.school || 'Platform'}</td>
-                    <td><Chip label={u.status} /></td>
+                    <td>
+                      <Chip label={u.status} />
+                      {u.locked ? <span className="ml-1"><Chip label="Locked" kindOverride="Overdue" /></span> : null}
+                      {u.twoStep ? <div className="text-[11px] text-[#0A6B5F] font-semibold mt-1">Two-step on</div> : null}
+                    </td>
                     <td>{u.last_login ? fmtStamp(u.last_login) : 'Never'}</td>
                     <td>
-                      <div className="flex gap-2">
+                      <div className="flex gap-2 flex-wrap">
+                        {u.locked ? (
+                          <Button
+                            size="sm"
+                            onClick={async () => {
+                              try {
+                                await api('POST', `/api/users/${u.id}/unlock`);
+                                await onReload();
+                                onToast(`${u.name} can sign in again.`);
+                              } catch (e) { onToast(e.message); }
+                            }}
+                          >
+                            Unlock
+                          </Button>
+                        ) : null}
+                        {u.twoStep && u.role !== 'super' ? (
+                          <Button
+                            variant="secondary"
+                            size="sm"
+                            onClick={() =>
+                              setConfirm({
+                                title: `Turn off two-step verification for ${u.name}?`,
+                                msg: 'Only do this if they lost their phone and their recovery codes, and you are sure it is really them. They are signed out and can sign in with their password, then turn it on again.',
+                                label: 'Turn off two-step',
+                                tone: 'danger',
+                                run: () => runConfirm(async () => {
+                                  await api('POST', `/api/users/${u.id}/2fa-reset`);
+                                  await onReload();
+                                  onToast(`Two-step verification turned off for ${u.name}.`);
+                                })
+                              })
+                            }
+                          >
+                            Reset two-step
+                          </Button>
+                        ) : null}
                         <Button
                           variant="secondary"
                           size="sm"

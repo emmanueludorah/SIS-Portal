@@ -212,12 +212,36 @@ function limit(req, name, max, windowMs, msg, key) {
   const wait = sec.hit(name, key || sec.clientIp(req), max, windowMs);
   if (wait) fail(429, msg || 'Too many attempts. Please wait a few minutes and try again.', { retryAfter: wait });
 }
-const FAIL_MAX = 20, FAIL_WINDOW = 15 * 60000; // wrong passwords / codes from one IP before it is paused
-function guardFailures(req) {
-  const wait = sec.over('fail', sec.clientIp(req), FAIL_MAX);
+/* Wrong passwords / codes. Two counters, so a busy school network isn't punished for ordinary typos:
+   - the same email from one network: 10 wrong tries in 15 minutes pauses sign-in for THAT email from that network
+   - a whole network: 100 wrong tries in 15 minutes (someone trying many accounts) pauses sign-in from it
+   Lots of students each mistyping once stays far below both. */
+const FAIL_ACCT = 10, FAIL_NET = 100, FAIL_WINDOW = 15 * 60000;
+function guardFailures(req, who) {
+  const ip = sec.clientIp(req);
+  let wait = sec.over('fail-net', ip, FAIL_NET);
   if (wait) fail(429, 'Too many wrong sign-in attempts from your network. Please wait 15 minutes and try again.', { retryAfter: wait });
+  if (who) {
+    wait = sec.over('fail-acct', ip + '|' + who, FAIL_ACCT);
+    if (wait) fail(429, 'Too many wrong attempts for this account. Please wait 15 minutes, or ask your School Admin to unlock it.', { retryAfter: wait });
+  }
 }
-const noteFailure = req => sec.hit('fail', sec.clientIp(req), FAIL_MAX, FAIL_WINDOW);
+function noteFailure(req, who) {
+  const ip = sec.clientIp(req);
+  sec.hit('fail-net', ip, FAIL_NET, FAIL_WINDOW);
+  if (who) sec.hit('fail-acct', ip + '|' + who, FAIL_ACCT, FAIL_WINDOW);
+}
+/* Unlock an account early (Super Admin: anyone; School Admin: their own staff and students) */
+function unlockAccount(actor, u) {
+  const wasLocked = !!(u.locked_until && Date.parse(u.locked_until) > Date.now());
+  run('UPDATE users SET fails=0, locked_until=NULL WHERE id=?', u.id);
+  sec.forget('fail-acct', u.email);
+  audit(actor, `Unlocked ${u.email}`, u.school_id);
+  if (wasLocked) sendMessage('email', u.email, 'Your SIS account was unlocked',
+    `Hello ${u.name},\n\n${actor.name} unlocked your SIS account, so you can sign in again now.\n\nIf you can't remember your password, use "Forgot password" on the sign-in page:\n${PUBLIC_URL}`).catch(() => {});
+  return { ok: true, wasLocked };
+}
+const isLocked = u => !!(u.locked_until && Date.parse(u.locked_until) > Date.now());
 const device = req => {
   const ua = String(req.headers['user-agent'] || '');
   const os = /Android/i.test(ua) ? 'Android' : /iPhone|iPad/i.test(ua) ? 'iPhone/iPad' : /Windows/i.test(ua) ? 'Windows' : /Mac OS/i.test(ua) ? 'Mac' : /Linux/i.test(ua) ? 'Linux' : 'Unknown device';
@@ -327,16 +351,16 @@ function createSchoolAndAdmin({ schoolName, city, plan, logo, name, email, pwHas
   return issueSession(res, created);
 }
 route('POST', '/api/auth/login', null, ({ req, body, res }) => {
-  guardFailures(req);
-  limit(req, 'login', 120, 10 * 60000); // generous: a whole school (or a CBT lab) can share one IP
   const email = str(body.email).toLowerCase(), pw = String(body.password || '');
+  guardFailures(req, email);
+  limit(req, 'login', 300, 10 * 60000); // generous: a whole school (or a CBT lab) can share one IP
   if (!isEmail(email) || !pw) fail(400, 'Enter your email and password.');
   const u = one('SELECT * FROM users WHERE email=?', email), now = Date.now();
-  if (!u) { noteFailure(req); if (loginFails.size > 10000) loginFails.clear(); const n = (loginFails.get(email) || 0) + 1; loginFails.set(email, n % 5); if (n >= 5) fail(423, 'Account locked.'); fail(401, 'Email or password is incorrect.', { left: 5 - n }); }
+  if (!u) { noteFailure(req, email); if (loginFails.size > 10000) loginFails.clear(); const n = (loginFails.get(email) || 0) + 1; loginFails.set(email, n % 5); if (n >= 5) fail(423, 'Account locked.'); fail(401, 'Email or password is incorrect.', { left: 5 - n }); }
   if (u.locked_until && Date.parse(u.locked_until) > now) fail(423, 'Account locked.', { until: u.locked_until });
   if (!u.pw_hash) fail(401, 'This account uses Google Sign-In. Click Continue with Google or reset your password.');
   if (!checkPw(pw, u.pw_hash)) {
-    noteFailure(req);
+    noteFailure(req, email);
     const n = u.fails + 1;
     if (n >= 5) {
       run('UPDATE users SET fails=0, locked_until=? WHERE id=?', new Date(now + 15 * 60000).toISOString(), u.id);
@@ -356,6 +380,7 @@ route('POST', '/api/auth/login', null, ({ req, body, res }) => {
 // Second step of sign-in: the 6-digit code from the authenticator app, or a one-time recovery code
 route('POST', '/api/auth/2fa/verify', null, ({ req, body, res }) => {
   guardFailures(req);
+  { const tk = twoStepTickets.get(str(body.ticket, 100)); if (tk) { const tu = one('SELECT email FROM users WHERE id=?', tk.uid); if (tu) guardFailures(req, tu.email); } }
   const t = twoStepTickets.get(str(body.ticket, 100));
   if (!t || t.exp < Date.now()) { twoStepTickets.delete(str(body.ticket, 100)); fail(410, 'This sign-in took too long. Please sign in again.'); }
   const u = one('SELECT * FROM users WHERE id=?', t.uid);
@@ -367,7 +392,7 @@ route('POST', '/api/auth/2fa/verify', null, ({ req, body, res }) => {
     if (i >= 0) { list.splice(i, 1); run('UPDATE users SET totp_recovery=? WHERE id=?', JSON.stringify(list), u.id); usedRecovery = true; }
   }
   if (!okStep && !usedRecovery) {
-    noteFailure(req);
+    noteFailure(req, u.email);
     t.tries += 1;
     if (t.tries >= 5) { twoStepTickets.delete(body.ticket); audit(null, `5 wrong two-step codes for ${u.email} (IP ${sec.clientIp(req)})`, u.school_id); fail(410, 'Too many wrong codes. Please sign in again.'); }
     fail(401, 'That code is not right. Check the 6-digit code in your authenticator app and try again.', { left: 5 - t.tries });
@@ -541,7 +566,7 @@ route('POST', '/api/auth/password', ['super', 'admin', 'teacher', 'student', 'ga
 /* ======================= data bundles ======================= */
 function todayAttendance(sid) { const m = {}; all('SELECT * FROM attendance WHERE school_id=? AND date=?', sid, today()).forEach(a => m[a.student_id] = a); return m; }
 const STUDENT_COLS = `s.*, g.name gname, g.phone gphone, g.email gemail, g.rel grel, g.alt_phone galt, g.occupation gocc, g.address gaddr, g.emerg_name gemn, g.emerg_phone gemp, c.status card, c.ver cardver,
-    u.id portal_id, u.email portal_email, u.status portal_status, u.last_login portal_last_login`;
+    u.id portal_id, u.email portal_email, u.status portal_status, u.last_login portal_last_login, u.locked_until portal_locked_until`;
 const STUDENT_JOINS = `FROM students s LEFT JOIN guardians g ON g.student_id=s.id LEFT JOIN cards c ON c.student_id=s.id
     LEFT JOIN users u ON u.student_id=s.id AND u.school_id=s.school_id AND u.role='student'`;
 function studentsOf(sid, where = '', ...args) {
@@ -567,7 +592,7 @@ function studentRow(s) {
         altPhone: s.galt || '', occupation: s.gocc || '', address: s.gaddr || '', emergName: s.gemn || '', emergPhone: s.gemp || ''
       },
       card: s.card || 'Not issued', cardVer: s.cardver || 1, code: cardCode(s.id, s.cardver || 1),
-      portal: s.portal_id ? { id: s.portal_id, email: s.portal_email, status: s.portal_status, lastLogin: s.portal_last_login } : null
+      portal: s.portal_id ? { id: s.portal_id, email: s.portal_email, status: s.portal_status, lastLogin: s.portal_last_login, locked: !!(s.portal_locked_until && Date.parse(s.portal_locked_until) > Date.now()) } : null
     };
   }
 }
@@ -793,7 +818,8 @@ route('GET', '/api/data', ['super', 'admin', 'teacher', 'student', 'gate'], ({ u
     });
   }
   // admin
-  const staff = all("SELECT id,name,email,role,status,last_login FROM users WHERE school_id=? AND role IN ('admin','teacher','gate') ORDER BY CASE role WHEN 'admin' THEN 0 WHEN 'gate' THEN 2 ELSE 1 END, id", s.id)
+  const staff = all("SELECT id,name,email,role,status,last_login,locked_until FROM users WHERE school_id=? AND role IN ('admin','teacher','gate') ORDER BY CASE role WHEN 'admin' THEN 0 WHEN 'gate' THEN 2 ELSE 1 END, id", s.id)
+    .map(x => { const locked = isLocked(x); delete x.locked_until; return Object.assign(x, { locked }); })
     .map(x => Object.assign(x, { subjects: [...new Set(all('SELECT subject FROM assignments WHERE school_id=? AND teacher_id=?', s.id, x.id).map(a => a.subject))] }));
   return Object.assign(base, {
     staff, stats: studentStats(s), // students load in pages from /api/students
@@ -829,7 +855,8 @@ route('GET', '/api/super/users', SUPER, ({ query }) => {
   if (like) { w.push('(u.name LIKE ? OR u.email LIKE ? OR s.name LIKE ?)'); args.push(like, like, like); }
   const from = `FROM users u LEFT JOIN schools s ON s.id=u.school_id WHERE ${w.join(' AND ')}`;
   const total = one(`SELECT COUNT(*) n ${from}`, ...args).n, pg = pageOf(query, total);
-  return { rows: all(`SELECT u.id,u.name,u.email,u.role,u.status,u.last_login,s.short school ${from} ORDER BY u.id LIMIT ? OFFSET ?`, ...args, pg.size, pg.offset), total, page: pg.page, pages: pg.pages, size: pg.size };
+  return { rows: all(`SELECT u.id,u.name,u.email,u.role,u.status,u.last_login,u.locked_until,u.totp_on,s.short school ${from} ORDER BY u.id LIMIT ? OFFSET ?`, ...args, pg.size, pg.offset)
+    .map(r => { const out = Object.assign(r, { locked: isLocked(r), twoStep: !!r.totp_on }); delete out.locked_until; delete out.totp_on; return out; }), total, page: pg.page, pages: pg.pages, size: pg.size };
 });
 route('GET', '/api/super/audit', SUPER, ({ query }) => {
   const w = ['1=1'], args = [], like = likeOf(query.q), day = v => (/^\d{4}-\d{2}-\d{2}$/.test(String(v || '')) ? String(v) : '');
@@ -912,6 +939,19 @@ route('POST', '/api/users/:id/status', SUPER, ({ user, params, body }) => {
   const st = body.status === 'Suspended' ? 'Suspended' : (u.pw_hash ? 'Active' : 'Invited');
   run('UPDATE users SET status=? WHERE id=?', st, u.id); if (st === 'Suspended') run('DELETE FROM sessions WHERE user_id=?', u.id);
   audit(user, (st === 'Suspended' ? 'Suspended ' : 'Restored ') + u.email, null); return { ok: true };
+});
+route('POST', '/api/users/:id/unlock', SUPER, ({ user, params }) => unlockAccount(user, one('SELECT * FROM users WHERE id=?', +params.id) || fail(404, 'User not found.')));
+// Someone lost their phone AND their recovery codes: the Super Admin turns their two-step verification off
+route('POST', '/api/users/:id/2fa-reset', SUPER, ({ user, params }) => {
+  const u = one('SELECT * FROM users WHERE id=?', +params.id) || fail(404, 'User not found.');
+  if (u.id === user.id) fail(400, 'Turn off your own two-step verification in Account security.');
+  if (!u.totp_on) fail(400, 'Two-step verification is already off for this account.');
+  run('UPDATE users SET totp_on=0, totp_secret=NULL, totp_last=0, totp_recovery=NULL WHERE id=?', u.id);
+  run('DELETE FROM sessions WHERE user_id=?', u.id);
+  audit(user, `Turned off two-step verification for ${u.email}`, u.school_id);
+  sendMessage('email', u.email, 'Two-step verification was turned off for your SIS account',
+    `Hello ${u.name},\n\nSIS support turned off two-step verification for your account at your request. Sign in with your password, then turn it on again in Account security.\n\nIf you didn't ask for this, contact SIS support at once.\n${PUBLIC_URL}`).catch(() => {});
+  return { ok: true };
 });
 /* ---------- billing (see server/billing.js) ---------- */
 const billing = require('./billing')({ route, fail, one, all, run, tx, nowIso, today, ymd, str, school, activeTerm, termLabel, PLANS, sendMessage, audit, PUBLIC_URL, DEV_MODE, storage, setPlan });
@@ -1184,6 +1224,11 @@ route('POST', '/api/staff', ADMIN, async ({ user, body }) => {
 });
 const ownStaff = (u, id) => { const s = one("SELECT * FROM users WHERE id=? AND role IN ('admin','teacher','gate')", +id); return own(s, u); };
 route('POST', '/api/staff/:id/resend', ADMIN, async ({ user, params }) => { const s = ownStaff(user, params.id); if (s.status !== 'Invited') fail(400, 'This account is already active.'); return { ok: true, devLink: await emailLink(s, 'invite', user.id) }; });
+route('POST', '/api/staff/:id/unlock', ADMIN, ({ user, params }) => unlockAccount(user, ownStaff(user, params.id)));
+route('POST', '/api/students/:id/portal/unlock', ADMIN, ({ user, params }) => {
+  const s = ownStudent(user, params.id);
+  return unlockAccount(user, one("SELECT * FROM users WHERE student_id=? AND school_id=? AND role='student'", s.id, user.school_id) || fail(404, 'No portal account found for this student.'));
+});
 route('POST', '/api/staff/:id/status', ADMIN, ({ user, params, body }) => {
   const s = ownStaff(user, params.id); if (s.id === user.id) fail(400, 'You cannot deactivate your own account.');
   const st = body.status === 'Suspended' ? 'Suspended' : (s.pw_hash ? 'Active' : 'Invited');

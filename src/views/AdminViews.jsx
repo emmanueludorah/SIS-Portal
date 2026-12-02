@@ -525,6 +525,21 @@ export function AdminViews({ screen, data, onNav, onReload, onToast }) {
                     </Button>
                   ) : (
                     <div className="flex gap-2 flex-wrap">
+                      {profileStu.portal.locked ? (
+                        <Button
+                          size="sm"
+                          onClick={async () => {
+                            setBusy(true);
+                            try {
+                              await api('POST', `/api/students/${enc(profileStu.id)}/portal/unlock`);
+                              await onReload();
+                              onToast(`${profileStu.name} can sign in again.`);
+                            } catch (e) { onToast(e.message); } finally { setBusy(false); }
+                          }}
+                        >
+                          Unlock
+                        </Button>
+                      ) : null}
                       {profileStu.portal.status !== 'Suspended' ? (
                         <Button
                           variant="secondary"
@@ -1136,12 +1151,29 @@ export function AdminViews({ screen, data, onNav, onReload, onToast }) {
                   <td><strong>{s.name}</strong><div className="text-[12px] text-[#4A5C73]">{s.email}</div></td>
                   <td>{ROLE_LABEL[s.role]}</td>
                   <td>{s.subjects && s.subjects.length ? s.subjects.join(', ') : '—'}</td>
-                  <td><Chip label={s.status} /></td>
+                  <td>
+                    <Chip label={s.status} />
+                    {s.locked ? <span className="ml-1"><Chip label="Locked" kindOverride="Overdue" /></span> : null}
+                  </td>
                   <td>
                     {s.id === data.me.id ? (
                       <span className="text-[12px] text-[#4A5C73]">You</span>
                     ) : (
                       <div className="flex gap-2">
+                        {s.locked ? (
+                          <Button
+                            size="sm"
+                            onClick={async () => {
+                              try {
+                                await api('POST', `/api/staff/${s.id}/unlock`);
+                                await onReload();
+                                onToast(`${s.name} can sign in again.`);
+                              } catch (e) { onToast(e.message); }
+                            }}
+                          >
+                            Unlock
+                          </Button>
+                        ) : null}
                         {s.status === 'Invited' ? (
                           <Button
                             variant="secondary"
