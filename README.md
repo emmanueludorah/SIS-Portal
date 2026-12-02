@@ -76,11 +76,26 @@ Safety on a live server (`NODE_ENV=production`):
 - `NODE_ENV` — Set to `production` on live servers. This also forces dev mode off.
 - `UPLOAD_DIR` — Folder for uploaded photos and logos. Default: `data/uploads` next to the database.
 - `PAYSTACK_SECRET_KEY` — Optional. Your Paystack secret key (`sk_live_...` or `sk_test_...`). Adds card payments next to bank transfer. Leave it unset to take bank transfers only.
+- `BREVO_API_KEY`, `EMAIL_FROM` — Send emails through Brevo (see Email). Optional: `EMAIL_FROM_NAME`, `EMAIL_REPLY_TO`.
 - `GOOGLE_CLIENT_ID` — Your Google OAuth Client ID. Turns on the real "Sign in with Google" button (see below).
 
 ## Privacy Policy and Terms
 
 Public pages at `/privacy` and `/terms` (no sign-in needed), linked from the site footer and the sign-up checkboxes. The text lives in `src/views/LegalPage.jsx`; keep it in step with prices, the trial, billing rules, providers and data retention when those change. Use `https://YOUR-DOMAIN/privacy` as the privacy policy URL in Google Cloud (Google Auth Platform → Branding).
+
+## Email (Brevo)
+
+SIS sends emails for payments, receipts, invoices, plan changes and parent alerts. Without an email service they're only printed in the server log. To send real emails with [Brevo](https://www.brevo.com) (free plan: 300 emails a day):
+
+1. Create a Brevo account. Under **Senders, domains & dedicated IPs → Senders**, add the address you want to send from and click the link Brevo emails you to confirm it.
+2. Under **SMTP & API → API keys**, create an API key.
+3. In Railway → **SIS-Portal → Variables**, add:
+   - `BREVO_API_KEY` — the API key (keep it secret)
+   - `EMAIL_FROM` — the confirmed sender address
+   - optional: `EMAIL_FROM_NAME` (default `SIS`) and `EMAIL_REPLY_TO`
+4. After the restart, open **Super Admin → System health → Send me a test email**.
+
+SMS still uses `NOTIFY_WEBHOOK_URL` (or the console). Once you own a domain (e.g. sisportal.com.ng), authenticate it in Brevo (SPF/DKIM records) so emails land in inboxes, not spam.
 
 ## Google sign-in
 

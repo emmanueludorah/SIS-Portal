@@ -728,11 +728,12 @@ export function SuperViews({ screen, data, onNav, onReload, onToast }) {
                   ['Server uptime', `${Math.floor(h.uptime / 3600)} h ${Math.floor((h.uptime % 3600) / 60)} min`]
                 ]}
               />
-              {/Console/.test(h.driver) ? (
-                <AlertBox kind="info" title="SMS and email are not connected to a provider yet">
-                  Messages are printed in the server console. Set <code>NOTIFY_WEBHOOK_URL</code> to forward them to your SMS/email gateway (see README).
+              {!h.emailReady ? (
+                <AlertBox kind="info" title="Emails are not being sent yet">
+                  Emails are only printed in the server log. To send real emails, add <code>BREVO_API_KEY</code> and <code>EMAIL_FROM</code> in Railway (see README → Email).
                 </AlertBox>
               ) : null}
+              <div className="mt-3"><TestEmailButton onToast={onToast} /></div>
             </Card>
             <BackupsCard onToast={onToast} />
           </>
@@ -829,4 +830,17 @@ export function SuperViews({ screen, data, onNav, onReload, onToast }) {
       </div>
     </>
   );
+}
+
+/* Super Admin: send yourself a test email */
+function TestEmailButton({ onToast }) {
+  const [busy, setBusy] = useState(false);
+  const send = async () => {
+    setBusy(true);
+    try {
+      const r = await api('POST', '/api/super/test-email');
+      onToast(r.consoleOnly ? `No email service yet, so the test was only printed in the server log (${r.via}).` : `Test email sent to ${r.to}. Check your inbox (and spam).`);
+    } catch (e) { onToast(e.message); } finally { setBusy(false); }
+  };
+  return <Button variant="secondary" disabled={busy} onClick={send}>{busy ? 'Sending…' : 'Send me a test email'}</Button>;
 }
