@@ -24,7 +24,7 @@ import { LinkModal } from '../components/LinkModal';
 import { BillingSettingsCard, InvoiceModal } from './BillingViews';
 import { BankAccountCard, PaymentsToConfirmCard } from '../components/BankPayment';
 import { fetchAll, usePaged } from '../lib/usePaged';
-import { BackupsCard, ExportDataButton } from '../components/DataTools';
+import { BackupsCard, DriveBackupCard, ExportDataButton } from '../components/DataTools';
 import { AccountSecurityCard, TwoStepNudge } from '../components/AccountSecurity';
 
 export const SUPER_NAV = [
@@ -785,6 +785,7 @@ export function SuperViews({ screen, data, onNav, onReload, onToast }) {
               ) : null}
               <div className="mt-3"><TestEmailButton onToast={onToast} /></div>
             </Card>
+            <DriveBackupCard onToast={onToast} />
             <BackupsCard onToast={onToast} />
           </>
         )}

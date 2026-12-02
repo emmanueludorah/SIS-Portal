@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Download, HardDrive, Archive } from 'lucide-react';
+import { Download, HardDrive, Archive, Cloud, ExternalLink, Unplug } from 'lucide-react';
 import { api, downloadFile, enc } from '../lib/api';
 import { fmtStamp } from '../lib/format';
 import { AlertBox, Button, Card, DataTable } from './ui';
@@ -40,6 +40,79 @@ export function ExportDataCard({ onToast }) {
   );
 }
 
+/* Super Admin → Service health: weekly full backup to Google Drive (server/drive.js) */
+export function DriveBackupCard({ onToast }) {
+  const [st, setSt] = useState(null);
+  const [busy, setBusy] = useState('');
+  const load = () => api('GET', '/api/super/drive').then(setSt).catch(e => onToast(e.message));
+  useEffect(() => { load(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  // while a backup uploads, check every 4 seconds
+  useEffect(() => {
+    if (!st?.running) return undefined;
+    const t = setInterval(() => api('GET', '/api/super/drive').then(n => {
+      setSt(n);
+      if (!n.running) onToast(n.lastError ? `Backup failed: ${n.lastError}` : 'Backup uploaded to Google Drive.');
+    }).catch(() => null), 4000);
+    return () => clearInterval(t);
+  }, [st?.running]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const act = async (key, fn) => {
+    setBusy(key);
+    try { await fn(); } catch (e) { onToast(e.message); } finally { setBusy(''); }
+  };
+  const connect = () => act('connect', async () => { const r = await api('POST', '/api/super/drive/connect', {}); window.location.href = r.url; });
+  if (!st) return <Card title="Google Drive backups"><p className="text-[14px] text-[#4A5C73]">Loading…</p></Card>;
+  return (
+    <Card title="Google Drive backups">
+      <p className="text-[14px] text-[#4A5C73] -mt-1">
+        Once a week SIS sends a full backup (the whole database and every photo) to a <b className="text-sis-navy">SIS Portal backups</b> folder
+        in your Google Drive and keeps the newest {st.keep}. If anything ever happens to the server, your schools&rsquo; data is safe there.
+        SIS can only see the files it puts in that folder, nothing else in your Drive.
+      </p>
+      {!st.configured ? (
+        <AlertBox kind="info" title="One setup step first">
+          Add <code>GOOGLE_CLIENT_SECRET</code> in Railway, and in Google Cloud add this address under the OAuth client&rsquo;s
+          &ldquo;Authorized redirect URIs&rdquo;: <code className="break-all">{st.redirectUri}</code> (see README → Google Drive backups).
+        </AlertBox>
+      ) : !st.connected ? (
+        <>
+          {st.needsReconnect ? (
+            <AlertBox kind="error" title="Google Drive was disconnected">{st.lastError || 'Connect it again to keep backups going.'}</AlertBox>
+          ) : null}
+          <div><Button onClick={connect} disabled={!!busy}><Cloud size={16} aria-hidden="true" /> {busy === 'connect' ? 'Opening Google…' : 'Connect Google Drive'}</Button></div>
+        </>
+      ) : (
+        <>
+          <ul className="text-[14px] text-[#4A5C73] flex flex-col gap-1">
+            <li>Connected to <b className="text-sis-navy">{st.email || 'your Google account'}</b></li>
+            <li>{st.running ? <b className="text-sis-navy">Uploading a backup now…</b>
+              : st.lastAt ? <>Last backup: <b className="text-sis-navy">{fmtStamp(st.lastAt)}</b>{st.lastSize ? ` (${mb(st.lastSize)})` : ''}</>
+                : 'No backup in Drive yet.'}</li>
+            {!st.running && st.nextAt ? <li>Next backup: {st.scheduled ? fmtStamp(st.nextAt) : 'automatic backups run on the live site only'}</li> : null}
+          </ul>
+          {st.lastError && !st.running ? <AlertBox kind="error" title="The last backup failed">{st.lastError} SIS will try again tomorrow.</AlertBox> : null}
+          <div className="flex flex-wrap gap-2.5">
+            <Button onClick={() => act('now', async () => { setSt(await api('POST', '/api/super/drive/backup', {})); onToast('Backup started. It uploads in the background.'); })} disabled={!!busy || st.running}>
+              <Cloud size={16} aria-hidden="true" /> {st.running ? 'Uploading…' : 'Back up to Drive now'}
+            </Button>
+            {st.folderUrl ? (
+              <a href={st.folderUrl} target="_blank" rel="noopener noreferrer"
+                className="inline-flex items-center justify-center gap-2 rounded-lg border font-semibold leading-5 px-4 py-2.5 text-[14px] min-h-9.5 bg-white hover:bg-sis-tint hover:border-sis-blue/50 text-sis-navy border-[#CBD7E1]">
+                <ExternalLink size={16} aria-hidden="true" /> Open folder
+              </a>
+            ) : null}
+            <Button variant="ghost" onClick={() => {
+              if (window.confirm('Stop weekly backups to Google Drive? Backups already in Drive stay there.')) act('off', async () => { setSt(await api('POST', '/api/super/drive/disconnect', {})); onToast('Google Drive disconnected.'); });
+            }} disabled={!!busy || st.running}>
+              <Unplug size={16} aria-hidden="true" /> Disconnect
+            </Button>
+          </div>
+        </>
+      )}
+    </Card>
+  );
+}
+
 /* Super Admin → Service health: nightly backups and a full backup download */
 export function BackupsCard({ onToast }) {
   const [info, setInfo] = useState(null);
@@ -55,8 +128,8 @@ export function BackupsCard({ onToast }) {
   return (
     <Card title="Backups">
       <p className="text-[14px] text-[#4A5C73] -mt-1">
-        SIS saves a copy of the whole database every night after 2:00 AM and keeps the last {info?.keep || 14}. Those copies are on the same storage as the live
-        data, so also download a <b className="text-sis-navy">full backup</b> (database and every photo) to your computer or Google Drive regularly, for example every week.
+        SIS saves a copy of the whole database every night after 2:00 AM and keeps the last {info?.keep || 7} on the server. Those copies are on the same storage
+        as the live data, so keep Google Drive backups on (above), or download a <b className="text-sis-navy">full backup</b> now and then.
       </p>
       {info && !info.enabled ? (
         <AlertBox kind="info" title="Nightly backups are off on this server">They run automatically on the live site. You can still save one now or download a full backup.</AlertBox>

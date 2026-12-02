@@ -76,6 +76,19 @@ export function App() {
           showToast(e.message);
         }
       }
+      // Back from Google's screen after "Connect Google Drive" (?drive=ok#health)
+      const driveResult = qs.get('drive');
+      if (driveResult) {
+        window.history.replaceState(null, '', window.location.pathname + '#health');
+        if (u.role === 'super') {
+          showToast({
+            ok: 'Google Drive connected. The first backup is uploading now.',
+            denied: 'Google Drive was not connected: permission was not given.',
+            noscope: 'Google Drive was not connected: please tick the box that lets SIS add files to your Drive, then try again.',
+            expired: 'That link expired. Tap Connect Google Drive again.'
+          }[driveResult] || 'Google Drive could not be connected. Please try again.');
+        }
+      }
       const k = window.location.hash.slice(1);
       const nav = NAV_BY_ROLE[u.role] || [];
       const nextScreen = d && d.billingLocked ? 'billing' : u.role !== 'gate' && nav.some(n => n[0] === k) ? k : HOME_SCREEN[u.role];
