@@ -599,6 +599,12 @@ module.exports = function createBilling(ctx) {
     sendMessageSafe(adminEmails(s.id), `You're now on the ${inv.upgrade_to} plan`,
       `Hello,\n\nWe've confirmed your payment for invoice ${inv.id}. ${s.name} is now on the ${inv.upgrade_to} plan${inv.source === 'trial' ? ' and everyone can sign in again' : ' and the new features are on'}.\n\n${PUBLIC_URL}/#billing`);
   }
+  // "Your plan has changed" email (moving down, or a change made by the Super Admin)
+  function planChangedEmail(sid, from, to, bySis) {
+    const s = school(sid), cheaper = priceFor(to) < priceFor(from);
+    sendMessageSafe(adminEmails(sid), `Your SIS plan is now ${to}`,
+      `Hello,\n\n${s.name} has moved from the ${from} plan to the ${to} plan${bySis ? ' (changed by SIS)' : ''}.\n\n${cheaper ? `Features that aren't part of ${to} are now switched off. Your data is kept, and comes back if you upgrade again. Your next invoice uses the ${to} price (₦${priceFor(to).toLocaleString('en-NG')} per student per term).` : `The ${to} features are on now.`}\n\nSee your plan on the Billing page:\n${PUBLIC_URL}/#billing`);
+  }
   const sendMessageSafe = (to, subject, body) => { to.forEach(a => Promise.resolve(sendMessage('email', a, subject, body)).catch(() => {})); };
   // Remove an upgrade still waiting for payment (not one whose receipt is being checked)
   function dropUpgradeRequest(sid, user) {
@@ -621,7 +627,9 @@ module.exports = function createBilling(ctx) {
     if (q.trial) fail(400, 'During the free trial, choose a plan to pay for on your Billing page. It turns on once your payment is confirmed.');
     if (q.instant) {
       if (waiting) dropUpgradeRequest(s.id, user);
-      return Object.assign(setPlan(s, plan, user), { instant: true });
+      const before = s.plan, r = setPlan(s, plan, user);
+      if (school(s.id).plan !== before) planChangedEmail(s.id, before, plan, false);
+      return Object.assign(r, { instant: true });
     }
     if (waiting) run('DELETE FROM invoices WHERE id=?', waiting.id); // a new upgrade choice replaces the old one
     const id = nextInvoiceId(), due = addDays(today(), getSettings().dueDays);
@@ -775,5 +783,5 @@ module.exports = function createBilling(ctx) {
     return { ok: true, paid: true, invoiceId: inv.id };
   });
 
-  return { runDaily, autoInvoice, dropUpgradeRequest, upgradeQuote, handleWebhook, superBundle, adminBundle, schoolAlert, getSettings, buildInvoice, markPaid, addDays, pricing, volumePct, trialEndFor, DEFAULT_SETTINGS };
+  return { runDaily, autoInvoice, dropUpgradeRequest, planChangedEmail, upgradeQuote, handleWebhook, superBundle, adminBundle, schoolAlert, getSettings, buildInvoice, markPaid, addDays, pricing, volumePct, trialEndFor, DEFAULT_SETTINGS };
 };
