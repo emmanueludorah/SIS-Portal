@@ -78,6 +78,10 @@ Safety on a live server (`NODE_ENV=production`):
 - `PAYSTACK_SECRET_KEY` — Optional. Your Paystack secret key (`sk_live_...` or `sk_test_...`). Adds card payments next to bank transfer. Leave it unset to take bank transfers only.
 - `GOOGLE_CLIENT_ID` — Your Google OAuth Client ID. Turns on the real "Sign in with Google" button (see below).
 
+## Privacy Policy and Terms
+
+Public pages at `/privacy` and `/terms` (no sign-in needed), linked from the site footer and the sign-up checkboxes. The text lives in `src/views/LegalPage.jsx`; keep it in step with prices, the trial, billing rules, providers and data retention when those change. Use `https://YOUR-DOMAIN/privacy` as the privacy policy URL in Google Cloud (Google Auth Platform → Branding).
+
 ## Google sign-in
 
 Schools can sign up and sign in with their Google account. Google shows its own account picker, and the server checks the sign-in with Google before letting anyone in.

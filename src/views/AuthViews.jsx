@@ -715,7 +715,7 @@ export function AuthViews({ auth, setAuth, tokenInfo, clearTokenInfo, devLinks, 
                 <PasswordRules pw={pw} pw2={pw2} />
                 <label className="flex gap-2 items-start cursor-pointer text-[13px]">
                   <input type="checkbox" checked={terms} onChange={e => setTerms(e.target.checked)} className="mt-1" />
-                  <span>I agree to the SIS terms of service and student data privacy policy.</span>
+                  <span>I agree to the SIS <a href="/terms" target="_blank" rel="noreferrer" className="text-[#1F6FB2] underline">terms of service</a> and <a href="/privacy" target="_blank" rel="noreferrer" className="text-[#1F6FB2] underline">privacy policy</a>.</span>
                 </label>
                 {errs.terms ? <span className="text-[12px] text-[#B91C1C] font-medium">{errs.terms}</span> : null}
                 <Button type="submit" disabled={busy}>{busy ? 'Creating account…' : 'Create school account'}</Button>
@@ -883,7 +883,7 @@ export function AuthViews({ auth, setAuth, tokenInfo, clearTokenInfo, devLinks, 
                   </Field>
                 <label className="flex gap-2 items-start cursor-pointer text-[13px]">
                   <input type="checkbox" checked={gForm.terms} onChange={e => setGForm(f => ({ ...f, terms: e.target.checked }))} className="mt-1" />
-                  <span>I agree to the SIS terms of service and student data privacy policy.</span>
+                  <span>I agree to the SIS <a href="/terms" target="_blank" rel="noreferrer" className="text-[#1F6FB2] underline">terms of service</a> and <a href="/privacy" target="_blank" rel="noreferrer" className="text-[#1F6FB2] underline">privacy policy</a>.</span>
                 </label>
                 {gErrs.terms ? <span className="text-[12px] text-[#B91C1C] font-medium">{gErrs.terms}</span> : null}
               </>

@@ -1794,4 +1794,11 @@ describe('SIS full-stack integration', () => {
     // reactivated: everything is open again
     assert.equal((await req('GET', '/api/students', undefined, await loginAs('admin@greenfield.sch'))).status, 200);
   });
+  it('Privacy Policy and Terms of Service pages open without signing in', async () => {
+    for (const u of ['/privacy', '/terms', '/terms/']) {
+      const r = await fetch(baseUrl + u);
+      assert.equal(r.status, 200, u);
+      assert.match(r.headers.get('content-type'), /text\/html/);
+    }
+  });
 });
