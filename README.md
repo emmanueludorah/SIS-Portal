@@ -76,22 +76,22 @@ Safety on a live server (`NODE_ENV=production`):
 - `NODE_ENV` — Set to `production` on live servers. This also forces dev mode off.
 - `UPLOAD_DIR` — Folder for uploaded photos and logos. Default: `data/uploads` next to the database.
 - `PAYSTACK_SECRET_KEY` — Optional. Your Paystack secret key (`sk_live_...` or `sk_test_...`). Adds card payments next to bank transfer. Leave it unset to take bank transfers only.
-- `RESEND_API_KEY`, `EMAIL_FROM` — Send emails through Resend (see Email). Optional: `EMAIL_FROM_NAME`, `EMAIL_REPLY_TO`.
+- `BREVO_API_KEY`, `EMAIL_FROM` — Send emails through Brevo (see Email). Optional: `EMAIL_FROM_NAME`, `EMAIL_REPLY_TO`.
 - `GOOGLE_CLIENT_ID` — Your Google OAuth Client ID. Turns on the real "Sign in with Google" button (see below).
 
-## Email (Resend)
+## Email (Brevo)
 
-SIS sends emails for payments, receipts, invoices, plan changes and parent alerts. Without an email service they're only printed in the server log. To send real emails with [Resend](https://resend.com) (free plan: 100 emails a day, 3,000 a month):
+SIS sends emails for payments, receipts, invoices, plan changes and parent alerts. Without an email service they're only printed in the server log. To send real emails with [Brevo](https://www.brevo.com) (free plan: 300 emails a day):
 
-1. Create a Resend account. Under **Domains → Add domain**, add your domain (e.g. `sisportal.com.ng`) and paste the DNS records Resend shows into your domain's DNS settings (Whogohost). Wait until Resend shows the domain as **Verified**.
-2. Under **API Keys**, create a key with **Sending access**.
+1. Create a Brevo account. Under **Senders, domains & dedicated IPs → Senders**, add the address you want to send from and click the link Brevo emails you to confirm it.
+2. Under **SMTP & API → API keys**, create an API key.
 3. In Railway → **SIS-Portal → Variables**, add:
-   - `RESEND_API_KEY` — the API key (keep it secret)
-   - `EMAIL_FROM` — an address on the verified domain, e.g. `hello@sisportal.com.ng`
-   - optional: `EMAIL_FROM_NAME` (default `SIS`) and `EMAIL_REPLY_TO` (where replies go, e.g. your Gmail or support inbox)
+   - `BREVO_API_KEY` — the API key (keep it secret)
+   - `EMAIL_FROM` — the confirmed sender address
+   - optional: `EMAIL_FROM_NAME` (default `SIS`) and `EMAIL_REPLY_TO`
 4. After the restart, open **Super Admin → System health → Send me a test email**.
 
-Resend sends email only; it isn't an inbox. Set `EMAIL_REPLY_TO` to an address you read so schools' replies reach you. SMS still uses `NOTIFY_WEBHOOK_URL` (or the console).
+SMS still uses `NOTIFY_WEBHOOK_URL` (or the console). Once you own a domain (e.g. sisportal.com.ng), authenticate it in Brevo (SPF/DKIM records) so emails land in inboxes, not spam.
 
 ## Google sign-in
 

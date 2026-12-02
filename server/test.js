@@ -1794,42 +1794,42 @@ describe('SIS full-stack integration', () => {
     // reactivated: everything is open again
     assert.equal((await req('GET', '/api/students', undefined, await loginAs('admin@greenfield.sch'))).status, 200);
   });
-  it('email goes through Resend when RESEND_API_KEY and EMAIL_FROM are set; test email; downgrade email', async () => {
+  it('email goes through Brevo when BREVO_API_KEY and EMAIL_FROM are set; test email; downgrade email', async () => {
     const http = require('node:http');
     const got = [];
     let answer = 202;
-    const fake = http.createServer((rq, rs) => { let b = ''; rq.on('data', c => { b += c; }); rq.on('end', () => { got.push({ key: rq.headers.authorization, body: JSON.parse(b) }); rs.writeHead(answer, { 'content-type': 'application/json' }); rs.end(answer < 300 ? '{"id":"x"}' : '{"message":"API key is invalid"}'); }); });
+    const fake = http.createServer((rq, rs) => { let b = ''; rq.on('data', c => { b += c; }); rq.on('end', () => { got.push({ key: rq.headers['api-key'], body: JSON.parse(b) }); rs.writeHead(answer, { 'content-type': 'application/json' }); rs.end(answer < 300 ? '{"messageId":"x"}' : '{"message":"Key not found"}'); }); });
     await new Promise(r => fake.listen(0, '127.0.0.1', r));
     const superCookie = await loginAs('super@sis.app'), admin = await loginAs('admin@greenfield.sch');
-    Object.assign(process.env, { RESEND_API_KEY: 're_test', EMAIL_FROM: 'hello@sisportal.com.ng', EMAIL_FROM_NAME: 'SIS Portal', EMAIL_REPLY_TO: 'support@sisportal.com.ng', RESEND_API_URL: `http://127.0.0.1:${fake.address().port}/emails` });
+    Object.assign(process.env, { BREVO_API_KEY: 'xkeysib-test', EMAIL_FROM: 'hello@sisportal.com.ng', EMAIL_FROM_NAME: 'SIS Portal', BREVO_API_URL: `http://127.0.0.1:${fake.address().port}/v3/smtp/email` });
     try {
       const h = (await req('GET', '/api/health', undefined, superCookie)).json;
-      assert.match(h.driver, /Email: Resend/);
+      assert.match(h.driver, /Email: Brevo/);
       assert.equal(h.emailReady, true);
       const ok = await req('POST', '/api/super/test-email', {}, superCookie);
       assert.equal(ok.status, 200);
       const m = got.at(-1);
-      assert.equal(m.key, 'Bearer re_test');
-      assert.deepEqual([m.body.from, m.body.to[0], m.body.subject, m.body.reply_to], ['SIS Portal <hello@sisportal.com.ng>', 'super@sis.app', 'SIS test email', 'support@sisportal.com.ng']);
-      assert.ok(m.body.text.includes('test email from SIS') && m.body.html.includes('<br>'));
-      // Resend refuses: the error is shown and the email is marked Failed
+      assert.equal(m.key, 'xkeysib-test');
+      assert.deepEqual([m.body.sender.email, m.body.sender.name, m.body.to[0].email, m.body.subject], ['hello@sisportal.com.ng', 'SIS Portal', 'super@sis.app', 'SIS test email']);
+      assert.ok(m.body.textContent.includes('test email from SIS') && m.body.htmlContent.includes('<br>'));
+      // Brevo refuses: the error is shown and the email is marked Failed
       answer = 401;
       const bad = await req('POST', '/api/super/test-email', {}, superCookie);
       assert.equal(bad.status, 502);
-      assert.match(bad.json.error, /Resend answered HTTP 401: API key is invalid/);
+      assert.match(bad.json.error, /Brevo answered HTTP 401: Key not found/);
       answer = 202;
       // moving to a cheaper plan emails the School Admins
       await req('POST', '/api/schools/1/plan', { plan: 'Premium' }, superCookie);
       const n0 = got.length;
       assert.equal((await req('POST', '/api/billing/plan', { plan: 'Standard' }, admin)).status, 200);
       await new Promise(r => setTimeout(r, 200));
-      assert.ok(got.slice(n0).some(x => x.body.subject === 'Your SIS plan is now Standard' && x.body.to[0] === 'admin@greenfield.sch'));
+      assert.ok(got.slice(n0).some(x => x.body.subject === 'Your SIS plan is now Standard' && x.body.to[0].email === 'admin@greenfield.sch'));
     } finally {
-      ['RESEND_API_KEY', 'EMAIL_FROM', 'EMAIL_FROM_NAME', 'EMAIL_REPLY_TO', 'RESEND_API_URL'].forEach(k => delete process.env[k]);
+      ['BREVO_API_KEY', 'EMAIL_FROM', 'EMAIL_FROM_NAME', 'BREVO_API_URL'].forEach(k => delete process.env[k]);
       fake.close();
       await req('POST', '/api/schools/1/plan', { plan: 'Premium' }, superCookie);
     }
-    // without Resend, the test email is only printed (still "sent" to the console)
+    // without Brevo, the test email is only printed (still "sent" to the console)
     const plain = await req('POST', '/api/super/test-email', {}, superCookie);
     assert.deepEqual([plain.status, plain.json.consoleOnly], [200, true]);
   });
