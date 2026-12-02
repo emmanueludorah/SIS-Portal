@@ -42,6 +42,8 @@ function over(name, key, max) {
   return b && b.reset > now && b.count >= max ? Math.max(1, Math.ceil((b.reset - now) / 1000)) : 0;
 }
 function resetLimits() { buckets.clear(); }
+// Forget every counter of one kind whose key ends with this value (e.g. all networks' wrong tries for one email)
+function forget(name, suffix) { for (const k of buckets.keys()) if (k.startsWith(name + '|') && k.endsWith('|' + suffix)) buckets.delete(k); }
 // Forget expired entries every 10 minutes so memory stays small
 setInterval(() => { const now = Date.now(); for (const [k, b] of buckets) if (b.reset <= now) buckets.delete(k); }, 600000).unref();
 
@@ -102,4 +104,4 @@ function newRecoveryCodes(n = 8) {
   });
 }
 
-module.exports = { clientIp, hit, over, resetLimits, newTotpSecret, totpAt, checkTotp, stepNow, otpauthUrl, newRecoveryCodes, hashCode, base32Decode };
+module.exports = { clientIp, hit, over, resetLimits, forget, newTotpSecret, totpAt, checkTotp, stepNow, otpauthUrl, newRecoveryCodes, hashCode, base32Decode };
