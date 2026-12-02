@@ -85,8 +85,9 @@ function audit(user, msg, schoolId) {
 }
 
 /* ======================= notifications ======================= */
-// Email through Brevo (https://www.brevo.com) when BREVO_API_KEY and EMAIL_FROM are set (read at send time)
-const brevoOn = () => !!(process.env.BREVO_API_KEY && process.env.EMAIL_FROM);
+// Email through Resend (https://resend.com) when RESEND_API_KEY and EMAIL_FROM are set (read at send time).
+// EMAIL_FROM must be on a domain verified in Resend, e.g. hello@sisportal.com.ng
+const resendOn = () => !!(process.env.RESEND_API_KEY && process.env.EMAIL_FROM);
 const escHtml = t => String(t).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 function emailHtml(subject, body) {
   const text = escHtml(body).replace(/(https?:\/\/[^\s<]+)/g, '<a href="$1" style="color:#1F6FB2">$1</a>').replace(/\n/g, '<br>');
@@ -98,24 +99,24 @@ function emailHtml(subject, body) {
 <tr><td style="padding:14px 24px;border-top:1px solid #DCE3EA;font-size:12px;color:#4A5C73">Sent by SIS · School Information System</td></tr>
 </table></td></tr></table></body></html>`;
 }
-async function sendBrevo(to, subject, body) {
-  const r = await fetch(process.env.BREVO_API_URL || 'https://api.brevo.com/v3/smtp/email', {
+async function sendResend(to, subject, body) {
+  const r = await fetch(process.env.RESEND_API_URL || 'https://api.resend.com/emails', {
     method: 'POST',
-    headers: { 'content-type': 'application/json', accept: 'application/json', 'api-key': process.env.BREVO_API_KEY },
+    headers: { 'content-type': 'application/json', authorization: `Bearer ${process.env.RESEND_API_KEY}` },
     body: JSON.stringify(Object.assign({
-      sender: { name: process.env.EMAIL_FROM_NAME || 'SIS', email: process.env.EMAIL_FROM },
-      to: [{ email: to }], subject: subject || 'Message from SIS', textContent: body, htmlContent: emailHtml(subject, body)
-    }, process.env.EMAIL_REPLY_TO ? { replyTo: { email: process.env.EMAIL_REPLY_TO } } : {})),
+      from: `${process.env.EMAIL_FROM_NAME || 'SIS'} <${process.env.EMAIL_FROM}>`,
+      to: [to], subject: subject || 'Message from SIS', text: body, html: emailHtml(subject, body)
+    }, process.env.EMAIL_REPLY_TO ? { reply_to: process.env.EMAIL_REPLY_TO } : {})),
     signal: AbortSignal.timeout(15000)
   });
-  if (!r.ok) { let m = ''; try { m = (await r.json()).message || ''; } catch { /* no body */ } throw new Error(`Brevo answered HTTP ${r.status}${m ? ': ' + m : ''}`); }
+  if (!r.ok) { let m = ''; try { m = (await r.json()).message || ''; } catch { /* no body */ } throw new Error(`Resend answered HTTP ${r.status}${m ? ': ' + m : ''}`); }
 }
-const deliveryDriver = () => [brevoOn() ? 'Email: Brevo' : WEBHOOK ? 'Email: webhook relay' : 'Email: console log', WEBHOOK ? 'SMS: webhook relay' : 'SMS: console log'].join(' · ');
+const deliveryDriver = () => [resendOn() ? 'Email: Resend' : WEBHOOK ? 'Email: webhook relay' : 'Email: console log', WEBHOOK ? 'SMS: webhook relay' : 'SMS: console log'].join(' · ');
 
 async function sendMessage(channel, to, subject, body, notificationId) {
   const id = Number(run("INSERT INTO outbox(created,channel,to_addr,subject,body,status,notification_id) VALUES(?,?,?,?,?,'Queued',?)", nowIso(), channel, to, subject || null, body, notificationId || null).lastInsertRowid);
   try {
-    if (channel === 'email' && brevoOn()) await sendBrevo(to, subject, body);
+    if (channel === 'email' && resendOn()) await sendResend(to, subject, body);
     else if (WEBHOOK) {
       const r = await fetch(WEBHOOK, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ channel, to, subject, body }), signal: AbortSignal.timeout(10000) });
       if (!r.ok) throw new Error('Relay answered HTTP ' + r.status);
@@ -780,7 +781,7 @@ function health() {
   const ob = ch => one('SELECT COUNT(*) n, SUM(status=\'Failed\') bad FROM outbox WHERE channel=? AND created>=?', ch, hour);
   const st = o => !o.n ? 'Operational' : o.bad / o.n > 0.5 ? 'Outage' : o.bad ? 'Degraded' : 'Operational';
   const sms = ob('sms'), em = ob('email'), lastScan = one('SELECT MAX(at) at FROM scans'), pend = one("SELECT COUNT(*) n FROM notifications WHERE status IN ('Pending','Failed') AND created>=?", day).n;
-  return { checked: nowIso(), uptime: Math.round((Date.now() - STARTED) / 1000), driver: deliveryDriver(), emailReady: brevoOn() || !!WEBHOOK, pendingNotices: pend, services: [
+  return { checked: nowIso(), uptime: Math.round((Date.now() - STARTED) / 1000), driver: deliveryDriver(), emailReady: resendOn() || !!WEBHOOK, pendingNotices: pend, services: [
     ['Web application', 'Operational', 'Up ' + Math.round((Date.now() - STARTED) / 60000) + ' min'], ['Database', dbMs > 200 ? 'Degraded' : 'Operational', dbMs.toFixed(1) + ' ms query'],
     ['Gate scanner API', 'Operational', lastScan.at ? 'Last scan ' + new Date(lastScan.at).toLocaleString('en-GB') : 'No scans yet'],
     ['SMS delivery', st(sms), sms.n ? `${sms.n - (sms.bad || 0)}/${sms.n} sent in the last hour` : 'No SMS in the last hour'],
@@ -792,7 +793,7 @@ route('POST', '/api/super/test-email', SUPER, async ({ user }) => {
   const ok = await sendMessage('email', user.email, 'SIS test email', `Hello,\n\nThis is a test email from SIS. If you can read this, school emails (payments, invoices, plan changes, parent alerts) are working.\n\nSent through: ${deliveryDriver()}\n\n${PUBLIC_URL}`);
   const last = one("SELECT status, error FROM outbox WHERE channel='email' AND to_addr=? ORDER BY id DESC LIMIT 1", user.email);
   if (!ok) fail(502, `The email could not be sent: ${last && last.error ? last.error : 'unknown error'}`);
-  return { ok: true, to: user.email, via: deliveryDriver(), consoleOnly: !brevoOn() && !WEBHOOK };
+  return { ok: true, to: user.email, via: deliveryDriver(), consoleOnly: !resendOn() && !WEBHOOK };
 });
 
 /* ======================= school admin ======================= */

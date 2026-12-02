@@ -730,7 +730,7 @@ export function SuperViews({ screen, data, onNav, onReload, onToast }) {
               />
               {!h.emailReady ? (
                 <AlertBox kind="info" title="Emails are not being sent yet">
-                  Emails are only printed in the server log. To send real emails, add <code>BREVO_API_KEY</code> and <code>EMAIL_FROM</code> in Railway (see README → Email).
+                  Emails are only printed in the server log. To send real emails, add <code>RESEND_API_KEY</code> and <code>EMAIL_FROM</code> in Railway (see README → Email).
                 </AlertBox>
               ) : null}
               <div className="mt-3"><TestEmailButton onToast={onToast} /></div>
