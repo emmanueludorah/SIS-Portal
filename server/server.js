@@ -85,10 +85,38 @@ function audit(user, msg, schoolId) {
 }
 
 /* ======================= notifications ======================= */
+// Email through Brevo (https://www.brevo.com) when BREVO_API_KEY and EMAIL_FROM are set (read at send time)
+const brevoOn = () => !!(process.env.BREVO_API_KEY && process.env.EMAIL_FROM);
+const escHtml = t => String(t).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+function emailHtml(subject, body) {
+  const text = escHtml(body).replace(/(https?:\/\/[^\s<]+)/g, '<a href="$1" style="color:#1F6FB2">$1</a>').replace(/\n/g, '<br>');
+  return `<!doctype html><html><body style="margin:0;background:#F4F7FA;font-family:Arial,Helvetica,sans-serif;color:#0B2545">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr><td align="center" style="padding:24px 12px">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:560px;background:#fff;border-radius:12px;border:1px solid #DCE3EA">
+<tr><td style="padding:18px 24px;border-bottom:1px solid #DCE3EA;font-weight:bold;font-size:18px;color:#0B2545">SIS</td></tr>
+<tr><td style="padding:24px;font-size:15px;line-height:1.55">${text}</td></tr>
+<tr><td style="padding:14px 24px;border-top:1px solid #DCE3EA;font-size:12px;color:#4A5C73">Sent by SIS · School Information System</td></tr>
+</table></td></tr></table></body></html>`;
+}
+async function sendBrevo(to, subject, body) {
+  const r = await fetch(process.env.BREVO_API_URL || 'https://api.brevo.com/v3/smtp/email', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', accept: 'application/json', 'api-key': process.env.BREVO_API_KEY },
+    body: JSON.stringify(Object.assign({
+      sender: { name: process.env.EMAIL_FROM_NAME || 'SIS', email: process.env.EMAIL_FROM },
+      to: [{ email: to }], subject: subject || 'Message from SIS', textContent: body, htmlContent: emailHtml(subject, body)
+    }, process.env.EMAIL_REPLY_TO ? { replyTo: { email: process.env.EMAIL_REPLY_TO } } : {})),
+    signal: AbortSignal.timeout(15000)
+  });
+  if (!r.ok) { let m = ''; try { m = (await r.json()).message || ''; } catch { /* no body */ } throw new Error(`Brevo answered HTTP ${r.status}${m ? ': ' + m : ''}`); }
+}
+const deliveryDriver = () => [brevoOn() ? 'Email: Brevo' : WEBHOOK ? 'Email: webhook relay' : 'Email: console log', WEBHOOK ? 'SMS: webhook relay' : 'SMS: console log'].join(' · ');
+
 async function sendMessage(channel, to, subject, body, notificationId) {
   const id = Number(run("INSERT INTO outbox(created,channel,to_addr,subject,body,status,notification_id) VALUES(?,?,?,?,?,'Queued',?)", nowIso(), channel, to, subject || null, body, notificationId || null).lastInsertRowid);
   try {
-    if (WEBHOOK) {
+    if (channel === 'email' && brevoOn()) await sendBrevo(to, subject, body);
+    else if (WEBHOOK) {
       const r = await fetch(WEBHOOK, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ channel, to, subject, body }), signal: AbortSignal.timeout(10000) });
       if (!r.ok) throw new Error('Relay answered HTTP ' + r.status);
     } else console.log(`\n[${channel.toUpperCase()} to ${to}]${subject ? ' ' + subject + ':' : ''}\n  ${body.replace(/\n/g, '\n  ')}`);
@@ -696,8 +724,9 @@ function setPlan(s, plan, user) {
 // School Admin plan changes (upgrades during a billed term need a payment first) are in server/billing.js
 route('POST', '/api/schools/:id/plan', SUPER, ({ user, params, body }) => {
   const s = school(+params.id) || fail(404, 'School not found.');
-  const r = setPlan(s, str(body.plan, 20), user);
+  const before = s.plan, r = setPlan(s, str(body.plan, 20), user);
   billing.dropUpgradeRequest(s.id, user); // the Super Admin's choice replaces any upgrade still waiting for payment
+  if (school(s.id).plan !== before) billing.planChangedEmail(s.id, before, school(s.id).plan, true);
   return r;
 });
 route('POST', '/api/schools/:id/status', SUPER, ({ user, params, body }) => {
@@ -751,13 +780,20 @@ function health() {
   const ob = ch => one('SELECT COUNT(*) n, SUM(status=\'Failed\') bad FROM outbox WHERE channel=? AND created>=?', ch, hour);
   const st = o => !o.n ? 'Operational' : o.bad / o.n > 0.5 ? 'Outage' : o.bad ? 'Degraded' : 'Operational';
   const sms = ob('sms'), em = ob('email'), lastScan = one('SELECT MAX(at) at FROM scans'), pend = one("SELECT COUNT(*) n FROM notifications WHERE status IN ('Pending','Failed') AND created>=?", day).n;
-  return { checked: nowIso(), uptime: Math.round((Date.now() - STARTED) / 1000), driver: WEBHOOK ? 'Webhook relay' : 'Console log (no SMS/email provider configured)', pendingNotices: pend, services: [
+  return { checked: nowIso(), uptime: Math.round((Date.now() - STARTED) / 1000), driver: deliveryDriver(), emailReady: brevoOn() || !!WEBHOOK, pendingNotices: pend, services: [
     ['Web application', 'Operational', 'Up ' + Math.round((Date.now() - STARTED) / 60000) + ' min'], ['Database', dbMs > 200 ? 'Degraded' : 'Operational', dbMs.toFixed(1) + ' ms query'],
     ['Gate scanner API', 'Operational', lastScan.at ? 'Last scan ' + new Date(lastScan.at).toLocaleString('en-GB') : 'No scans yet'],
     ['SMS delivery', st(sms), sms.n ? `${sms.n - (sms.bad || 0)}/${sms.n} sent in the last hour` : 'No SMS in the last hour'],
     ['Email delivery', st(em), em.n ? `${em.n - (em.bad || 0)}/${em.n} sent in the last hour` : 'No email in the last hour']] };
 }
 route('GET', '/api/health', SUPER, () => health());
+// Super Admin: send a test email to yourself to check the email set-up
+route('POST', '/api/super/test-email', SUPER, async ({ user }) => {
+  const ok = await sendMessage('email', user.email, 'SIS test email', `Hello,\n\nThis is a test email from SIS. If you can read this, school emails (payments, invoices, plan changes, parent alerts) are working.\n\nSent through: ${deliveryDriver()}\n\n${PUBLIC_URL}`);
+  const last = one("SELECT status, error FROM outbox WHERE channel='email' AND to_addr=? ORDER BY id DESC LIMIT 1", user.email);
+  if (!ok) fail(502, `The email could not be sent: ${last && last.error ? last.error : 'unknown error'}`);
+  return { ok: true, to: user.email, via: deliveryDriver(), consoleOnly: !brevoOn() && !WEBHOOK };
+});
 
 /* ======================= school admin ======================= */
 const ADMIN = ['admin'];
@@ -1583,7 +1619,7 @@ const server = http.createServer(async (req, res) => {
   }
 });
 server.listen(PORT, HOST, () => {
-  console.log(`SIS running at ${PUBLIC_URL}  (notifications: ${WEBHOOK ? 'webhook ' + WEBHOOK : 'printed to this console'})`);
+  console.log(`SIS running at ${PUBLIC_URL}  (${deliveryDriver()})`);
   if (DEV_MODE) console.log('DEV MODE is ON: reset/invite links show in the UI and Google sign-in is simulated. Never use dev mode on a live server.');
   if (DEMO_SITE) console.log('DEMO SITE: sample data only, reset every night at 03:00.');
 });
