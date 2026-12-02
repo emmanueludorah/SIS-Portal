@@ -879,7 +879,7 @@ export function LandingPage({ authConfig, onOpenAuth, onSignedIn, onToast }) {
               <PasswordRules pw={reg.password} pw2={reg.password2} />
               <label className="flex gap-2.5 items-start cursor-pointer text-[13px] text-[#5B6B80]">
                 <input type="checkbox" checked={reg.terms} onChange={e => setReg(f => ({ ...f, terms: e.target.checked }))} className="mt-1 accent-[#0F9DA8]" />
-                <span>I agree to the SIS terms of service and student data privacy policy.</span>
+                <span>I agree to the SIS <a href="/terms" target="_blank" rel="noreferrer" className="text-[#1F6FB2] underline">terms of service</a> and <a href="/privacy" target="_blank" rel="noreferrer" className="text-[#1F6FB2] underline">privacy policy</a>.</span>
               </label>
               {regErrs.terms ? <span className="text-[12px] text-[#B42318] font-medium">{regErrs.terms}</span> : null}
               <button type="submit" disabled={regBusy} className={`${btnPrimary} h-13 text-[15px] disabled:opacity-60`}>
@@ -981,9 +981,11 @@ export function LandingPage({ authConfig, onOpenAuth, onSignedIn, onToast }) {
           <div className="flex items-center gap-3"><SisTile size={32} tile="navy" radius={9} /><span className="lp-mono text-[9px]! text-[#8796A8]">The school operating system</span></div>
           <nav aria-label="Footer" className="flex flex-wrap gap-5 text-[14px]">
             {NAV_ITEMS.map(([id, label]) => <a key={id} href={`#${id}`} onClick={e => { e.preventDefault(); scrollTo(id); }} className="text-[#5B6B80]! hover:text-[#2D9CDB]! no-underline">{label}</a>)}
+            <a href="/privacy" className="text-[#5B6B80]! hover:text-[#2D9CDB]! no-underline">Privacy</a>
+            <a href="/terms" className="text-[#5B6B80]! hover:text-[#2D9CDB]! no-underline">Terms</a>
             <button type="button" onClick={() => onOpenAuth('signin')} className="text-[#0F9DA8] font-semibold bg-transparent hover:underline">Sign in</button>
           </nav>
-          <span className="lp-mono text-[9px]! text-[#A5B2C1]">© {new Date().getFullYear()} SIS Platform</span>
+          <span className="lp-mono text-[9px]! text-[#A5B2C1]">© {new Date().getFullYear()} SIS Portal by Tech Bridge Academy</span>
         </div>
       </footer>
 
@@ -1023,7 +1025,7 @@ export function LandingPage({ authConfig, onOpenAuth, onSignedIn, onToast }) {
                   </Field>
           <label className="flex gap-2 items-start cursor-pointer text-[13px]">
             <input type="checkbox" checked={gForm.terms} onChange={e => setGForm(f => ({ ...f, terms: e.target.checked }))} className="mt-1 accent-[#0F9DA8]" />
-            <span>I agree to the SIS terms of service and student data privacy policy.</span>
+            <span>I agree to the SIS <a href="/terms" target="_blank" rel="noreferrer" className="text-[#1F6FB2] underline">terms of service</a> and <a href="/privacy" target="_blank" rel="noreferrer" className="text-[#1F6FB2] underline">privacy policy</a>.</span>
           </label>
           {gErrs.terms ? <span className="text-[12px] text-[#B42318] font-medium">{gErrs.terms}</span> : null}
           <div className="flex justify-end gap-3 pt-1">

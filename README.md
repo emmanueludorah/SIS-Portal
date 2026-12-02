@@ -79,6 +79,10 @@ Safety on a live server (`NODE_ENV=production`):
 - `BREVO_API_KEY`, `EMAIL_FROM` — Send emails through Brevo (see Email). Optional: `EMAIL_FROM_NAME`, `EMAIL_REPLY_TO`.
 - `GOOGLE_CLIENT_ID` — Your Google OAuth Client ID. Turns on the real "Sign in with Google" button (see below).
 
+## Privacy Policy and Terms
+
+Public pages at `/privacy` and `/terms` (no sign-in needed), linked from the site footer and the sign-up checkboxes. The text lives in `src/views/LegalPage.jsx`; keep it in step with prices, the trial, billing rules, providers and data retention when those change. Use `https://YOUR-DOMAIN/privacy` as the privacy policy URL in Google Cloud (Google Auth Platform → Branding).
+
 ## Email (Brevo)
 
 SIS sends emails for payments, receipts, invoices, plan changes and parent alerts. Without an email service they're only printed in the server log. To send real emails with [Brevo](https://www.brevo.com) (free plan: 300 emails a day):
