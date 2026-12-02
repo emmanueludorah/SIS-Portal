@@ -3,7 +3,7 @@
  * Data export and backups.
  *  - Export all of one school's data: a ZIP with an Excel workbook (one sheet per kind of record)
  *    and the school's photos. The Students sheet uses the same columns as the Excel student import.
- *  - Backups: a copy of the whole database every night (last 14 kept), and a full backup
+ *  - Backups: a copy of the whole database every night (last 7 kept), and a full backup
  *    (database + all uploaded photos) the Super Admin can download at any time.
  */
 const fs = require('node:fs');
@@ -13,7 +13,7 @@ const path = require('node:path');
 const crypto = require('node:crypto');
 const { zipToFile, xlsx } = require('./zip');
 
-const KEEP_NIGHTLY = 14;
+const KEEP_NIGHTLY = 7; // a weekly copy also goes to Google Drive (server/drive.js)
 const NIGHTLY_RE = /^sis-\d{4}-\d{2}-\d{2}\.db$/;
 const IMPORT_TITLES = ['First name *', 'Middle name', 'Surname *', 'Gender *', 'Date of birth', 'Class *', 'Admission date', 'Admission number',
   'Guardian name *', 'Guardian phone *', 'Guardian email', 'Guardian relationship', 'Address', 'State of origin', 'LGA'];
@@ -197,8 +197,8 @@ module.exports = function createExporter(ctx) {
     audit(user, `Saved a backup now (${path.basename(file)})`, null);
     return { ok: true, backups: listBackups() };
   });
-  // Full backup: the whole database plus every uploaded photo, as one ZIP
-  route('GET', '/api/super/backups/full', SUPER, async ({ user }) => {
+  // Full backup: the whole database plus every uploaded photo, as one ZIP in a temporary file
+  async function buildFullBackup() {
     const dbCopy = tmpFile('.db'), file = tmpFile('.zip');
     copyDatabase(dbCopy);
     const z = await zipToFile(file);
@@ -211,16 +211,20 @@ module.exports = function createExporter(ctx) {
         'This file contains personal information about children and families. Keep it private.'
       ].join('\r\n'));
       await z.add('sis.db', await fsp.readFile(dbCopy));
-      for (const kind of fs.readdirSync(storage.ROOT)) {
+      for (const kind of fs.existsSync(storage.ROOT) ? fs.readdirSync(storage.ROOT) : []) {
         const dir = path.join(storage.ROOT, kind);
         if (!fs.statSync(dir).isDirectory()) continue;
         for (const f of fs.readdirSync(dir)) await z.add(`uploads/${kind}/${f}`, await fsp.readFile(path.join(dir, f)), { compress: false });
       }
       await z.close();
-    } catch (e) { await z.abort(); throw e; } finally { await fsp.rm(dbCopy, { force: true }); }
+    } catch (e) { await z.abort(); await fsp.rm(file, { force: true }); throw e; } finally { await fsp.rm(dbCopy, { force: true }); }
+    return { path: file, name: `sis-full-backup-${stamp()}.zip` };
+  }
+  route('GET', '/api/super/backups/full', SUPER, async ({ user }) => {
+    const zip = await buildFullBackup();
     audit(user, 'Downloaded a full backup', null);
-    return { __download: { path: file, name: `sis-full-backup-${stamp()}.zip`, type: 'application/zip', temp: true } };
+    return { __download: { path: zip.path, name: zip.name, type: 'application/zip', temp: true } };
   });
 
-  return { nightly, listBackups, BACKUP_DIR };
+  return { nightly, listBackups, buildFullBackup, BACKUP_DIR };
 };

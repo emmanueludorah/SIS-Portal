@@ -178,11 +178,31 @@ characters (sent as 2 SMS). Schools saved before this setting keep their earlier
   attendance, scores, report comments, safe pick-up, CBT, messages, invoices…) and the school's photos. Allowed even while a
   school is locked for an unpaid invoice.
 - **Nightly backups:** on the live site (`NODE_ENV=production`, not the demo) SIS saves a copy of the database every night after
-  02:00 to `backups/` next to the database (e.g. `/data/backups`), keeping the last 14. Turn on elsewhere with `BACKUPS=1`;
+  02:00 to `backups/` next to the database (e.g. `/data/backups`), keeping the last 7. Turn on elsewhere with `BACKUPS=1`;
   change the folder with `BACKUP_DIR`.
 - **Full backup:** Super Admin → Service health → Download full backup: the database plus every uploaded photo, as one ZIP.
   Keep a recent copy off the server (your computer or Google Drive). To restore, stop SIS, put `sis.db` where `SIS_DB` points
   and the `uploads` folder next to it, then start SIS.
+
+### Google Drive backups (off-site)
+
+Every week SIS uploads a full backup (database + photos, one ZIP) to a **SIS Portal backups** folder in the Super Admin's
+Google Drive and keeps the newest 8 there. It uses Google's `drive.file` permission, so SIS can only see the files it made.
+A failed upload is retried the next day and the Super Admins get one email. Super Admin → Service health → Google Drive backups
+shows the last backup, with **Back up to Drive now**, **Open folder** and **Disconnect**.
+
+One-time setup (uses the same Google project as "Sign in with Google"):
+
+1. Google Cloud → APIs & Services → Library → turn on **Google Drive API**.
+2. Credentials → your OAuth client → **Authorized redirect URIs** → add `<PUBLIC_URL>/api/drive/callback`
+   (e.g. `https://sis-portal-production.up.railway.app/api/drive/callback`; add the new one too when you move to your own domain).
+3. Google Auth Platform → Data access → **Add or remove scopes** → tick `.../auth/drive.file`.
+4. Google Auth Platform → Audience → **Publish app**. While the app is in "Testing", Google cancels SIS's access after 7 days.
+5. Railway → SIS-Portal → Variables → add `GOOGLE_CLIENT_SECRET` (from the OAuth client).
+6. In SIS: Service health → **Connect Google Drive**, choose your Google account, tick the Drive box. The first backup uploads straight away.
+
+The Google key SIS keeps is encrypted with `GOOGLE_CLIENT_SECRET`. If you change that secret, connect Google Drive again.
+To restore from Drive, download a ZIP from the folder and follow the restore steps above.
 
 ## Public demo site
 

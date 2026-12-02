@@ -15,7 +15,7 @@ const HOST = process.env.HOST || (process.env.NODE_ENV === 'production' ? '0.0.0
 const PUBLIC_URL = (process.env.PUBLIC_URL || `http://localhost:${PORT}`).replace(/\/$/, '');
 const WEBHOOK = process.env.NOTIFY_WEBHOOK_URL || '';           // optional: POST {channel,to,subject,body} to an SMS/email relay
 const GOOGLE_CLIENT_ID = process.env.GOOGLE_CLIENT_ID || '';
-const GOOGLE_CLIENT_SECRET = process.env.GOOGLE_CLIENT_SECRET || ''; // not needed for "Sign in with Google" (ID tokens)
+const GOOGLE_CLIENT_SECRET = process.env.GOOGLE_CLIENT_SECRET || ''; // not needed for "Sign in with Google"; needed for Google Drive backups
 const GOOGLE_TOKENINFO_URL = process.env.GOOGLE_TOKENINFO_URL || 'https://oauth2.googleapis.com/tokeninfo';
 // Dev mode is OFF unless you ask for it (npm run dev:server / npm run demo, or DEV_MODE=1) and never runs with NODE_ENV=production.
 // In dev mode, reset/invite links are shown in the UI and Google sign-in can be simulated without real Google keys.
@@ -1727,6 +1727,10 @@ if (DEMO_SITE) require('./demo')({ one, run, tx, ymd, hhmm });
 const exporter = require('./exporter')({ route, one, all, run, fail, audit, school, J, ymd, termLabel, schemeOf, partsOf, splitScore, storage, DB_FILE, SUPER, ADMIN,
   enabled: (LIVE && !DEMO_SITE) || process.env.BACKUPS === '1' });
 
+/* ---------- weekly off-site backup to Google Drive (see server/drive.js) ---------- */
+const drive = require('./drive')({ route, one, all, run, fail, audit, sendMessage, buildFullBackup: exporter.buildFullBackup, PUBLIC_URL, SUPER, DEMO_SITE,
+  enabled: (LIVE && !DEMO_SITE) || process.env.BACKUPS === '1', clientId: GOOGLE_CLIENT_ID, clientSecret: GOOGLE_CLIENT_SECRET });
+
 /* ---------- support channel and app updates (see server/support.js) ---------- */
 const support = require('./support')({ route, fail, one, all, run, tx, nowIso, str, school, audit, sendMessage, PUBLIC_URL, storage });
 
@@ -1805,6 +1809,7 @@ const server = http.createServer(async (req, res) => {
     const body = req.method === 'GET' ? {} : await readBody(req);
     const out = await r.fn({ req, res, session, user: session.user, body, params: r.re.exec(pathname).groups || {}, query: Object.fromEntries(url.searchParams) });
     if (out && out.__download) return sendDownload(res, out.__download);
+    if (out && out.__redirect) { res.writeHead(302, Object.assign({ Location: out.__redirect, 'Cache-Control': 'no-store' }, SEC_HEADERS)); return res.end(); }
     sendJson(res, 200, out || { ok: true });
   } catch (e) {
     if (e instanceof HttpError) { if (e.status === 429 && e.extra && e.extra.retryAfter) res.setHeader('Retry-After', String(e.extra.retryAfter)); return sendJson(res, e.status, Object.assign({ error: e.message }, e.extra)); }
@@ -1821,5 +1826,6 @@ if (DEMO_SITE) setInterval(() => { const d = new Date(); if (d.getHours() === 3 
 storage.migrate({ all, run, db }); // older installs kept images inside the database
 server.billing = billing; // used by the tests
 server.storage = storage;
+server.drive = drive;
 server.academics = academics;
 module.exports = server;
