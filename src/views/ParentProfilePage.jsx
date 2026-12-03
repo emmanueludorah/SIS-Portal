@@ -316,7 +316,7 @@ export function ParentProfilePage({ token }) {
           <Field label="Other phone (optional)" id="pp-ga" error={err('gAltPhone')}>
             <input id="pp-ga" type="tel" inputMode="tel" className={inputCls(err('gAltPhone'))} value={f.guardian.altPhone} onChange={e => setG('altPhone', e.target.value)} />
           </Field>
-          <Field label="Email (optional)" id="pp-ge2" error={err('gEmail')}>
+          <Field label="Email" id="pp-ge2" error={err('gEmail')}>
             <input id="pp-ge2" type="email" inputMode="email" className={inputCls(err('gEmail'))} value={f.guardian.email} onChange={e => setG('email', e.target.value)} />
           </Field>
           <Field label="Occupation (optional)" id="pp-go">
