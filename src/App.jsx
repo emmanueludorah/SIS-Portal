@@ -3,6 +3,7 @@ import { api, enc, setSessionExpiredHandler } from './lib/api';
 import { HOME_SCREEN } from './lib/format';
 import { Shell } from './components/Shell';
 import { Toast } from './components/ui';
+import { splitToast, toastKind } from './lib/toast';
 import { AuthViews, SplashView } from './views/AuthViews';
 import { LandingPage } from './views/LandingPage';
 import { SUPER_NAV, SuperViews } from './views/SuperViews';
@@ -32,17 +33,24 @@ export function App() {
   const [devLinks, setDevLinks] = useState(false);
   const [authConfig, setAuthConfig] = useState({ devLinks: false, devGoogle: false, googleOAuthEnabled: false });
   const [topError, setTopError] = useState(null);
-  const [toastMsg, setToastMsg] = useState('');
+  const [toast, setToast] = useState({ id: 0, open: false });
   const [examSession, setExamSession] = useState(null);
   const [examDone, setExamDone] = useState(null);
   const [supportTicketId, setSupportTicketId] = useState(null);
   const toastTimer = useRef(null);
 
-  const showToast = useCallback(msg => {
+  // Message cards: green for done, red for problems (server errors are recognised automatically), blue for notes.
+  // onToast('Saved.'), onToast(error) or onToast('Heads up.', 'info')
+  const closeToast = useCallback(() => { clearTimeout(toastTimer.current); setToast(t => ({ ...t, open: false })); }, []);
+  const showToast = useCallback((msg, kindArg) => {
     if (!msg) return;
-    setToastMsg(msg);
+    const text = msg instanceof Error ? msg.message : String(msg);
+    const kind = kindArg || (msg instanceof Error ? 'error' : toastKind(text));
+    const { title, body } = splitToast(text);
+    const ms = Math.min(9000, (kind === 'error' ? 6000 : 4000) + Math.max(0, text.length - 60) * 35); // longer messages stay longer
+    setToast(t => ({ id: t.id + 1, open: true, kind, title, body, ms }));
     clearTimeout(toastTimer.current);
-    toastTimer.current = setTimeout(() => setToastMsg(''), 3200);
+    toastTimer.current = setTimeout(() => setToast(t => ({ ...t, open: false })), ms);
   }, []);
 
   const reload = useCallback(async () => {
@@ -243,7 +251,7 @@ export function App() {
     setAuth('signin');
     setTopError(null);
     window.history.replaceState(null, '', window.location.pathname);
-    showToast('You have been signed out.');
+    showToast('You have been signed out.', 'info');
   };
 
   const startStudentExam = async examId => {
@@ -385,7 +393,7 @@ export function App() {
   return (
     <>
       {content}
-      <Toast message={toastMsg} />
+      <Toast toast={toast} onClose={closeToast} />
     </>
   );
 }

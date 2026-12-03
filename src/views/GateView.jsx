@@ -120,7 +120,7 @@ export function GateView({ data, onReload, onSignOut, onToast, embedded = false,
       streamRef.current = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' } });
       setCamOn(true);
       if (!('BarcodeDetector' in window)) {
-        onToast('Camera preview started. Use a USB QR scanner or type the card ID below.');
+        onToast('Camera preview started. Use a USB QR scanner or type the card ID below.', 'info');
       }
     } catch (e) {
       onToast('Could not open camera: ' + (e.message || 'permission denied'));
@@ -150,7 +150,7 @@ export function GateView({ data, onReload, onSignOut, onToast, embedded = false,
   const activeStudents = localStudents || remoteStudents;
 
   const openManual = () => {
-    if (localStudents && !localStudents.length) { onToast('No active students found.'); return; }
+    if (localStudents && !localStudents.length) { onToast('No active students found.', 'info'); return; }
     setManualSearch('');
     setManualVals({ sid: localStudents ? localStudents[0].id : '', type: mode, reason: 'Forgotten card' });
     setManualStep(1);
