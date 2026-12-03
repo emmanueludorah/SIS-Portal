@@ -1035,7 +1035,7 @@ describe('SIS full-stack integration', () => {
     assert.equal(ad.json.supportUnread, 1);
     assert.equal(ad.json.supportRecent[0].title, 'Support replied: Report cards not printing');
     const at = await req('GET', `/api/support/${id}`, undefined, admin);
-    assert.equal(at.json.messages[1].author, 'SIS Support');
+    assert.equal(at.json.messages.find(m => m.side === 'support').author, 'SIS Support');
     ad = await req('GET', '/api/data', undefined, admin);
     assert.equal(ad.json.supportUnread, 0);
     assert.equal((await req('POST', `/api/support/${id}/reply`, { body: 'Working now, thank you!' }, admin)).status, 200);
@@ -1068,6 +1068,73 @@ describe('SIS full-stack integration', () => {
     const resInq = await req('POST', `/api/contact/${pub.json.id}/status`, { status: 'Resolved' }, sup);
     assert.equal(resInq.status, 200);
     assert.equal(resInq.json.status, 'Resolved');
+  });
+
+  it('the help bot answers new support messages, and ticks turn blue once a person reads them', async () => {
+    const admin = await loginAs('admin@greenfield.sch');
+    const sup = await loginAs('super@sis.app');
+
+    // quick answers while typing
+    assert.equal((await req('GET', '/api/support/suggest?q=how%20do%20I%20pay', undefined, sup)).status, 403);
+    const sug = await req('GET', '/api/support/suggest?q=' + encodeURIComponent('My teacher did not receive the invitation email'), undefined, admin);
+    assert.equal(sug.json.answers[0].id, 'staff-invite');
+    assert.deepEqual((await req('GET', '/api/support/suggest?q=hello', undefined, admin)).json.answers, []);
+
+    // a matching question: the bot answers straight away, and the SIS team still sees it as new
+    const made = await req('POST', '/api/support', { category: 'Billing', subject: 'How do I pay my invoice?', body: 'Where do I find your account number?' }, admin);
+    const id = made.json.id;
+    let th = (await req('GET', `/api/support/${id}`, undefined, admin)).json;
+    assert.equal(th.messages.length, 2);
+    const bot = th.messages[1];
+    assert.equal(bot.side, 'bot');
+    assert.equal(bot.author, 'SIS Help Bot');
+    assert.match(bot.body, /How to pay an invoice/);
+    assert.equal(bot.canSolve, true);
+    assert.equal(th.messages[0].read, false); // grey ticks: nobody at SIS has opened it
+    assert.equal(th.ticket.lastRead, false);
+    assert.equal(th.ticket.preview, 'Where do I find your account number?'); // the list shows the school's message, not the bot's
+    assert.ok((await req('GET', '/api/data', undefined, sup)).json.supportRecent.some(t => t.id === id));
+    assert.equal((await req('GET', '/api/data', undefined, admin)).json.supportRecent.some(t => t.id === id), false); // the bot is not "Support replied"
+    assert.ok(dbm.one("SELECT body FROM outbox WHERE subject LIKE '%How do I pay my invoice?%' ORDER BY id DESC LIMIT 1").body.includes('The help bot suggested: How to pay an invoice'));
+
+    // a person at SIS opens it: blue ticks
+    const supView = (await req('GET', `/api/support/${id}`, undefined, sup)).json;
+    assert.equal(supView.messages[1].bot, true);
+    assert.equal(supView.messages[1].canSolve, false); // only the school can say it is solved
+    th = (await req('GET', `/api/support/${id}`, undefined, admin)).json;
+    assert.equal(th.messages[0].read, true);
+    assert.equal(th.ticket.lastRead, true);
+    assert.equal((await req('GET', '/api/support', undefined, admin)).json.tickets.find(t => t.id === id).lastRead, true);
+
+    // SIS replies: the school sees the reply; the reply turns blue for SIS once the school opens it
+    await req('POST', `/api/support/${id}/reply`, { body: 'It is on the Billing page under Pay now.' }, sup);
+    let sv = (await req('GET', `/api/support/${id}`, undefined, sup)).json;
+    assert.equal(sv.messages[2].read, false);
+    th = (await req('GET', `/api/support/${id}`, undefined, admin)).json;
+    assert.equal(th.messages[1].canSolve, false); // a person has replied, so the bot steps back
+    sv = (await req('GET', `/api/support/${id}`, undefined, sup)).json;
+    assert.equal(sv.messages[2].read, true);
+    assert.equal(sv.messages[1].read, undefined); // bot messages have no ticks
+
+    // "Yes, that solved it"
+    const t2 = (await req('POST', '/api/support', { category: 'Question', subject: 'Teacher locked out', body: 'Mrs Bello typed the wrong password many times' }, admin)).json.id;
+    assert.equal((await req('POST', `/api/support/${t2}/solved`, {}, sup)).status, 403);
+    assert.equal((await req('POST', `/api/support/${t2}/solved`, {}, await loginAs('admin@kingscrest.sch'))).status, 404);
+    assert.equal((await req('POST', `/api/support/${t2}/solved`, {}, admin)).status, 200);
+    th = (await req('GET', `/api/support/${t2}`, undefined, admin)).json;
+    assert.equal(th.ticket.status, 'Resolved');
+    assert.match(th.messages[th.messages.length - 1].body, /glad that helped/);
+    assert.equal(th.messages[1].canSolve, false);
+    assert.equal((await req('POST', `/api/support/${t2}/solved`, {}, admin)).status, 400);
+    assert.ok(!(await req('GET', '/api/data', undefined, sup)).json.supportRecent.some(t => t.id === t2));
+    assert.ok((await req('GET', '/api/support', undefined, sup)).json.counts.botSolved >= 1);
+
+    // nothing matches: a polite note, no button
+    const t3 = (await req('POST', '/api/support', { category: 'Feature request', subject: 'Hostel management', body: 'Please add hostel management for boarders.' }, admin)).json.id;
+    th = (await req('GET', `/api/support/${t3}`, undefined, admin)).json;
+    assert.match(th.messages[1].body, /A person from the SIS team will reply here soon/);
+    assert.equal(th.messages[1].canSolve, false);
+    assert.equal((await req('POST', `/api/support/${t3}/solved`, {}, admin)).status, 400);
   });
 
   it('lists students in pages with search and filters, and opens one student', async () => {

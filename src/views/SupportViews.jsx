@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { api } from '../lib/api';
 import { fmtTime, fmtWhen, initials, plural } from '../lib/format';
-import { ArrowLeft, CheckCheck, CheckCircle2, MessageSquarePlus, Paperclip, RotateCcw, Search, SendHorizontal, X } from 'lucide-react';
+import { ArrowLeft, Bot, CheckCheck, CheckCircle2, ChevronDown, Lightbulb, MessageSquarePlus, Paperclip, RotateCcw, Search, SendHorizontal, ThumbsUp, X } from 'lucide-react';
 import { SisTile } from '../components/SisLogo';
 import { Button, Card, Chip, ConfirmModal, EmptyBox, Field, PageHead, Skeleton, inputCls } from '../components/ui';
 
@@ -47,13 +47,19 @@ function shortWhen(iso) {
   return d.toLocaleDateString('en-NG', { day: 'numeric', month: 'short' });
 }
 
-function Avatar({ support, name, size = 36 }) {
+function Avatar({ support, bot, name, size = 36 }) {
+  if (bot) return <span className="rounded-full bg-[#E8F1FB] text-[#1D6FB8] flex items-center justify-center flex-none" style={{ width: size, height: size }} title="SIS Help Bot"><Bot size={Math.round(size * 0.56)} aria-hidden="true" /></span>;
   if (support) return <SisTile size={size} tile="navy" radius={Math.round(size * 0.32)} title="SIS Support" />;
   return (
     <span className="rounded-full bg-sis-tint text-sis-navy font-bold flex items-center justify-center flex-none" style={{ width: size, height: size, fontSize: Math.round(size * 0.36) }} aria-hidden="true">
       {initials(name || '?')}
     </span>
   );
+}
+
+// WhatsApp-style ticks on your own messages: grey = sent, blue = a person on the other side has opened it
+function Ticks({ read, size = 14 }) {
+  return <CheckCheck size={size} className={read ? 'text-[#1D9BF0]' : 'text-[#9AA7B6]'} aria-label={read ? 'Read' : 'Sent, not read yet'} role="img" />;
 }
 
 // Message box with screenshot button; Enter sends on a computer, Shift+Enter for a new line
@@ -126,6 +132,14 @@ function ChatPane({ id, side, onBack, onChanged, onToast }) {
       setText(''); setAtt(''); await load(); onChanged();
     } catch (e) { onToast(e.message); } finally { setBusy(false); }
   };
+  const solved = async () => {
+    setBusy(true);
+    try {
+      await api('POST', `/api/support/${id}/solved`, {});
+      await load(); onChanged();
+      onToast('Glad that helped! Marked as solved.');
+    } catch (e) { onToast(e.message); } finally { setBusy(false); }
+  };
   const setStatus = async status => {
     setBusy(true);
     try {
@@ -168,7 +182,9 @@ function ChatPane({ id, side, onBack, onChanged, onToast }) {
               <div className="self-center mb-3 text-[12px] text-[#4A5C73] bg-white border border-sis-border rounded-full px-3 py-1">{t.by} · {t.byEmail} · started {fmtWhen(t.created)}</div>
             ) : null}
             {msgs.map((m, i) => {
-              const mine = m.side === side, prev = msgs[i - 1], next = msgs[i + 1];
+              const prev = msgs[i - 1], next = msgs[i + 1];
+              // the bot speaks for SIS: on the school's screen it sits with SIS (left); on the SIS screen it sits on our side (right)
+              const right = m.side === side || (m.bot && side === 'support'), own = m.side === side;
               const newDay = !prev || !sameDay(prev.created, m.created);
               const first = newDay || !prev || prev.side !== m.side;
               const last = !next || next.side !== m.side || !sameDay(next.created, m.created);
@@ -176,13 +192,20 @@ function ChatPane({ id, side, onBack, onChanged, onToast }) {
               return (
                 <React.Fragment key={m.id}>
                   {newDay ? <div className="self-center my-3 text-[11px] font-bold uppercase tracking-[0.1em] text-[#8796A8] bg-white/80 backdrop-blur border border-sis-border rounded-full px-3 py-1">{dayLabel(m.created)}</div> : null}
-                  <div className={`flex items-end gap-2 ${mine ? 'flex-row-reverse' : ''} ${first ? 'mt-2' : ''}`}>
-                    <div className="w-8 flex-none">{!mine && last ? <Avatar support={support} name={m.author} size={32} /> : null}</div>
-                    <div className={`flex flex-col max-w-[78%] max-sm:max-w-[85%] ${mine ? 'items-end' : 'items-start'}`}>
-                      {first && !mine ? <span className="text-[12px] font-semibold text-[#4A5C73] mb-1 ml-1">{support ? (side === 'school' ? 'SIS Support' : m.author) : m.author}</span> : null}
-                      <div className={`sis-bubble-in px-3.5 py-2.5 text-[14.5px] leading-5.5 whitespace-pre-line wrap-break-word shadow-[0_1px_2px_rgba(11,37,69,0.06)] ${mine
+                  <div className={`flex items-end gap-2 ${right ? 'flex-row-reverse' : ''} ${first ? 'mt-2' : ''}`}>
+                    <div className="w-8 flex-none">{(!own && last) ? <Avatar support={support} bot={m.bot} name={m.author} size={32} /> : null}</div>
+                    <div className={`flex flex-col max-w-[78%] max-sm:max-w-[85%] ${right ? 'items-end' : 'items-start'}`}>
+                      {first && !own ? (
+                        <span className={`text-[12px] font-semibold text-[#4A5C73] mb-1 ${right ? 'mr-1' : 'ml-1'} flex items-center gap-1.5`}>
+                          {m.bot ? <>SIS Help Bot <span className="text-[10px] font-bold uppercase tracking-[0.08em] px-1.5 py-px rounded bg-[#E8F1FB] text-[#1D6FB8]">Automatic</span></>
+                            : support ? (side === 'school' ? 'SIS Support' : m.author) : m.author}
+                        </span>
+                      ) : null}
+                      <div className={`sis-bubble-in px-3.5 py-2.5 text-[14.5px] leading-5.5 whitespace-pre-line wrap-break-word shadow-[0_1px_2px_rgba(11,37,69,0.06)] ${own
                         ? `bg-sis-blue text-white rounded-2xl ${last ? 'rounded-br-md' : ''}`
-                        : `bg-white text-[#0B2545] border border-sis-border rounded-2xl ${last ? 'rounded-bl-md' : ''}`}`}>
+                        : m.bot
+                          ? `bg-[#F3F8FD] text-[#0B2545] border border-[#CFE3F5] rounded-2xl ${last ? (right ? 'rounded-br-md' : 'rounded-bl-md') : ''}`
+                          : `bg-white text-[#0B2545] border border-sis-border rounded-2xl ${last ? 'rounded-bl-md' : ''}`}`}>
                         {m.body}
                         {m.attachment ? (
                           <a href={m.attachment} target="_blank" rel="noreferrer" className="block mt-2 -mx-1 -mb-1">
@@ -190,7 +213,13 @@ function ChatPane({ id, side, onBack, onChanged, onToast }) {
                           </a>
                         ) : null}
                       </div>
-                      {last ? <span className={`text-[11px] text-[#8796A8] mt-1 ${mine ? 'mr-1' : 'ml-1'} flex items-center gap-1`}>{fmtTime(new Date(m.created))}{mine ? <CheckCheck size={13} className="text-sis-blue" aria-label="Sent" /> : null}</span> : null}
+                      {m.canSolve ? (
+                        <div className="mt-2 flex flex-wrap items-center gap-2">
+                          <Button size="sm" onClick={solved} disabled={busy}><ThumbsUp size={15} aria-hidden="true" /> Yes, that solved it</Button>
+                          <span className="text-[12px] text-[#4A5C73]">Not solved? Just reply below.</span>
+                        </div>
+                      ) : null}
+                      {last ? <span className={`text-[11px] text-[#8796A8] mt-1 ${right ? 'mr-1' : 'ml-1'} flex items-center gap-1`}>{fmtTime(new Date(m.created))}{own ? <Ticks read={m.read} /> : null}</span> : null}
                     </div>
                   </div>
                 </React.Fragment>
@@ -228,12 +257,46 @@ function ConvItem({ t, active, side, onClick }) {
         </span>
         {side === 'support' ? <span className="block truncate text-[13px] text-[#0B2545]">{t.subject}</span> : null}
         <span className="flex items-center gap-2 mt-0.5">
-          <span className={`truncate text-[13px] ${t.unread ? 'text-[#0B2545] font-semibold' : 'text-[#4A5C73]'}`}>{t.lastFrom === side ? 'You: ' : ''}{t.preview}</span>
+          <span className={`truncate text-[13px] flex items-center gap-1 min-w-0 ${t.unread ? 'text-[#0B2545] font-semibold' : 'text-[#4A5C73]'}`}>
+            {t.lastFrom === side ? <span className="flex-none flex"><Ticks read={t.lastRead} size={15} /></span> : null}
+            <span className="truncate">{t.lastFrom === side ? 'You: ' : ''}{t.preview}</span>
+          </span>
           {t.unread ? <span className="ml-auto w-2.5 h-2.5 rounded-full bg-sis-blue flex-none" aria-label="Unread" /> : null}
         </span>
         {t.priority && side === 'support' ? <span className="inline-block mt-1 text-[10px] font-extrabold uppercase tracking-[0.1em] px-1.5 py-0.5 rounded bg-sis-navy text-white">Priority</span> : null}
       </span>
     </button>
+  );
+}
+
+// While a School Admin writes a new message, show ready-made answers that match it (from the help bot)
+function QuickAnswers({ text }) {
+  const [answers, setAnswers] = useState([]);
+  const [open, setOpen] = useState('');
+  useEffect(() => {
+    const q = text.trim();
+    if (q.length < 6) { setAnswers([]); return undefined; }
+    const t = setTimeout(() => {
+      api('GET', `/api/support/suggest?q=${encodeURIComponent(q.slice(0, 600))}`).then(r => setAnswers(r.answers || [])).catch(() => setAnswers([]));
+    }, 450);
+    return () => clearTimeout(t);
+  }, [text]);
+  if (!answers.length) return null;
+  return (
+    <div className="rounded-xl border border-[#CFE3F5] bg-[#F3F8FD] p-3 flex flex-col gap-2" aria-live="polite">
+      <div className="flex items-center gap-2 text-[13px] font-bold text-[#1D6FB8]"><Lightbulb size={16} aria-hidden="true" /> These might answer your question</div>
+      {answers.map(a => (
+        <div key={a.id} className="bg-white rounded-lg border border-[#DCE8F3]">
+          <button type="button" onClick={() => setOpen(o => (o === a.id ? '' : a.id))} aria-expanded={open === a.id}
+            className="w-full text-left flex items-center gap-2 px-3 py-2.5 text-[14px] font-semibold text-sis-navy">
+            <span className="flex-1">{a.title}</span>
+            <ChevronDown size={16} className={`flex-none transition-transform ${open === a.id ? 'rotate-180' : ''}`} aria-hidden="true" />
+          </button>
+          {open === a.id ? <div className="px-3 pb-3 text-[13.5px] leading-5.5 text-[#0B2545] whitespace-pre-line">{a.answer}</div> : null}
+        </div>
+      ))}
+      <p className="text-[12px] text-[#4A5C73] m-0">Still need help? Send your message and the SIS team will reply.</p>
+    </div>
   );
 }
 
@@ -322,6 +385,7 @@ export function SchoolSupport({ data, openTicketId, onClearOpenTicket, onReload,
               <input id="sp-sub" maxLength={140} className={inputCls(errs.subject)} value={f.subject} onChange={e => setF({ ...f, subject: e.target.value })} placeholder="e.g. Report cards not printing" />
             </Field>
             {errs.body ? <p className="text-[13px] text-[#B91C1C] -mt-2" role="alert">{errs.body}</p> : null}
+            <QuickAnswers text={`${f.subject} ${f.body}`} />
           </div>
         </div>
       </div>
@@ -423,6 +487,7 @@ export function SuperSupport({ data, openTicketId, onClearOpenTicket, onReload, 
       <SisTile size={64} tile="navy" radius={20} />
       <div className="text-[20px] font-bold text-sis-navy">{filter === 'Open' && counts && !counts.open ? 'Inbox zero' : 'Support inbox'}</div>
       <p className="text-[14px] text-[#4A5C73] max-w-90 m-0">{filter === 'Open' && counts && !counts.open ? 'Nothing is waiting for you. New messages from schools appear here, and you get an email for each one.' : 'Pick a conversation to read and reply. Premium schools are marked Priority and listed first.'}</p>
+      {counts && counts.botSolved ? <p className="text-[13px] text-[#1D6FB8] m-0 flex items-center gap-1.5"><Bot size={15} aria-hidden="true" /> The help bot has solved {plural(counts.botSolved, 'conversation')} for schools.</p> : null}
     </div>
   );
 
