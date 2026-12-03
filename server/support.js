@@ -8,6 +8,7 @@ const CATEGORIES = ['Problem / bug', 'Billing', 'Question', 'Feature request', '
 const AUDIENCES = { all: 'Everyone', admin: 'School admins', staff: 'School admins and teachers', teacher: 'Teachers', student: 'Students' };
 
 const { featuresOf } = require('./db');
+const helpbot = require('./helpbot');
 
 module.exports = function createSupport(ctx) {
   const { route, fail, one, all, run, tx, nowIso, str, school, audit, sendMessage, PUBLIC_URL, storage } = ctx;
@@ -21,6 +22,8 @@ module.exports = function createSupport(ctx) {
   run(`CREATE TABLE IF NOT EXISTS app_updates(id INTEGER PRIMARY KEY, title TEXT NOT NULL, body TEXT NOT NULL, audience TEXT NOT NULL, created TEXT NOT NULL, created_by INTEGER)`);
   run(`CREATE TABLE IF NOT EXISTS contact_inquiries(id INTEGER PRIMARY KEY, name TEXT NOT NULL, email TEXT NOT NULL, school_name TEXT, phone TEXT, message TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'Open', created TEXT NOT NULL)`);
   if (!all('PRAGMA table_info(users)').some(c => c.name === 'updates_seen_at')) run('ALTER TABLE users ADD COLUMN updates_seen_at TEXT');
+  // help bot messages (side 'bot'): which answers it gave, or that the school said it solved the problem
+  if (!all('PRAGMA table_info(support_messages)').some(c => c.name === 'bot')) run('ALTER TABLE support_messages ADD COLUMN bot TEXT');
 
   const ROLE_AUDIENCES = { admin: ['all', 'admin', 'staff'], teacher: ['all', 'staff', 'teacher'], student: ['all', 'student'], super: Object.keys(AUDIENCES) };
   const isUnread = (t, side) => side === 'school' ? t.last_from === 'support' && (!t.school_read || t.school_read < t.updated) : t.last_from === 'school' && (!t.support_read || t.support_read < t.updated);
@@ -62,16 +65,23 @@ module.exports = function createSupport(ctx) {
   /* ---------------- support tickets ---------------- */
   function ticketRow(t, side) {
     const s = school(t.school_id), by = t.created_by ? one('SELECT name, email FROM users WHERE id=?', t.created_by) : null;
-    const lastMsg = one('SELECT body, side, created FROM support_messages WHERE ticket_id=? ORDER BY id DESC LIMIT 1', t.id);
+    const lastMsg = one("SELECT body, side, created FROM support_messages WHERE ticket_id=? AND side<>'bot' ORDER BY id DESC LIMIT 1", t.id);
     return {
       id: t.id, subject: t.subject, category: t.category, status: t.status, created: t.created, updated: t.updated, lastFrom: t.last_from,
       school: s ? s.name : '—', schoolId: t.school_id, by: by ? by.name : '—', byEmail: by ? by.email : '',
       priority: !!s && featuresOf(s.plan).includes('priority'),
       unread: isUnread(t, side), preview: lastMsg ? lastMsg.body.slice(0, 140) : '',
+      lastRead: !!lastMsg && readByOther(t, lastMsg), // blue ticks in the list
       messages: one('SELECT COUNT(*) n FROM support_messages WHERE ticket_id=?', t.id).n
     };
   }
   const sideOf = u => (u.role === 'super' ? 'support' : 'school');
+  // Read receipts: a school message is read once someone from SIS opens the conversation after it was sent, and the other way round.
+  // The help bot never counts as reading.
+  const readByOther = (t, m) => {
+    const at = m.side === 'school' ? t.support_read : m.side === 'support' ? t.school_read : null;
+    return !!at && at >= m.created;
+  };
   function ownTicket(u, id) {
     const t = one('SELECT * FROM support_tickets WHERE id=?', +id);
     if (!t || (u.role !== 'super' && t.school_id !== u.school_id)) fail(404, 'Message not found.');
@@ -112,7 +122,8 @@ module.exports = function createSupport(ctx) {
           open: one("SELECT COUNT(*) n FROM support_tickets WHERE status='Open'").n,
           answered: one("SELECT COUNT(*) n FROM support_tickets WHERE status='Answered'").n,
           resolved: one("SELECT COUNT(*) n FROM support_tickets WHERE status='Resolved'").n,
-          inquiries: one("SELECT COUNT(*) n FROM contact_inquiries WHERE status='Open'").n
+          inquiries: one("SELECT COUNT(*) n FROM contact_inquiries WHERE status='Open'").n,
+          botSolved: one("SELECT COUNT(DISTINCT ticket_id) n FROM support_messages WHERE side='bot' AND bot LIKE '%\"solved\":true%'").n
         }
       : null;
     const inquiries = user.role === 'super'
@@ -146,26 +157,45 @@ module.exports = function createSupport(ctx) {
     const subject = str(body.subject, 140), category = CATEGORIES.includes(body.category) ? body.category : 'Other';
     if (subject.length < 3) fail(400, 'Add a short subject.', { fields: { subject: 'Add a short subject.' } });
     const { text, attachment } = cleanMessage(body);
-    const now = nowIso();
+    const now = nowIso(), bot = helpbot.replyFor(`${subject}\n${text}`);
     const id = tx(() => {
       const tid = Number(run("INSERT INTO support_tickets(school_id,created_by,subject,category,status,created,updated,last_from,school_read) VALUES(?,?,?,?,'Open',?,?,'school',?)",
         user.school_id, user.id, subject, category, now, now, now).lastInsertRowid);
       run("INSERT INTO support_messages(ticket_id,user_id,author,side,body,attachment,created) VALUES(?,?,?,'school',?,?,?)", tid, user.id, user.name, text, attachment || null, now);
+      // the help bot answers straight away (the SIS team still sees the message as new)
+      run("INSERT INTO support_messages(ticket_id,user_id,author,side,body,created,bot) VALUES(?,NULL,?,'bot',?,?,?)", tid, helpbot.BOT_NAME, bot.body, now, JSON.stringify({ found: bot.found.map(a => a.id) }));
       return tid;
     });
     const s = school(user.school_id);
     audit(user, `Sent a support message: "${subject}" (${category})`);
+    const botLine = bot.found.length ? `\n\nThe help bot suggested: ${bot.found.map(a => a.title).join('; ')}.` : '';
     await Promise.all(superEmails().map(to => sendMessage('email', to, `New support message from ${s.name}: ${subject}`,
-      `${user.name} (${user.email}) at ${s.name} wrote:\n\nCategory: ${category}\nSubject: ${subject}\n\n${text}\n\nReply in SIS: ${PUBLIC_URL}/#support`)));
+      `${user.name} (${user.email}) at ${s.name} wrote:\n\nCategory: ${category}\nSubject: ${subject}\n\n${text}${botLine}\n\nReply in SIS: ${PUBLIC_URL}/#support`)));
     return { ok: true, id };
   });
+
+  // Quick answers while a School Admin types a new message
+  route('GET', '/api/support/suggest', ['admin'], ({ query }) => ({
+    answers: helpbot.match(str(query.q, 600), 3).map(a => ({ id: a.id, title: a.title, answer: a.answer }))
+  }));
 
   route('GET', '/api/support/:id', ['admin', 'super'], ({ user, params }) => {
     const t = ownTicket(user, params.id), side = sideOf(user);
     run(`UPDATE support_tickets SET ${side === 'school' ? 'school_read' : 'support_read'}=? WHERE id=?`, nowIso(), t.id);
-    const messages = all('SELECT id, author, side, body, attachment, created FROM support_messages WHERE ticket_id=? ORDER BY id', t.id)
-      .map(m => Object.assign(m, { author: m.side === 'support' && user.role !== 'super' ? 'SIS Support' : m.author }));
-    return { ticket: ticketRow(one('SELECT * FROM support_tickets WHERE id=?', t.id), side), messages };
+    const fresh = one('SELECT * FROM support_tickets WHERE id=?', t.id);
+    const rows = all('SELECT id, author, side, body, attachment, created, bot FROM support_messages WHERE ticket_id=? ORDER BY id', t.id);
+    const humanReplied = rows.some(m => m.side === 'support');
+    const messages = rows.map(m => {
+      const meta = m.bot ? JSON.parse(m.bot) : null;
+      const out = { id: m.id, author: m.side === 'support' && user.role !== 'super' ? 'SIS Support' : m.author, side: m.side, body: m.body, attachment: m.attachment, created: m.created };
+      if (m.side === 'bot') {
+        out.bot = true;
+        // "Yes, that solved it" shows on the bot's answer until someone from SIS replies or the chat is resolved
+        out.canSolve = side === 'school' && !!(meta && meta.found && meta.found.length) && !humanReplied && fresh.status !== 'Resolved';
+      } else out.read = readByOther(fresh, m);
+      return out;
+    });
+    return { ticket: ticketRow(fresh, side), messages };
   });
 
   route('POST', '/api/support/:id/reply', ['admin', 'super'], async ({ user, params, body }) => {
@@ -187,6 +217,20 @@ module.exports = function createSupport(ctx) {
     return { ok: true };
   });
 
+  // The school says the help bot's answer solved it
+  route('POST', '/api/support/:id/solved', ['admin'], ({ user, params }) => {
+    const t = ownTicket(user, params.id);
+    if (t.status === 'Resolved') fail(400, 'This conversation is already resolved.');
+    if (!one("SELECT 1 FROM support_messages WHERE ticket_id=? AND side='bot' AND bot LIKE '%\"found\":[\"%'", t.id)) fail(400, 'There is no help bot answer here.');
+    const now = nowIso();
+    tx(() => {
+      run("INSERT INTO support_messages(ticket_id,user_id,author,side,body,created,bot) VALUES(?,NULL,?,'bot',?,?,?)", t.id, helpbot.BOT_NAME,
+        'Great, glad that helped! I have marked this conversation as solved. If you need anything else, just write here and it reopens for the SIS team.', now, JSON.stringify({ solved: true }));
+      run("UPDATE support_tickets SET status='Resolved', school_read=? WHERE id=?", now, t.id);
+    });
+    audit(user, `Solved with the help bot: "${t.subject}"`);
+    return { ok: true, status: 'Resolved' };
+  });
   route('POST', '/api/support/:id/status', ['admin', 'super'], ({ user, params, body }) => {
     const t = ownTicket(user, params.id);
     const status = body.status === 'Resolved' ? 'Resolved' : body.status === 'Open' ? 'Open' : fail(400, 'Choose Open or Resolved.');

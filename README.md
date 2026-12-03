@@ -79,6 +79,11 @@ Safety on a live server (`NODE_ENV=production`):
 - `BREVO_API_KEY`, `EMAIL_FROM` — Send emails through Brevo (see Email). Optional: `EMAIL_FROM_NAME`, `EMAIL_REPLY_TO`.
 - `GOOGLE_CLIENT_ID` — Your Google OAuth Client ID. Turns on the real "Sign in with Google" button (see below).
 
+## Support chat: help bot and read ticks
+
+- **Help bot:** when a School Admin starts a conversation, the SIS Help Bot replies straight away with a ready-made answer if one matches (paying invoices, invites, passwords, results, report cards, CBT, ID cards, alerts…), with a **Yes, that solved it** button. If nothing matches it says a person will reply. It never makes things up (no AI), the SIS team still gets the email and sees the message as new, and the bot steps back once a person replies. While the school types a new message, matching answers also show as **These might answer your question**. Answers live in `server/helpbot.js`; add or edit entries there.
+- **Ticks:** your own messages show grey ticks when sent and blue ticks once a person on the other side has opened the conversation (the bot never counts). Open chats refresh every 15 seconds.
+
 ## Security
 
 - **Passwords** are stored as salted scrypt hashes. 5 wrong passwords lock an account for 15 minutes (and the owner is emailed).
