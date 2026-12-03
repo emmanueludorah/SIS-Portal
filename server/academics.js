@@ -41,7 +41,7 @@ function teacherSuggestion(avg) {
 }
 
 module.exports = function createAcademics(ctx) {
-  const { route, fail, one, all, run, tx, nowIso, today, str, school, activeTerm, termLabel, settingsOf, gradeOf, audit, isPhone, isEmail, nextAdm, subjectsOf, isEarlyCls, RATINGS, ADMIN, schemeOf, partsOf, splitScore } = ctx;
+  const { route, fail, one, all, run, tx, nowIso, today, str, school, activeTerm, termLabel, settingsOf, gradeOf, audit, isPhone, isEmail, nextAdm, subjectsOf, isEarlyCls, earlyOff, RATINGS, ADMIN, schemeOf, partsOf, splitScore } = ctx;
 
   run(`CREATE TABLE IF NOT EXISTS report_comments(school_id INTEGER NOT NULL, term TEXT NOT NULL, student_id TEXT NOT NULL, teacher_comment TEXT, principal_comment TEXT,
     updated TEXT NOT NULL, PRIMARY KEY(school_id, term, student_id))`);
@@ -135,6 +135,7 @@ module.exports = function createAcademics(ctx) {
 
   // Full report cards: base results + cumulative session results, attendance, comments, next term, promotion
   function termResults(sid, label, cls) {
+    if (earlyOff(sid, cls)) return []; // early years report cards turned off
     const early = isEarlyCls(cls);
     const out = early ? earlyResults(sid, label, cls) : baseResults(sid, label, cls);
     if (!out.length) return out;
@@ -201,7 +202,7 @@ module.exports = function createAcademics(ctx) {
   const canSeeClass = (u, cls) => { if (u.role !== 'admin' && !isFormTeacher(u, cls)) fail(403, 'Only the form teacher of this class or a School Admin can do that.'); };
 
   route('GET', '/api/reportcards/classes', ['admin', 'teacher'], ({ user, query }) => {
-    let classes = classesForTerm(user.school_id, str(query.term));
+    let classes = classesForTerm(user.school_id, str(query.term)).filter(c => !earlyOff(user.school_id, c));
     if (user.role === 'teacher') classes = classes.filter(c => isFormTeacher(user, c));
     return { classes };
   });
@@ -213,7 +214,7 @@ module.exports = function createAcademics(ctx) {
   route('PUT', '/api/reportcards/comments', ['admin', 'teacher'], ({ user, body }) => {
     const cls = str(body.cls), term = str(body.term);
     canSeeClass(user, cls);
-    const ids = new Set(baseResults(user.school_id, term, cls).map(s => s.id));
+    const ids = new Set(termResults(user.school_id, term, cls).map(s => s.id)); // early years use ratings, not scores
     const list = Array.isArray(body.comments) ? body.comments.slice(0, 500) : [];
     let n = 0;
     tx(() => list.forEach(c => {

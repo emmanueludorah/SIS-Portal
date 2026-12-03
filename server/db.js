@@ -110,6 +110,8 @@ const DEFAULT_SETTINGS = {
     departure: 'Dear parent, {student} left {school} at {time}.',
     absent: 'Dear parent, {student} has not arrived at {school} today. Please contact the school.'
   },
+  cbtPrimary: false, // CBT for Primary 2–6 as well as JSS/SS
+  earlyReports: true, // report cards (skill ratings) for Creche, Nursery and KG
   grades: [['A', 70, 'Excellent'], ['B', 60, 'Very good'], ['C', 50, 'Good'], ['D', 45, 'Fair'], ['E', 40, 'Pass'], ['F', 0, 'Fail']],
   assessment: DEFAULT_ASSESSMENT
 };

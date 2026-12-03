@@ -132,3 +132,9 @@ export const pwChecklist = (pw, pw2) => [
 export const TERM_NAMES = ['Term 1', 'Term 2', 'Term 3'];
 export const sessionNow = (d = new Date()) => { const y = d.getFullYear(); return d.getMonth() >= 8 ? `${y}/${y + 1}` : `${y - 1}/${y}`; };
 export const termNow = (d = new Date()) => { const m = d.getMonth(); return m >= 8 ? 'Term 1' : m <= 3 ? 'Term 2' : 'Term 3'; };
+
+// CBT: JSS and SS always; Primary 2–6 too when the school turns it on (same rule as the server)
+export const cbtClassOk = (cls, settings) => {
+  const c = String(cls || '').trim();
+  return /^(?:JSS|SS)/i.test(c) || (!!(settings && settings.cbtPrimary) && /^(?:Primary|Grade)\s*[2-6](?!\d)/i.test(c));
+};

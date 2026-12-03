@@ -221,11 +221,17 @@ A new setup applies to score sheets with no marks yet; a sheet that already has 
 
 Report cards print on one A4 page each (compact print layout; very long cards with the cumulative table print tighter).
 
+## Subjects and CBT
+
+- **Custom subjects:** a School Admin can add any subject to a class (curriculum suggestions, or type a new name such as Robotics or Hausa). In the *Add subject* window, **Also add to other classes** adds the same subject to several classes at once (tick classes, or *All Primary*, *All JSS*…); classes that already have it are skipped. Teachers can't add subjects.
+- **CBT** is for JSS and SS classes. A school can also turn it on for **Primary 2–6** in *Results → Grading setup → Results options*. Primary 1 and the early years never use CBT.
+
 ## Early years (Creche, Nursery, KG)
 
 Classes whose name starts with Creche, Nursery or KG (e.g. `Nursery 1`, `KG 2`) are treated as early years.
 
 - **Report cards with skill ratings.** Teachers rate each child per learning area as **Emerging**, **Developing** or **Achieved**, with a short remark. There are no scores, averages or class positions. The report card shows the ratings, a rating key, attendance and comments, in the school's colours. Approval and publishing work the same as other classes.
+  A school that doesn't want early years report cards turns them off in *Results → Grading setup → Results options*: those classes then get no rating sheets or report cards (attendance, pick-up and everything else still work). Saved ratings are kept and come back if it's turned on again.
 - **Class register.** A class's form teacher marks each child Present, Late or Absent from *Class register* (with "Mark everyone present"). Parents get the same arrival, late and absence SMS as a gate scan, never twice for the same child. Teachers can only mark their own form class.
 - **Safe pick-up.** Parents add the people allowed to collect their child (name, relationship, phone and a face photo) from their private profile link, including "just for today" permissions. The main parent gets an SMS whenever the list changes. At home time staff open **Safe pick-up**, scan the adult's pick-up card or the child's ID card (or search by name), check the face against the photo and tap *Release*. The parent gets an SMS straight away ("Ada was collected by Chioma Obi (Aunty) at 2:41 PM"). Everything is logged with the staff member's name.
   - *Do-not-release* people are added by the school only and are never shown to parents. Releasing to them is blocked.

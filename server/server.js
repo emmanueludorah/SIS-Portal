@@ -705,6 +705,7 @@ const questionRow = q => ({ id: q.id, subject: q.subject, topic: q.topic, type: 
 function ensureSheets(u) {
   const term = activeTerm(u.school_id); if (!term) return;
   all('SELECT * FROM assignments WHERE school_id=? AND teacher_id=?', u.school_id, u.id).forEach(a => {
+    if (earlyOff(u.school_id, a.class_name)) return; // early years report cards are turned off
     let sh = one('SELECT * FROM sheets WHERE term_id=? AND class_name=? AND subject=?', term.id, a.class_name, a.subject);
     if (!sh) { run("INSERT INTO sheets(school_id,term_id,class_name,subject,teacher_id,status) VALUES(?,?,?,?,?,'Draft')", u.school_id, term.id, a.class_name, a.subject, u.id); sh = one('SELECT * FROM sheets WHERE term_id=? AND class_name=? AND subject=?', term.id, a.class_name, a.subject); }
     if (['Draft', 'Returned'].includes(sh.status)) all("SELECT id FROM students WHERE school_id=? AND class_name=? AND status='Active'", u.school_id, a.class_name)
@@ -758,6 +759,14 @@ function sheetRow(sh, withScores) {
 }
 
 const isSecondaryCls = c => /^(?:JSS|SS)\b/i.test(String(c || '').trim()) || /^(?:JSS|SS)\s*\d/i.test(String(c || '').trim());
+// CBT: JSS and SS always; Primary 2–6 too when the school turns it on (Results → Grading setup)
+const isUpperPrimaryCls = c => /^(?:Primary|Grade)\s*[2-6](?!\d)/i.test(String(c || '').trim());
+const cbtAllowed = (sc, c) => isSecondaryCls(c) || (!!settingsOf(sc).cbtPrimary && isUpperPrimaryCls(c));
+const cbtRefusal = sc => settingsOf(sc).cbtPrimary ? 'CBT exams are for Primary 2–6, JSS and SS classes.'
+  : 'CBT exams are for JSS and SS classes. A School Admin can also turn them on for Primary 2–6 in Results → Grading setup.';
+// Early years (Creche, Nursery, KG) report cards can be turned off by the school
+const earlyReportsOn = sid => settingsOf(school(sid)).earlyReports !== false;
+const earlyOff = (sid, c) => isEarlyCls(c) && !earlyReportsOn(sid);
 
 route('GET', '/api/data', ['super', 'admin', 'teacher', 'student', 'gate'], ({ user: u, session }) => {
   const base = {
@@ -794,7 +803,7 @@ route('GET', '/api/data', ['super', 'admin', 'teacher', 'student', 'gate'], ({ u
     const me = studentsOf(s.id, 'AND s.id=?', u.student_id)[0]; if (!me) fail(404, 'Student record not found.');
     const days = all('SELECT * FROM attendance WHERE student_id=? ORDER BY date DESC LIMIT 10', me.id);
     const results = academics.resultsForStudent(s.id, me.id).map(r => Object.assign({ current: !!term && r.term === termLabel(term) }, r));
-    const exams = isSecondaryCls(me.cls)
+    const exams = cbtAllowed(s, me.cls)
       ? all("SELECT * FROM exams WHERE school_id=? AND class_name=? AND status<>'Draft' ORDER BY starts", s.id, me.cls).map(x => {
           const e = examRow(x), a = one('SELECT id,status,submitted,objective,objective_max,theory,theory_max,ref,auto FROM attempts WHERE exam_id=? AND student_id=?', x.id, me.id);
           if (a && !e.released) { delete a.objective; delete a.theory; }
@@ -811,7 +820,7 @@ route('GET', '/api/data', ['super', 'admin', 'teacher', 'student', 'gate'], ({ u
     return Object.assign(base, {
       assignments, classes: all('SELECT name FROM classes WHERE school_id=? ORDER BY name', s.id).map(c => c.name),
       students: studentsOf(s.id, `AND s.class_name IN (${myClasses.map(() => '?').join(',') || "''"})`, ...myClasses).map(x => ({ id: x.id, name: x.name, cls: x.cls, status: x.status })),
-      att: todayAttendance(s.id), sheets: all('SELECT * FROM sheets WHERE teacher_id=? AND term_id=? ORDER BY class_name, subject', u.id, term ? term.id : -1).map(sh => sheetRow(sh, true)),
+      att: todayAttendance(s.id), sheets: all('SELECT * FROM sheets WHERE teacher_id=? AND term_id=? ORDER BY class_name, subject', u.id, term ? term.id : -1).filter(sh => !earlyOff(s.id, sh.class_name)).map(sh => sheetRow(sh, true)),
       exams: all('SELECT * FROM exams WHERE teacher_id=? ORDER BY id DESC', u.id).map(examRow), questions: all('SELECT * FROM questions WHERE school_id=? ORDER BY id', s.id).map(questionRow),
       events: eventsFor(s.id, 'teacher'), eventsUnread: unreadEventsCount(s.id, u),
       formClasses, resultTerms: academics.termLabels(s.id)
@@ -825,7 +834,7 @@ route('GET', '/api/data', ['super', 'admin', 'teacher', 'student', 'gate'], ({ u
     staff, stats: studentStats(s), // students load in pages from /api/students
     classes: all('SELECT c.*, u.name teacher FROM classes c LEFT JOIN users u ON u.id=c.form_teacher_id WHERE c.school_id=? ORDER BY c.name', s.id).map(c => ({ id: c.id, name: c.name, department: c.department || '', teacherId: c.form_teacher_id, teacher: c.teacher || '—', n: one("SELECT COUNT(*) n FROM students WHERE school_id=? AND class_name=? AND status='Active'", s.id, c.name).n })),
     assignments: all('SELECT a.class_name cls, a.subject, a.teacher_id teacherId, u.name teacher FROM assignments a LEFT JOIN users u ON u.id=a.teacher_id WHERE a.school_id=?', s.id),
-    sheets: all("SELECT * FROM sheets WHERE school_id=? AND status<>'Draft' ORDER BY CASE status WHEN 'Pending' THEN 0 WHEN 'Approved' THEN 1 WHEN 'Returned' THEN 2 ELSE 3 END, submitted DESC", s.id).map(sh => sheetRow(sh, true)),
+    sheets: all("SELECT * FROM sheets WHERE school_id=? AND status<>'Draft' ORDER BY CASE status WHEN 'Pending' THEN 0 WHEN 'Approved' THEN 1 WHEN 'Returned' THEN 2 ELSE 3 END, submitted DESC", s.id).filter(sh => !earlyOff(s.id, sh.class_name)).map(sh => sheetRow(sh, true)),
     notifs: all('SELECT n.*, s.name student FROM notifications n LEFT JOIN students s ON s.id=n.student_id WHERE n.school_id=? ORDER BY n.id DESC LIMIT 300', s.id),
     exceptions: all('SELECT * FROM exceptions WHERE school_id=? ORDER BY at DESC LIMIT 100', s.id),
     exams: all('SELECT * FROM exams WHERE school_id=? ORDER BY id DESC', s.id).map(examRow), questions: all('SELECT * FROM questions WHERE school_id=? ORDER BY id', s.id).map(questionRow),
@@ -1258,15 +1267,20 @@ route('POST', '/api/classes', ADMIN, ({ user, body }) => {
   });
   audit(user, 'Added class ' + name + (dept ? ` (${dept})` : '')); return { ok: true };
 });
+// Add a subject to one class ({ cls }) or to several at once ({ classes: [...] }); classes that already have it are skipped
 route('POST', '/api/assignments', ADMIN, ({ user, body }) => {
-  const cls = str(body.cls), subject = str(body.subject, 80), t = body.teacherId ? ownStaff(user, body.teacherId) : null;
-  if (!one('SELECT id FROM classes WHERE school_id=? AND name=?', user.school_id, cls)) fail(404, 'Class not found.');
+  const subject = str(body.subject, 80), t = body.teacherId ? ownStaff(user, body.teacherId) : null;
+  const many = Array.isArray(body.classes);
+  const list = [...new Set((many ? body.classes : [body.cls]).slice(0, 100).map(c => str(c)).filter(Boolean))];
   if (subject.length < 2) fail(400, 'Enter a subject name.', { field: 'sj' });
-  const exists = one('SELECT 1 FROM assignments WHERE school_id=? AND class_name=? AND lower(subject)=lower(?)', user.school_id, cls, subject);
-  if (exists) fail(409, `${subject} is already in ${cls}.`, { field: 'sj' });
-  run('INSERT INTO assignments(school_id,class_name,subject,teacher_id) VALUES(?,?,?,?)', user.school_id, cls, subject, t ? t.id : null);
-  audit(user, `Added subject ${subject} to ${cls}`);
-  return { ok: true };
+  if (!list.length) fail(400, 'Choose at least one class.', { field: 'cls' });
+  list.forEach(cls => { if (!one('SELECT id FROM classes WHERE school_id=? AND name=?', user.school_id, cls)) fail(404, `Class not found: ${cls}.`); });
+  const has = cls => one('SELECT 1 FROM assignments WHERE school_id=? AND class_name=? AND lower(subject)=lower(?)', user.school_id, cls, subject);
+  const added = list.filter(cls => !has(cls)), skipped = list.filter(cls => !added.includes(cls));
+  if (!added.length) fail(409, list.length === 1 ? `${subject} is already in ${list[0]}.` : `${subject} is already in all the classes you chose.`, { field: 'sj' });
+  tx(() => added.forEach(cls => run('INSERT INTO assignments(school_id,class_name,subject,teacher_id) VALUES(?,?,?,?)', user.school_id, cls, subject, t ? t.id : null)));
+  audit(user, `Added subject ${subject} to ${added.join(', ')}`);
+  return { ok: true, added, skipped };
 });
 route('DELETE', '/api/assignments', ADMIN, ({ user, body }) => {
   const cls = str(body.cls), subject = str(body.subject, 80);
@@ -1289,7 +1303,11 @@ route('PUT', '/api/assignments', ADMIN, ({ user, body }) => {
   const term = activeTerm(user.school_id); if (term) run("UPDATE sheets SET teacher_id=? WHERE term_id=? AND class_name=? AND subject=? AND status IN ('Draft','Returned')", t.id, term.id, cls, sj);
   audit(user, `Reassigned ${sj} ${cls} to ${t.name}`); return { ok: true };
 });
-const ownSheet = (u, id) => own(one('SELECT * FROM sheets WHERE id=?', +id), u);
+const ownSheet = (u, id) => {
+  const sh = own(one('SELECT * FROM sheets WHERE id=?', +id), u);
+  if (earlyOff(u.school_id, sh.class_name)) fail(400, 'Report cards for Creche, Nursery and KG are turned off for this school.');
+  return sh;
+};
 route('POST', '/api/sheets/:id/approve', ADMIN, ({ user, params }) => { const s = ownSheet(user, params.id); if (s.status !== 'Pending') fail(400, 'Only submitted results can be approved.'); run("UPDATE sheets SET status='Approved' WHERE id=?", s.id); audit(user, `Approved results: ${s.class_name} ${s.subject}`); return { ok: true }; });
 route('POST', '/api/sheets/:id/return', ADMIN, ({ user, params, body }) => {
   const s = ownSheet(user, params.id); if (!['Pending', 'Approved'].includes(s.status)) fail(400, 'These results cannot be returned now.');
@@ -1299,6 +1317,18 @@ route('POST', '/api/sheets/:id/return', ADMIN, ({ user, params, body }) => {
 });
 route('POST', '/api/sheets/:id/publish', ADMIN, ({ user, params }) => { const s = ownSheet(user, params.id); if (s.status !== 'Approved') fail(400, 'Approve the results before publishing.'); run("UPDATE sheets SET status='Published' WHERE id=?", s.id); audit(user, `Published results: ${s.class_name} ${s.subject}`); return { ok: true }; });
 route('GET', '/api/students/:id/results', ['admin'], ({ user, params }) => { const s = ownStudent(user, params.id); return { results: academics.resultsForStudent(user.school_id, s.id), days: all('SELECT * FROM attendance WHERE student_id=? ORDER BY date DESC LIMIT 10', s.id) }; });
+// Results options: CBT for Primary 2–6, and report cards for Creche, Nursery and KG
+route('PUT', '/api/settings/academic', ADMIN, ({ user, body }) => {
+  const cur = settingsOf(school(user.school_id)), patch = {};
+  if (body.cbtPrimary !== undefined) patch.cbtPrimary = !!body.cbtPrimary;
+  if (body.earlyReports !== undefined) patch.earlyReports = !!body.earlyReports;
+  saveSettings(user.school_id, patch);
+  const said = [];
+  if ('cbtPrimary' in patch && patch.cbtPrimary !== !!cur.cbtPrimary) said.push(`CBT for Primary 2–6 ${patch.cbtPrimary ? 'on' : 'off'}`);
+  if ('earlyReports' in patch && patch.earlyReports !== (cur.earlyReports !== false)) said.push(`Early years report cards ${patch.earlyReports ? 'on' : 'off'}`);
+  if (said.length) audit(user, 'Results options: ' + said.join(', '));
+  return { ok: true, settings: settingsOf(school(user.school_id)) };
+});
 route('PUT', '/api/settings/grading', ADMIN, ({ user, body }) => {
   const g = settingsOf(school(user.school_id)).grades.map(x => x.slice()), mins = body.grades || {}; let prev = 101; const e = {};
   g.forEach(x => { if (x[0] === 'F') return; const v = +mins[x[0]]; if (!Number.isFinite(v) || v >= prev || v < 1) e['g_' + x[0]] = 'Must be lower than the grade above.'; else x[1] = v; prev = v; });
@@ -1488,7 +1518,7 @@ route('POST', '/api/exams', ['teacher'], ({ user, body }) => {
   const title = str(body.title), cls = str(body.cls), subject = str(body.subject), mins = +body.mins, e = {};
   const kind = body.kind === 'CA Test' ? 'CA Test' : 'Exam';
   const publish = body.publish !== false;
-  if (!isSecondaryCls(cls)) fail(400, 'CBT exams are only effective for Junior and Senior Secondary school classes.', { field: 'xc' });
+  if (!cbtAllowed(school(user.school_id), cls)) fail(400, cbtRefusal(school(user.school_id)), { field: 'xc' });
   if (!title) e.xt = 'Give the exam a title.'; if (!/^\d{4}-\d{2}-\d{2}$/.test(body.date || '')) e.xd = 'Choose a date.'; if (!/^\d{2}:\d{2}$/.test(body.time || '')) e.xtm = 'Choose a start time.';
   if (!(mins >= 5 && mins <= 180)) e.xm = 'Duration must be 5 to 180 minutes.';
   const starts = new Date(body.date + 'T' + body.time + ':00');
@@ -1509,7 +1539,7 @@ route('POST', '/api/exams', ['teacher'], ({ user, body }) => {
 });
 route('POST', '/api/exams/:id/schedule', STAFF_EXAM, ({ user, params, body }) => {
   const x = ownExam(user, params.id);
-  if (!isSecondaryCls(x.class_name)) fail(400, 'CBT exams are only effective for Junior and Senior Secondary school classes.');
+  if (!cbtAllowed(school(x.school_id), x.class_name)) fail(400, cbtRefusal(school(x.school_id)));
   if (x.status !== 'Draft') fail(400, 'Only drafts can be scheduled.');
   if (!one('SELECT 1 FROM exam_questions WHERE exam_id=?', x.id)) fail(400, 'Add at least one question before scheduling.');
   let starts = x.starts ? new Date(x.starts) : null;
@@ -1522,7 +1552,7 @@ route('POST', '/api/exams/:id/schedule', STAFF_EXAM, ({ user, params, body }) =>
 route('POST', '/api/exams/:id/cancel', STAFF_EXAM, ({ user, params }) => { const x = ownExam(user, params.id); if (examStatus(x) !== 'Scheduled') fail(400, 'Only upcoming exams can be cancelled.'); run("UPDATE exams SET status='Draft' WHERE id=?", x.id); audit(user, 'Cancelled exam ' + x.title); return { ok: true }; });
 route('POST', '/api/exams/:id/open', STAFF_EXAM, ({ user, params }) => {
   const x = ownExam(user, params.id);
-  if (!isSecondaryCls(x.class_name)) fail(400, 'CBT exams are only effective for Junior and Senior Secondary school classes.');
+  if (!cbtAllowed(school(x.school_id), x.class_name)) fail(400, cbtRefusal(school(x.school_id)));
   if (!['Draft', 'Scheduled'].includes(examStatus(x))) fail(400, 'This exam cannot be opened now.');
   if (!one('SELECT 1 FROM exam_questions WHERE exam_id=?', x.id)) fail(400, 'Add at least one question first.');
   run("UPDATE exams SET status='Scheduled', starts=?, ends=? WHERE id=?", nowIso(), new Date(Date.now() + (x.mins + 60) * 60000).toISOString(), x.id); audit(user, 'Opened exam now: ' + x.title); return { ok: true };
@@ -1640,7 +1670,7 @@ function submitAttempt(id, auto) {
 const myAttempt = (u, id) => { const a = one('SELECT * FROM attempts WHERE id=?', +id); if (!a || a.student_id !== u.student_id) fail(404, 'Not found.'); if (a.status === 'In progress' && Date.now() > Date.parse(a.deadline) + 30000) { submitAttempt(a.id, false); return one('SELECT * FROM attempts WHERE id=?', a.id); } return a; };
 route('POST', '/api/exams/:id/start', ['student'], ({ user, params }) => {
   const x = own(one('SELECT * FROM exams WHERE id=?', +params.id), user), me = one('SELECT * FROM students WHERE id=?', user.student_id);
-  if (!isSecondaryCls(me.class_name)) fail(403, 'CBT exams are only available for Junior and Senior Secondary school students.');
+  if (!cbtAllowed(school(me.school_id), me.class_name)) fail(403, 'CBT exams are not turned on for your class.');
   if (x.class_name !== me.class_name) fail(403, 'This exam is not assigned to your class.');
   let a = one('SELECT * FROM attempts WHERE exam_id=? AND student_id=?', x.id, me.id);
   if (a) { a = myAttempt(user, a.id); if (a.status === 'Submitted') fail(400, 'You have already submitted this exam.'); return attemptView(a); }
@@ -1714,7 +1744,7 @@ route('POST', '/api/gate/scan', ['admin'], ({ user, body }) => {
 });
 
 /* ---------- report cards, promotion, bulk import (see server/academics.js) ---------- */
-const academics = require('./academics')({ route, fail, one, all, run, tx, nowIso, today, str, school, activeTerm, termLabel, settingsOf, gradeOf, audit, isPhone, isEmail, nextAdm, subjectsOf, isEarlyCls, RATINGS, ADMIN, schemeOf, partsOf, splitScore });
+const academics = require('./academics')({ route, fail, one, all, run, tx, nowIso, today, str, school, activeTerm, termLabel, settingsOf, gradeOf, audit, isPhone, isEmail, nextAdm, subjectsOf, isEarlyCls, earlyOff, RATINGS, ADMIN, schemeOf, partsOf, splitScore });
 
 /* ---------- parent profile links (see server/parentlinks.js) ---------- */
 const parentLinks = require('./parentlinks')({ hasFeature, route, fail, one, all, run, tx, nowIso, today, str, school, audit, isPhone, isEmail, sendMessage, PUBLIC_URL, ADMIN, storage });
