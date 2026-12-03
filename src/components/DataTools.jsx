@@ -2,7 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { Download, HardDrive, Archive, Cloud, ExternalLink, Unplug } from 'lucide-react';
 import { api, downloadFile, enc } from '../lib/api';
 import { fmtStamp } from '../lib/format';
-import { AlertBox, Button, Card, DataTable } from './ui';
+import { AlertBox, Button, Card, ConfirmModal, DataTable } from './ui';
 
 const mb = n => (n >= 1048576 ? `${(n / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1024))} KB`);
 
@@ -44,6 +44,7 @@ export function ExportDataCard({ onToast }) {
 export function DriveBackupCard({ onToast }) {
   const [st, setSt] = useState(null);
   const [busy, setBusy] = useState('');
+  const [askOff, setAskOff] = useState(false);
   const load = () => api('GET', '/api/super/drive').then(setSt).catch(e => onToast(e.message));
   useEffect(() => { load(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
   // while a backup uploads, check every 4 seconds
@@ -101,12 +102,20 @@ export function DriveBackupCard({ onToast }) {
                 <ExternalLink size={16} aria-hidden="true" /> Open folder
               </a>
             ) : null}
-            <Button variant="ghost" onClick={() => {
-              if (window.confirm('Stop weekly backups to Google Drive? Backups already in Drive stay there.')) act('off', async () => { setSt(await api('POST', '/api/super/drive/disconnect', {})); onToast('Google Drive disconnected.'); });
-            }} disabled={!!busy || st.running}>
+            <Button variant="ghost" onClick={() => setAskOff(true)} disabled={!!busy || st.running}>
               <Unplug size={16} aria-hidden="true" /> Disconnect
             </Button>
           </div>
+          <ConfirmModal
+            open={askOff}
+            title="Disconnect Google Drive?"
+            msg={<>SIS will stop sending weekly backups to <b className="text-sis-navy">{st.email || 'your Google Drive'}</b>. The backups already in your Drive stay there. You can connect again at any time.</>}
+            label="Disconnect"
+            tone="danger"
+            busy={busy === 'off'}
+            onCancel={() => setAskOff(false)}
+            onConfirm={() => act('off', async () => { setSt(await api('POST', '/api/super/drive/disconnect', {})); setAskOff(false); onToast('Google Drive disconnected.'); })}
+          />
         </>
       )}
     </Card>
