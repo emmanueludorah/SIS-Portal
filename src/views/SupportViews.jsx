@@ -350,7 +350,7 @@ export function SchoolSupport({ data, openTicketId, onClearOpenTicket, onReload,
       setF({ category: f.category, subject: '', body: '', attachment: '' });
       await Promise.all([load(), onReload ? onReload() : Promise.resolve()]);
       setComposing(false); setOpenId(r.id);
-      onToast('Sent. The SIS team will reply here, and you will get an email.');
+      onToast('Message sent. The SIS team will reply here, and you will get an email.');
     } catch (e) { setErrs(e.fields || {}); onToast(e.message); } finally { setBusy(false); }
   };
 

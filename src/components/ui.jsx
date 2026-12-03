@@ -1,5 +1,5 @@
 import React, { useEffect, useRef } from 'react';
-import { Eye, EyeOff } from 'lucide-react';
+import { AlertCircle, Check, Eye, EyeOff, Info, X } from 'lucide-react';
 import QRCode from 'qrcode';
 import { initials, pwChecklist } from '../lib/format';
 import { SisMark } from './SisLogo';
@@ -474,16 +474,42 @@ export function ConfirmModal({ open, title, msg, label = 'Confirm', tone = 'prim
   );
 }
 
-export function Toast({ message }) {
+// Message cards (style A): white card, coloured icon, title and detail, close button and a bar that counts down
+const TOAST_KIND = {
+  success: { icon: Check, ring: 'bg-[#E3F6F1] text-[#0A7A5E]', bar: 'bg-sis-blue', label: 'Done' },
+  error: { icon: AlertCircle, ring: 'bg-[#FDECEC] text-[#B42318]', bar: 'bg-[#D92D20]', label: 'Problem' },
+  info: { icon: Info, ring: 'bg-[#E8F1FB] text-[#1D6FB8]', bar: 'bg-[#2E86DE]', label: 'Note' }
+};
+export function Toast({ toast, onClose }) {
+  const t = toast || {};
+  const k = TOAST_KIND[t.kind] || TOAST_KIND.success, Icon = k.icon;
   return (
-    <div
-      role="status"
-      aria-live="polite"
-      className={`no-print fixed bottom-6 left-1/2 -translate-x-1/2 bg-sis-navy text-white px-5 py-3 rounded-xl border-l-4 border-sis-blue shadow-[0_10px_24px_-12px_rgba(11,37,69,0.3)] z-60 max-w-[90vw] pointer-events-none transition-all duration-200 ${
-        message ? 'opacity-100 translate-y-0' : 'opacity-0 translate-y-10'
-      }`}
-    >
-      {message}
+    <div className="no-print fixed z-60 pointer-events-none left-3 right-3 top-[max(12px,env(safe-area-inset-top))] sm:top-auto sm:left-auto sm:right-6 sm:bottom-6 sm:w-95">
+      <div
+        role={t.kind === 'error' ? 'alert' : 'status'}
+        aria-live={t.kind === 'error' ? 'assertive' : 'polite'}
+        className={`bg-white border border-[#D5DEE8] rounded-2xl overflow-hidden shadow-[0_14px_34px_-14px_rgba(11,37,69,0.35)] transition-all duration-200 ${
+          t.open ? 'opacity-100 translate-y-0 pointer-events-auto' : 'opacity-0 -translate-y-2 sm:translate-y-2'
+        }`}
+      >
+        {t.title ? (
+          <>
+            <div className="flex gap-3 items-start p-3 pr-2">
+              <span className={`w-9 h-9 rounded-full flex items-center justify-center flex-none ${k.ring}`}><Icon size={19} strokeWidth={2.4} aria-hidden="true" /></span>
+              <div className="flex-1 min-w-0 pt-0.5">
+                <div className="text-[14.5px] leading-5 font-bold text-sis-navy wrap-break-word"><span className="sr-only">{k.label}: </span>{t.title}</div>
+                {t.body ? <div className="text-[13.5px] leading-5 text-[#4A5C73] mt-0.5 wrap-break-word">{t.body}</div> : null}
+              </div>
+              <button type="button" onClick={onClose} className="w-8 h-8 -mt-0.5 rounded-lg flex items-center justify-center text-[#8796A8] hover:bg-sis-bg hover:text-sis-navy flex-none" aria-label="Close message">
+                <X size={17} aria-hidden="true" />
+              </button>
+            </div>
+            <div className="h-0.75 bg-[#E8EEF4]">
+              {t.open ? <div key={t.id} className={`h-full origin-left ${k.bar}`} style={{ animation: `sis-toast-bar ${t.ms}ms linear forwards` }} /> : null}
+            </div>
+          </>
+        ) : null}
+      </div>
     </div>
   );
 }

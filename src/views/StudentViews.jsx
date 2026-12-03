@@ -126,7 +126,7 @@ export function LiveExamRunner({ session, student, onFinished, onToast }) {
           const s = stateRef.current;
           const ansCount = Object.values(s.answers).filter(v => v !== null && v !== '').length;
           try { localStorage.removeItem(storageKey(session.attempt.id)); } catch { }
-          onToast('Exam submitted automatically after reaching the warning limit.');
+          onToast('Exam submitted automatically after reaching the warning limit.', 'info');
           onFinished({
             title: session.exam.title,
             ref: r.ref || '',

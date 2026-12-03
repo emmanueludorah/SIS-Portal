@@ -1,8 +1,14 @@
+// Messages the server sent back as errors in the last few seconds, so a toast showing one is drawn as an error
+const recentErrors = new Map();
+export const isRecentError = msg => { const t = recentErrors.get(String(msg)); return !!t && Date.now() - t < 15000; };
+
 export class ApiError extends Error {
   constructor(status, data = {}) {
     super(data.error || 'Request failed');
     this.status = status;
     Object.assign(this, data);
+    recentErrors.set(this.message, Date.now());
+    if (recentErrors.size > 40) recentErrors.delete(recentErrors.keys().next().value);
   }
 }
 

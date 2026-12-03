@@ -260,7 +260,7 @@ export function PickupView({ data, onToast }) {
     try {
       streamRef.current = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' } });
       setCamOn(true);
-      if (!('BarcodeDetector' in window)) onToast('Camera on. This browser cannot read QR codes, so type the code or use a USB scanner.');
+      if (!('BarcodeDetector' in window)) onToast('Camera on. This browser cannot read QR codes, so type the code or use a USB scanner.', 'info');
     } catch (e) { onToast('Could not open camera: ' + (e.message || 'permission denied')); stopCam(); }
   };
 

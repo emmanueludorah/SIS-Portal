@@ -985,7 +985,7 @@ export function AdminViews({ screen, data, onNav, onReload, onToast }) {
           actions={
             <Button
               onClick={() => {
-                if (!missing) { onToast('Every active student already has a card.'); return; }
+                if (!missing) { onToast('Every active student already has a card.', 'info'); return; }
                 setConfirm({
                   title: `Generate ${plural(missing, 'missing card')}?`,
                   msg: 'Cards are created for every active student without one and become active at the gate immediately.',
@@ -2108,7 +2108,7 @@ export function AdminViews({ screen, data, onNav, onReload, onToast }) {
     const effectiveRepTerm = repTerm || data.resultTerms[0] || '';
     const generateReport = async () => {
       if (repType === 'Results summary') {
-        if (!effectiveRepTerm) { onToast('No published terms available yet.'); return; }
+        if (!effectiveRepTerm) { onToast('No published terms available yet.', 'info'); return; }
         setRepLoading(true);
         try {
           const r = await api('GET', `/api/reportcards?term=${enc(effectiveRepTerm)}&cls=${enc(repCls)}`);
@@ -2468,7 +2468,7 @@ export function AdminViews({ screen, data, onNav, onReload, onToast }) {
                       onClick={async () => {
                         const col = await coloursFromImage(schVal.logo);
                         if (col) { setColours(col.main, col.accent); onToast('Colours taken from your logo. Click Save changes to keep them.'); }
-                        else onToast('Your logo has no clear colours (only black, white or grey), so the SIS colours are used.');
+                        else onToast('Your logo has no clear colours (only black, white or grey), so the SIS colours are used.', 'info');
                       }}
                     >
                       Use colours from logo
