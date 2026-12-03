@@ -744,10 +744,10 @@ describe('SIS full-stack integration', () => {
     assert.ok(up.json.features.includes('pickup') && !up.json.features.includes('import'));
     const rows = [
       { _row: 2, firstName: 'Ifeoma', surname: 'Nwankwo', gender: 'F', dob: '2013-02-14', cls: 'JSS 1A', guardianName: 'Mrs. Nwankwo', guardianPhone: '8031112222', guardianEmail: 'nwankwo@example.com' },
-      { _row: 3, firstName: 'Musa', surname: 'Bello', gender: 'male', cls: 'JSS 4Z', guardianName: 'Mr. Bello', guardianPhone: '08051112222' },
+      { _row: 3, firstName: 'Musa', surname: 'Bello', gender: 'male', cls: 'JSS 4Z', guardianName: 'Mr. Bello', guardianPhone: '08051112222', guardianEmail: 'bello@example.com' },
       { _row: 4, firstName: 'Bad', surname: 'Phone', gender: 'M', cls: 'JSS 1A', guardianName: 'X', guardianPhone: '12345' },
       { _row: 5, firstName: '', surname: 'Nofirst', gender: 'X', cls: '', guardianName: '', guardianPhone: '' },
-      { _row: 6, firstName: 'Ifeoma', surname: 'Nwankwo', gender: 'F', dob: '2013-02-14', cls: 'JSS 1A', guardianName: 'Mrs. Nwankwo', guardianPhone: '08031112222' },
+      { _row: 6, firstName: 'Ifeoma', surname: 'Nwankwo', gender: 'F', dob: '2013-02-14', cls: 'JSS 1A', guardianName: 'Mrs. Nwankwo', guardianPhone: '08031112222', guardianEmail: 'nwankwo2@example.com' },
       { _row: 7, firstName: 'Taken', surname: 'Number', gender: 'M', cls: 'JSS 1A', guardianName: 'Y', guardianPhone: '08031112223', admissionNo: 'SIS/24/001' }
     ];
     const dry = await req('POST', '/api/students/import', { rows, dryRun: true, createClasses: false }, adminCookie);
@@ -759,6 +759,9 @@ describe('SIS full-stack integration', () => {
     assert.ok(err(5).includes('First name') && err(5).includes('Gender') && err(5).includes('Class'));
     assert.ok(err(6).includes('twice'));
     assert.ok(err(7).includes('already used'));
+    const noEmail = await req('POST', '/api/students/import', { rows: [{ _row: 2, firstName: 'No', surname: 'Email', gender: 'F', cls: 'JSS 1A', guardianName: 'Mrs. Email', guardianPhone: '08031112299' }], dryRun: true }, adminCookie);
+    assert.equal(noEmail.json.valid, 0);
+    assert.ok(noEmail.json.results[0].errors.includes('Guardian email is missing'));
 
     const before = (await req('GET', '/api/data', undefined, adminCookie)).json.stats.total;
     const imp = await req('POST', '/api/students/import', { rows, createClasses: true }, adminCookie);
@@ -839,7 +842,7 @@ describe('SIS full-stack integration', () => {
     // missing answers are reported field by field
     const bad = await req('POST', '/api/profile-link', { t: token, gender: 'Female', consent: false });
     assert.equal(bad.status, 400);
-    for (const k of ['photo', 'dob', 'address', 'gRel', 'emergPhone', 'bloodGroup', 'consent']) assert.ok(bad.json.fields[k], 'error for ' + k);
+    for (const k of ['photo', 'dob', 'address', 'gRel', 'gEmail', 'emergPhone', 'bloodGroup', 'consent']) assert.ok(bad.json.fields[k], 'error for ' + k);
 
     const good = {
       t: token, photo: 'data:image/jpeg;base64,/9j/4AAQSkZJRgABAQEASABIAAD/', gender: 'Female', dob: '2013-02-14', nationality: 'Nigerian', stateOrigin: 'Enugu', lga: 'Nsukka',
@@ -908,7 +911,7 @@ describe('SIS full-stack integration', () => {
     assert.ok(gen.json.skipped.some(x => x.school === 'Billing Test College' && x.reason.startsWith('Already invoiced')));
 
     // a student who joins in Term 2 is billed one term as a late addition on the next invoice
-    const imp = await req('POST', '/api/students/import', { rows: [{ firstName: 'Dayo', surname: 'Late', gender: 'M', cls: 'JSS 2A', guardianName: 'Mr. Late', guardianPhone: '08031110009' }] }, admin);
+    const imp = await req('POST', '/api/students/import', { rows: [{ firstName: 'Dayo', surname: 'Late', gender: 'M', cls: 'JSS 2A', guardianName: 'Mr. Late', guardianPhone: '08031110009', guardianEmail: 'late@example.com' }] }, admin);
     assert.equal(imp.json.created, 1);
     assert.equal((await req('POST', '/api/promotion', { classTargets: { 'JSS 2A': 'JSS 3A' }, decisions: {} }, admin)).status, 200);
     gen = await req('POST', '/api/invoices/generate', {}, sup);
@@ -931,7 +934,7 @@ describe('SIS full-stack integration', () => {
       const cookie = (await req('POST', '/api/auth/login', { email, password: 'Trial12345' })).cookie.split(';')[0];
       return { cookie, sch: dbm.one('SELECT * FROM schools WHERE name=?', name) };
     };
-    const kid = (n, ph) => ({ firstName: n, surname: 'Pupil', gender: 'F', cls: 'JSS 1A', guardianName: 'Parent', guardianPhone: ph });
+    const kid = (n, ph) => ({ firstName: n, surname: 'Pupil', gender: 'F', cls: 'JSS 1A', guardianName: 'Parent', guardianPhone: ph, guardianEmail: `parent.${n.toLowerCase()}@example.com` });
     const mails = (to, like) => dbm.all("SELECT * FROM outbox WHERE channel='email' AND to_addr=? AND subject LIKE ?", to, like).length;
 
     // a new school starts a 30-day trial and sees a countdown
@@ -1496,7 +1499,7 @@ describe('SIS full-stack integration', () => {
     assert.equal((await req('PUT', '/api/settings/notifications', {}, admin)).status, 403);
     assert.equal((await req('GET', '/api/pickup/today', undefined, admin)).status, 403);
     // Excel import works on every plan, including Basic
-    const imp = await req('POST', '/api/students/import', { rows: [{ firstName: 'Tolu', surname: 'Basic', gender: 'F', cls: 'JSS 1A', guardianName: 'Mrs. Basic', guardianPhone: '08031119999' }] }, admin);
+    const imp = await req('POST', '/api/students/import', { rows: [{ firstName: 'Tolu', surname: 'Basic', gender: 'F', cls: 'JSS 1A', guardianName: 'Mrs. Basic', guardianPhone: '08031119999', guardianEmail: 'basic@example.com' }] }, admin);
     assert.equal(imp.status, 200, JSON.stringify(imp.json));
     // the class register still works on Basic, but no SMS goes out
     const before = dbm.one('SELECT COUNT(*) n FROM notifications WHERE school_id=?', sch).n;

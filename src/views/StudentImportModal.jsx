@@ -21,7 +21,7 @@ const HEADERS = {
   stateOrigin: ['state of origin', 'state'],
   lga: ['lga', 'local government', 'local government area']
 };
-const TITLES = ['First name *', 'Middle name', 'Surname *', 'Gender *', 'Date of birth', 'Class *', 'Admission date', 'Admission number', 'Guardian name *', 'Guardian phone *', 'Guardian email', 'Guardian relationship', 'Address', 'State of origin', 'LGA'];
+const TITLES = ['First name *', 'Middle name', 'Surname *', 'Gender *', 'Date of birth', 'Class *', 'Admission date', 'Admission number', 'Guardian name *', 'Guardian phone *', 'Guardian email *', 'Guardian relationship', 'Address', 'State of origin', 'LGA'];
 const norm = h => String(h || '').toLowerCase().replace(/\*/g, '').replace(/[^a-z ]+/g, ' ').replace(/\s+/g, ' ').trim();
 const pad = n => String(n).padStart(2, '0');
 
