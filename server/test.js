@@ -759,9 +759,6 @@ describe('SIS full-stack integration', () => {
     assert.ok(err(5).includes('First name') && err(5).includes('Gender') && err(5).includes('Class'));
     assert.ok(err(6).includes('twice'));
     assert.ok(err(7).includes('already used'));
-    const noEmail = await req('POST', '/api/students/import', { rows: [{ _row: 2, firstName: 'No', surname: 'Email', gender: 'F', cls: 'JSS 1A', guardianName: 'Mrs. Email', guardianPhone: '08031112299' }], dryRun: true }, adminCookie);
-    assert.equal(noEmail.json.valid, 0);
-    assert.ok(noEmail.json.results[0].errors.includes('Guardian email is missing'));
 
     const before = (await req('GET', '/api/data', undefined, adminCookie)).json.stats.total;
     const imp = await req('POST', '/api/students/import', { rows, createClasses: true }, adminCookie);

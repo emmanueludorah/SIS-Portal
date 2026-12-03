@@ -403,8 +403,7 @@ module.exports = function createAcademics(ctx) {
     if (v.admissionDate && !validDate(v.admissionDate)) errors.push('Admission date is not a valid date');
     if (!v.guardianName) errors.push('Guardian name is missing');
     if (!isPhone(v.guardianPhone)) errors.push('Guardian phone must be a Nigerian number, e.g. 08031234567');
-    if (!v.guardianEmail) errors.push('Guardian email is missing');
-    else if (!isEmail(v.guardianEmail)) errors.push('Guardian email is not valid');
+    if (v.guardianEmail && !isEmail(v.guardianEmail)) errors.push('Guardian email is not valid');
     if (v.admissionNo) {
       if (!/^[A-Z0-9/_-]{3,30}$/.test(v.admissionNo)) errors.push('Admission number may only use letters, numbers, / - _');
       else if (one('SELECT 1 FROM students WHERE id=?', v.admissionNo)) errors.push(`Admission number ${v.admissionNo} is already used`);
