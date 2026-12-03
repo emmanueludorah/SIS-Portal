@@ -22,6 +22,7 @@ import { AccountSecurityCard } from '../components/AccountSecurity';
 import { PickupPeopleCard, PickupView } from './PickupView';
 import { UpgradeModal, UpgradePanel } from '../components/UpgradePanel';
 import { SCREEN_FEATURE, canUse } from '../lib/plans';
+import { prepareLogo } from '../lib/logo';
 import { RC_DEFAULT, RC_PRESETS, ReportCardSheet, ReportColourPreview, SchoolLogo, coloursFromImage, downloadReportCardHtml, isHex } from '../components/ReportCardSheet';
 import { ReportCardsPanel } from './ReportCardsPanel';
 import { StudentImportModal } from './StudentImportModal';
@@ -2380,33 +2381,20 @@ export function AdminViews({ screen, data, onNav, onReload, onToast }) {
                   type="file"
                   accept="image/*"
                   className="hidden"
-                  onChange={e => {
+                  onChange={async e => {
                     const file = e.target.files?.[0];
-                    if (!file) return;
-                    const reader = new FileReader();
-                    reader.onload = () => {
-                      const img = new Image();
-                      img.onload = async () => {
-                        const scale = Math.min(200 / img.width, 200 / img.height, 1);
-                        const c = document.createElement('canvas');
-                        c.width = Math.max(1, Math.round(img.width * scale));
-                        c.height = Math.max(1, Math.round(img.height * scale));
-                        c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
-                        const dataUrl = c.toDataURL('image/png');
-                        const col = await coloursFromImage(dataUrl); // report card colours from the logo
-                        setSchForm({ ...schVal, logo: dataUrl, ...(col ? { reportColor: col.main, reportAccent: col.accent } : {}) });
-                        try {
-                          await api('PUT', '/api/settings/logo', { logo: dataUrl, ...(col ? { reportColor: col.main, reportAccent: col.accent } : {}) });
-                          await onReload();
-                          onToast(col ? 'School logo saved. Report card colours now match your logo.' : 'School logo saved.');
-                        } catch (err) {
-                          onToast(err.message);
-                        }
-                      };
-                      img.src = reader.result;
-                    };
-                    reader.readAsDataURL(file);
                     e.target.value = '';
+                    if (!file) return;
+                    try {
+                      const dataUrl = await prepareLogo(file); // trimmed, sharp and a little bolder
+                      const col = await coloursFromImage(dataUrl); // report card colours from the logo
+                      setSchForm({ ...schVal, logo: dataUrl, ...(col ? { reportColor: col.main, reportAccent: col.accent } : {}) });
+                      await api('PUT', '/api/settings/logo', { logo: dataUrl, ...(col ? { reportColor: col.main, reportAccent: col.accent } : {}) });
+                      await onReload();
+                      onToast(col ? 'School logo saved. Report card colours now match your logo.' : 'School logo saved.');
+                    } catch (err) {
+                      onToast(err.message);
+                    }
                   }}
                 />
               </label>

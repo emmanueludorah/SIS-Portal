@@ -10,6 +10,7 @@ import { coloursFromImage } from '../components/ReportCardSheet';
 import { PLAN_LIST } from '../lib/plans';
 import { SisMark, SisTile } from '../components/SisLogo';
 import { GoogleSignInButton, readGoogleCredential } from '../components/GoogleSignIn';
+import { prepareLogo } from '../lib/logo';
 
 /* ------------------------------------------------------------------ data */
 const NAV_ITEMS = [['platform', 'Platform'], ['roles', 'Roles'], ['pricing', 'Pricing'], ['about', 'Why SIS'], ['contact', 'Contact']];
@@ -57,22 +58,10 @@ const SETUP = [
 ];
 
 /* ------------------------------------------------------------------ helpers */
-function resizeLogo(file, cb) {
+// Logos are trimmed, kept sharp and given a small colour lift (src/lib/logo.js)
+function resizeLogo(file, cb, onError) {
   if (!file) return;
-  const reader = new FileReader();
-  reader.onload = () => {
-    const img = new Image();
-    img.onload = () => {
-      const scale = Math.min(200 / img.width, 200 / img.height, 1);
-      const c = document.createElement('canvas');
-      c.width = Math.max(1, Math.round(img.width * scale));
-      c.height = Math.max(1, Math.round(img.height * scale));
-      c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
-      cb(c.toDataURL('image/png'));
-    };
-    img.src = reader.result;
-  };
-  reader.readAsDataURL(file);
+  prepareLogo(file).then(cb).catch(e => onError && onError(e.message));
 }
 
 const reduced = () => typeof window !== 'undefined' && window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -856,7 +845,7 @@ export function LandingPage({ authConfig, onOpenAuth, onSignedIn, onToast }) {
                 {reg.logo ? <img src={reg.logo} alt="School logo preview" className="w-14 h-14 rounded-xl object-contain border border-[#E4EBF2] bg-white p-1" /> : <span className="w-14 h-14 rounded-xl border-2 border-dashed border-[#D5DFEA] flex items-center justify-center text-[#A5B2C1]"><Building2 className="w-5 h-5" /></span>}
                 <label className="text-[14px] font-semibold text-[#2D9CDB] cursor-pointer hover:underline">
                   {reg.logo ? 'Change school logo' : 'Upload school logo (optional)'}
-                  <input type="file" accept="image/*" className="sr-only" onChange={e => resizeLogo(e.target.files[0], url => setReg(f => ({ ...f, logo: url })))} />
+                  <input type="file" accept="image/*" className="sr-only" onChange={e => resizeLogo(e.target.files[0], url => setReg(f => ({ ...f, logo: url })), onToast)} />
                 </label>
                 {reg.logo ? <button type="button" onClick={() => setReg(f => ({ ...f, logo: '' }))} className="text-[13px] text-[#8796A8] bg-transparent hover:underline">Remove</button> : null}
               </div>

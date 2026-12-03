@@ -99,7 +99,7 @@ export function coloursFromImage(src) {
 
 export function SchoolLogo({ school, size = 'md', theme }) {
   const t = theme || reportTheme(school);
-  const dim = size === 'lg' ? 'w-16 h-16 rc-logo' : 'w-12 h-12';
+  const dim = size === 'lg' ? 'w-20 h-20 rc-logo' : 'w-14 h-14';
   if (school?.logo) {
     return <img src={school.logo} alt={`${school.name || 'School'} logo`} className={`${dim} object-contain flex-none`} />;
   }
