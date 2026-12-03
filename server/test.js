@@ -458,7 +458,7 @@ describe('SIS full-stack integration', () => {
       questionIds: [qid]
     }, teacherCookie);
     assert.equal(badExam.status, 400);
-    assert.ok(badExam.json.error.includes('Junior and Senior Secondary'));
+    assert.ok(badExam.json.error.includes('JSS and SS'));
   });
 
   it('supports school logo settings and school calendar events with unread notifications', async () => {
@@ -1194,6 +1194,96 @@ describe('SIS full-stack integration', () => {
     // promotion still works for nursery children (recommended to move up)
     const promo = (await req('GET', '/api/promotion', undefined, admin)).json;
     assert.equal(promo.students.find(x => x.id === 'NUR/26/001').recommend, 'promote');
+  });
+
+  it('saves early years report card comments, and the school can turn early years report cards off and on', async () => {
+    const admin = await loginAs('admin@greenfield.sch');
+    const teacher = await loginAs('teacher@greenfield.sch');
+    const term = (await req('GET', '/api/data', undefined, teacher)).json.term.label;
+    const cls = encodeURIComponent('Nursery 1'), t = encodeURIComponent(term);
+    const saved = await req('PUT', '/api/reportcards/comments', { cls: 'Nursery 1', term, comments: [{ id: 'NUR/26/001', teacher: 'A lovely term.', principal: 'Well done, Ada.' }] }, admin);
+    assert.equal(saved.json.n, 1); // used to save nothing for early years classes
+    assert.equal((await req('GET', `/api/reportcards?cls=${cls}&term=${t}`, undefined, admin)).json.students.find(x => x.id === 'NUR/26/001').comments.principal, 'Well done, Ada.');
+
+    // default: on
+    assert.equal((await req('GET', '/api/data', undefined, admin)).json.school.settings.earlyReports, true);
+    const assign = await req('POST', '/api/assignments', { cls: 'Nursery 1', subject: 'Phonics', teacherId: dbm.one("SELECT id FROM users WHERE email='teacher@greenfield.sch'").id }, admin);
+    assert.equal(assign.status, 200);
+    const phonics = (await req('GET', '/api/data', undefined, teacher)).json.sheets.find(x => x.cls === 'Nursery 1' && x.subject === 'Phonics');
+    assert.ok(phonics);
+
+    // only admins can change it
+    assert.equal((await req('PUT', '/api/settings/academic', { earlyReports: false }, teacher)).status, 403);
+    assert.equal((await req('PUT', '/api/settings/academic', { earlyReports: false }, admin)).status, 200);
+    const td = (await req('GET', '/api/data', undefined, teacher)).json;
+    assert.ok(!td.sheets.some(x => x.cls === 'Nursery 1'));
+    assert.ok(td.sheets.some(x => x.cls === 'JSS 2A')); // other classes untouched
+    assert.equal((await req('PUT', `/api/sheets/${phonics.id}/scores`, { rows: [{ adm: 'NUR/26/001', rating: 'Achieved' }] }, teacher)).status, 400);
+    assert.ok(!(await req('GET', `/api/reportcards/classes?term=${t}`, undefined, admin)).json.classes.includes('Nursery 1'));
+    assert.deepEqual((await req('GET', `/api/reportcards?cls=${cls}&term=${t}`, undefined, admin)).json.students, []);
+    assert.ok(!(await req('GET', '/api/data', undefined, admin)).json.sheets.some(x => x.cls === 'Nursery 1'));
+    assert.deepEqual((await req('GET', `/api/students/${encodeURIComponent('NUR/26/001')}/results`, undefined, admin)).json.results, []);
+
+    // back on: the saved ratings and comments come back
+    assert.equal((await req('PUT', '/api/settings/academic', { earlyReports: true }, admin)).status, 200);
+    const rc = (await req('GET', `/api/reportcards?cls=${cls}&term=${t}`, undefined, admin)).json.students;
+    assert.equal(rc.find(x => x.id === 'NUR/26/001').rows[0].rating, 'Achieved');
+    assert.ok((await req('GET', '/api/data', undefined, teacher)).json.sheets.some(x => x.cls === 'Nursery 1' && x.subject === 'Phonics'));
+    assert.ok(JSON.stringify((await req('GET', '/api/super/audit', undefined, await loginAs('super@sis.app'))).json).includes('Early years report cards off'));
+  });
+
+  it('lets a school turn CBT on for Primary 2–6 (never Primary 1 or the early years)', async () => {
+    const admin = await loginAs('admin@greenfield.sch');
+    const teacher = await loginAs('teacher@greenfield.sch');
+    const teacherId = dbm.one("SELECT id FROM users WHERE email='teacher@greenfield.sch'").id;
+    await req('POST', '/api/classes', { name: 'Primary 1A' }, admin);
+    for (const cls of ['Primary 4A', 'Primary 1A', 'Nursery 1']) assert.equal((await req('PUT', '/api/assignments', { cls, subject: 'Mathematics', teacherId }, admin)).status, 200);
+    const qid = (await req('GET', '/api/data', undefined, teacher)).json.questions.find(q => q.subject === 'Mathematics').id;
+    const exam = cls => req('POST', '/api/exams', { title: `${cls} Maths`, cls, subject: 'Mathematics', date: '2026-12-20', time: '09:00', mins: 30, questionIds: [qid] }, teacher);
+
+    let r = await exam('Primary 4A');
+    assert.equal(r.status, 400);
+    assert.match(r.json.error, /Primary 2–6 in Results/);
+    assert.equal((await req('PUT', '/api/settings/academic', { cbtPrimary: true }, admin)).json.settings.cbtPrimary, true);
+    assert.equal((await req('GET', '/api/data', undefined, teacher)).json.school.settings.cbtPrimary, true);
+    r = await exam('Primary 4A');
+    assert.equal(r.status, 200);
+    assert.equal((await exam('Primary 1A')).status, 400);
+    assert.equal((await exam('Nursery 1')).status, 400);
+    const jss = await exam('JSS 2A');
+    assert.equal(jss.status, 200); // secondary as before
+
+    // a Primary 4 pupil sees and can start the exam
+    dbm.run("INSERT INTO students(id,school_id,name,class_name,status) VALUES('PRI/26/004',1,'Kemi Ade','Primary 4A','Active')");
+    dbm.run("INSERT INTO users(school_id,name,email,role,status,pw_hash,student_id,created) VALUES(1,'Kemi Ade','kemi@pupil.sch','student','Active',(SELECT pw_hash FROM users WHERE email='student@greenfield.sch'),'PRI/26/004',?)", new Date().toISOString());
+    const pupil = await loginAs('kemi@pupil.sch');
+    const p4 = (await req('GET', '/api/data', undefined, pupil)).json.exams.map(x => x.id);
+    assert.deepEqual(p4, [r.json.id]); // their Primary 4 exam, not the JSS one
+    assert.ok(!p4.includes(jss.json.id));
+
+    // off again: Primary teachers can't set new ones
+    assert.equal((await req('PUT', '/api/settings/academic', { cbtPrimary: false }, admin)).status, 200);
+    assert.equal((await exam('Primary 4A')).status, 400);
+    assert.deepEqual((await req('GET', '/api/data', undefined, pupil)).json.exams, []);
+  });
+
+  it('adds one subject to several classes at once, skipping classes that already have it', async () => {
+    const admin = await loginAs('admin@greenfield.sch');
+    let r = await req('POST', '/api/assignments', { classes: ['Primary 4A', 'Primary 1A', 'Nursery 1'], subject: 'French' }, admin);
+    assert.equal(r.status, 200);
+    assert.deepEqual(r.json.added, ['Primary 4A', 'Primary 1A', 'Nursery 1']);
+    assert.equal(dbm.one("SELECT COUNT(*) n FROM assignments WHERE school_id=1 AND subject='French' AND class_name IN ('Primary 4A','Primary 1A','Nursery 1')").n, 3);
+    r = await req('POST', '/api/assignments', { classes: ['Primary 4A', 'Primary 1A'], subject: 'french' }, admin);
+    assert.equal(r.status, 409);
+    dbm.run("DELETE FROM assignments WHERE school_id=1 AND class_name='JSS 2A' AND subject='French'");
+    r = await req('POST', '/api/assignments', { classes: ['Primary 4A', 'JSS 2A'], subject: 'French' }, admin);
+    assert.deepEqual(r.json.added, ['JSS 2A']);
+    assert.deepEqual(r.json.skipped, ['Primary 4A']);
+    assert.equal((await req('POST', '/api/assignments', { classes: ['Primary 4A', 'Nowhere 9'], subject: 'Hausa' }, admin)).status, 404);
+    assert.equal((await req('POST', '/api/assignments', { classes: [], subject: 'Hausa' }, admin)).status, 400);
+    assert.equal(dbm.one("SELECT COUNT(*) n FROM assignments WHERE school_id=1 AND subject='Hausa'").n, 0); // nothing half-added
+    // other schools' admins can't add to these classes
+    assert.equal((await req('POST', '/api/assignments', { classes: ['Primary 4A'], subject: 'Hausa' }, await loginAs('admin@kingscrest.sch'))).status, 404);
   });
 
   it('lets the form teacher mark the class register, with parent alerts', async () => {

@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { api, downloadCsv } from '../lib/api';
-import { fmtDate, fmtHM, fmtWhen, gradeOf, pad, plural, statusOf } from '../lib/format';
+import { cbtClassOk, fmtDate, fmtHM, fmtWhen, gradeOf, pad, plural, statusOf } from '../lib/format';
 import {
   AlertBox, Button, Card, Chip, ConfirmModal, DataTable, DeniedBox,
   EmptyBox, Field, PageHead, StatCard, Switch, inputCls
@@ -35,7 +35,8 @@ const RATINGS = [
 export function TeacherViews({ screen, data, onNav, onReload, onToast }) {
   const mySubjects = [...new Set(data.assignments.map(a => a.subject))];
   const myClasses = [...new Set(data.assignments.map(a => a.cls))];
-  const secondaryClasses = (myClasses.length ? myClasses : data.classes).filter(c => /^(?:JSS|SS)/i.test(String(c).trim()));
+  const cbtPrimary = !!data.school?.settings?.cbtPrimary;
+  const secondaryClasses = (myClasses.length ? myClasses : data.classes).filter(c => cbtClassOk(c, data.school?.settings)); // classes that can use CBT
   const allSubjects = [...new Set(data.constants.JUNIOR.concat(data.constants.SENIOR, mySubjects))];
 
   const [rosterCls, setRosterCls] = useState(null);
@@ -563,8 +564,8 @@ export function TeacherViews({ screen, data, onNav, onReload, onToast }) {
           />
           <Card>
             {!secondaryClasses.length ? (
-              <AlertBox kind="info" title="Secondary school classes only">
-                CBT exams are only available for Junior Secondary (JSS) and Senior Secondary (SS) classes.
+              <AlertBox kind="info" title={cbtPrimary ? 'Primary 2–6, JSS and SS classes only' : 'Secondary school classes only'}>
+                {cbtPrimary ? 'CBT exams are available for Primary 2–6, JSS and SS classes.' : 'CBT exams are only available for Junior Secondary (JSS) and Senior Secondary (SS) classes.'}
               </AlertBox>
             ) : null}
             <form onSubmit={e => submitCreate(e, true)} noValidate className="flex flex-col gap-4">
@@ -576,12 +577,12 @@ export function TeacherViews({ screen, data, onNav, onReload, onToast }) {
                     <option value="CA Test">CA Test</option>
                   </select>
                 </Field>
-                <Field label="Class (JSS / SS only)" id="xc" error={exErrs.xc} help={secondaryClasses.length ? `Secondary classes: ${secondaryClasses.join(', ')}.` : ''}>
+                <Field label={cbtPrimary ? 'Class (Primary 2–6, JSS, SS)' : 'Class (JSS / SS only)'} id="xc" error={exErrs.xc} help={secondaryClasses.length ? `Your CBT classes: ${secondaryClasses.join(', ')}.` : ''}>
                   <select id="xc" className={inputCls(exErrs.xc)} value={exForm.xc} disabled={!secondaryClasses.length} onChange={e => setExForm(f => ({ ...f, xc: e.target.value }))}>
                     {secondaryClasses.length ? (
                       secondaryClasses.map(c => <option key={c} value={c}>{c}</option>)
                     ) : (
-                      <option value="">No JSS or SS classes assigned</option>
+                      <option value="">{cbtPrimary ? 'No Primary 2–6, JSS or SS classes assigned' : 'No JSS or SS classes assigned'}</option>
                     )}
                   </select>
                 </Field>

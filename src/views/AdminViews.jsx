@@ -87,7 +87,7 @@ export function AdminViews({ screen, data, onNav, onReload, onToast }) {
   const [clsForm, setClsForm] = useState({ cn: '', ct: '', dept: '' });
   const [clsErr, setClsErr] = useState('');
   const [addSubjOpen, setAddSubjOpen] = useState(false);
-  const [subjForm, setSubjForm] = useState({ sj: '', tid: '' });
+  const [subjForm, setSubjForm] = useState({ sj: '', tid: '', more: [] });
   const [subjErr, setSubjErr] = useState('');
   const [assignModal, setAssignModal] = useState(null);
   const [assignTid, setAssignTid] = useState('');
@@ -1290,16 +1290,17 @@ export function AdminViews({ screen, data, onNav, onReload, onToast }) {
       if (sj.length < 2) { setSubjErr('Enter a subject name.'); return; }
       setBusy(true);
       try {
-        await api('POST', '/api/assignments', {
-          cls: cx,
+        const r = await api('POST', '/api/assignments', {
+          classes: [cx, ...subjForm.more],
           subject: sj,
           teacherId: subjForm.tid ? +subjForm.tid : null
         });
         setAddSubjOpen(false);
-        setSubjForm({ sj: '', tid: '' });
+        setSubjForm({ sj: '', tid: '', more: [] });
         setSubjErr('');
         await onReload();
-        onToast(`${sj} added to ${cx}.`);
+        const where = r.added.length > 3 ? `${r.added.length} classes` : r.added.join(', ');
+        onToast(`${sj} added to ${where}.${r.skipped.length ? ` Already in ${r.skipped.join(', ')}.` : ''}`);
       } catch (err) {
         setSubjErr(err.message);
       } finally {
@@ -1349,7 +1350,7 @@ export function AdminViews({ screen, data, onNav, onReload, onToast }) {
               <Button
                 disabled={!cx}
                 onClick={() => {
-                  setSubjForm({ sj: suggestedSubjects[0] || '', tid: teachers[0]?.id ? String(teachers[0].id) : '' });
+                  setSubjForm({ sj: suggestedSubjects[0] || '', tid: teachers[0]?.id ? String(teachers[0].id) : '', more: [] });
                   setSubjErr('');
                   setAddSubjOpen(true);
                 }}
@@ -1396,7 +1397,7 @@ export function AdminViews({ screen, data, onNav, onReload, onToast }) {
                 size="sm"
                 disabled={!cx}
                 onClick={() => {
-                  setSubjForm({ sj: suggestedSubjects[0] || '', tid: teachers[0]?.id ? String(teachers[0].id) : '' });
+                  setSubjForm({ sj: suggestedSubjects[0] || '', tid: teachers[0]?.id ? String(teachers[0].id) : '', more: [] });
                   setSubjErr('');
                   setAddSubjOpen(true);
                 }}
@@ -1481,7 +1482,12 @@ export function AdminViews({ screen, data, onNav, onReload, onToast }) {
                 {suggestedSubjects.map(s => <option key={s} value={s} />)}
               </datalist>
             </Field>
-            <Field label="Subject teacher (optional)" id="sj-tid">
+            <AlsoAddClasses
+              classes={data.classes.map(c => c.name).filter(n => n !== cx)}
+              value={subjForm.more}
+              onChange={more => setSubjForm(f => ({ ...f, more }))}
+            />
+            <Field label="Subject teacher (optional)" id="sj-tid" help={subjForm.more.length ? 'The same teacher takes it in every class you ticked. You can change this per class later.' : ''}>
               <select id="sj-tid" className={inputCls(false)} value={subjForm.tid} onChange={e => setSubjForm(f => ({ ...f, tid: e.target.value }))}>
                 <option value="">Unassigned</option>
                 {teachers.map(t => <option key={t.id} value={String(t.id)}>{t.name}</option>)}
@@ -1489,7 +1495,7 @@ export function AdminViews({ screen, data, onNav, onReload, onToast }) {
             </Field>
             <div className="flex justify-end gap-3">
               <Button variant="secondary" onClick={() => setAddSubjOpen(false)} disabled={busy}>Cancel</Button>
-              <Button type="submit" disabled={busy}>{busy ? 'Adding…' : 'Add subject'}</Button>
+              <Button type="submit" disabled={busy}>{busy ? 'Adding…' : subjForm.more.length ? `Add to ${subjForm.more.length + 1} classes` : 'Add subject'}</Button>
             </div>
           </form>
         </Modal>
@@ -1615,6 +1621,7 @@ export function AdminViews({ screen, data, onNav, onReload, onToast }) {
         ) : resTab === 'grading' ? (
           <>
             <ScoreSetupCard school={data.school} onSaved={onReload} onToast={onToast} />
+            <ResultsOptionsCard settings={data.school.settings} onSaved={onReload} onToast={onToast} />
             <Card title="Grade boundaries">
               <DataTable heads={['Grade', 'Minimum score', 'Remark']}>
                 {data.school.settings.grades.map(r => (
@@ -2668,5 +2675,70 @@ export function AdminViews({ screen, data, onNav, onReload, onToast }) {
 
       <ConfirmModal open={!!confirm} {...(confirm || {})} busy={busy} onCancel={() => setConfirm(null)} onConfirm={confirm?.run} />
     </>
+  );
+}
+
+/* "Also add to other classes" in the Add subject window: tick classes one by one, or a whole stage at once */
+const STAGE_OF = c => { const m = /^(Creche|Nursery|KG|Primary|Grade|JSS|SS)/i.exec(String(c).trim()); return m ? (/^grade$/i.test(m[1]) ? 'Primary' : m[1].length <= 3 ? m[1].toUpperCase() : m[1][0].toUpperCase() + m[1].slice(1).toLowerCase()) : 'Other'; };
+function AlsoAddClasses({ classes, value, onChange }) {
+  const [open, setOpen] = useState(false);
+  if (!classes.length) return null;
+  const stages = [...new Set(classes.map(STAGE_OF))];
+  const toggle = c => onChange(value.includes(c) ? value.filter(x => x !== c) : [...value, c]);
+  const stage = st => {
+    const list = classes.filter(c => STAGE_OF(c) === st), all = list.every(c => value.includes(c));
+    onChange(all ? value.filter(c => !list.includes(c)) : [...new Set([...value, ...list])]);
+  };
+  if (!open && !value.length) {
+    return <div><Button variant="ghost" size="sm" onClick={() => setOpen(true)}>+ Also add to other classes</Button></div>;
+  }
+  return (
+    <fieldset className="flex flex-col gap-2.5">
+      <legend className="text-[14px] font-semibold text-sis-navy mb-1">Also add to these classes</legend>
+      <div className="flex flex-wrap gap-2">
+        <Button variant="secondary" size="sm" onClick={() => onChange(value.length === classes.length ? [] : [...classes])}>{value.length === classes.length ? 'Clear all' : 'All classes'}</Button>
+        {stages.length > 1 ? stages.map(st => (
+          <Button key={st} variant="secondary" size="sm" onClick={() => stage(st)}>All {st}</Button>
+        )) : null}
+      </div>
+      <div className="max-h-48 overflow-y-auto border border-sis-border rounded-lg p-2 grid grid-cols-2 gap-x-3 gap-y-1">
+        {classes.map(c => (
+          <label key={c} className="flex items-center gap-2 text-[14px] py-1 cursor-pointer">
+            <input type="checkbox" className="w-4 h-4 accent-[#0E9AA7]" checked={value.includes(c)} onChange={() => toggle(c)} /> {c}
+          </label>
+        ))}
+      </div>
+      <p className="text-[12px] text-[#4A5C73]">{value.length ? `${value.length} more class${value.length === 1 ? '' : 'es'} ticked.` : 'Tick the classes that should also take this subject.'} Classes that already have it are skipped.</p>
+    </fieldset>
+  );
+}
+
+/* Results → Grading setup: CBT for Primary 2–6, and report cards for the early years */
+function ResultsOptionsCard({ settings, onSaved, onToast }) {
+  const [busy, setBusy] = useState('');
+  const save = async (key, value, msg) => {
+    setBusy(key);
+    try { await api('PUT', '/api/settings/academic', { [key]: value }); await onSaved(); onToast(msg); } catch (e) { onToast(e.message); } finally { setBusy(''); }
+  };
+  const cbt = !!settings.cbtPrimary, early = settings.earlyReports !== false;
+  return (
+    <Card title="Results options">
+      <div className="flex flex-col gap-1.5">
+        <Switch label={<b className="text-sis-navy">CBT for Primary 2–6</b>} checked={cbt}
+          onChange={v => !busy && save('cbtPrimary', v, v ? 'CBT turned on for Primary 2–6.' : 'CBT turned off for Primary classes.')} />
+        <p className="text-[13px] text-[#4A5C73] pl-14">
+          {cbt ? 'Teachers can set CBT exams and CA tests for Primary 2–6, JSS and SS classes.' : 'CBT exams and CA tests are for JSS and SS classes only.'} Primary 1 and the early years never use CBT.
+        </p>
+      </div>
+      <div className="flex flex-col gap-1.5">
+        <Switch label={<b className="text-sis-navy">Report cards for Creche, Nursery and KG</b>} checked={early}
+          onChange={v => !busy && save('earlyReports', v, v ? 'Early years report cards turned on.' : 'Early years report cards turned off.')} />
+        <p className="text-[13px] text-[#4A5C73] pl-14">
+          {early
+            ? 'Teachers rate each child\u2019s skills (Emerging, Developing, Achieved) and SIS makes a report card for them.'
+            : 'Off: teachers of Creche, Nursery and KG classes get no rating sheets, and those classes get no report cards. Attendance and everything else still work. Ratings already saved are kept, so turning this back on brings them back.'}
+        </p>
+      </div>
+    </Card>
   );
 }

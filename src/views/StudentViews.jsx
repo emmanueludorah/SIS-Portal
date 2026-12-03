@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { api } from '../lib/api';
 import {
-  fmtDate, fmtDay, fmtHM, fmtTime, fmtWhen, initials, maskPhone,
+  cbtClassOk, fmtDate, fmtDay, fmtHM, fmtTime, fmtWhen, initials, maskPhone,
   minsOf, nowMins, ordinal, pad, plural, pwChecklist
 } from '../lib/format';
 import {
@@ -374,7 +374,7 @@ export function StudentViews({ screen, data, onNav, onReload, onStartExam, examD
   }, [screen]);
 
   /* =================== OVERVIEW =================== */
-  const isSecondary = /^(?:JSS|SS)/i.test(String(s.cls || '').trim());
+  const isSecondary = cbtClassOk(s.cls, data.school?.settings); // this class can use CBT
   const resolvedExams = isSecondary
     ? data.exams.map(x => ({ ...x, liveStatus: liveExamStatus(x, nowMs) }))
     : [];
@@ -406,13 +406,13 @@ export function StudentViews({ screen, data, onNav, onReload, onStartExam, examD
           <StatCard
             label="Open exams"
             value={isSecondary ? openExams.length : 'N/A'}
-            sub={isSecondary ? (upcomingExams.length ? `${upcomingExams.length} upcoming` : openExams.length ? 'Open now' : 'None open right now') : 'JSS & SS classes only'}
+            sub={isSecondary ? (upcomingExams.length ? `${upcomingExams.length} upcoming` : openExams.length ? 'Open now' : 'None open right now') : 'Not used in your class'}
           />
         </div>
         <div className="grid grid-cols-[2fr_1fr] max-lg:grid-cols-1 gap-6">
           <Card title="Open & upcoming exams / CA tests" action={isSecondary ? <Button variant="ghost" size="sm" onClick={() => onNav('cbt')}>View all</Button> : null}>
             {!isSecondary ? (
-              <div className="text-center p-4 text-[#4A5C73]">CBT exams and CA tests are only available for Junior and Senior Secondary classes.</div>
+              <div className="text-center p-4 text-[#4A5C73]">CBT exams and CA tests are not used in your class.</div>
             ) : openExams.length || upcomingExams.length ? (
               <div className="flex flex-col gap-3">
                 {openExams.map(x => (
@@ -691,11 +691,11 @@ export function StudentViews({ screen, data, onNav, onReload, onStartExam, examD
   if (!isSecondary) {
     return (
       <>
-        <PageHead title="CBT exams" sub="Secondary school only" />
+        <PageHead title="CBT exams" sub="Not used in your class" />
         <Card>
           <EmptyBox
             title="CBT exams not active for this class"
-            msg="Computer-based tests (CBT) are only available for Junior Secondary (JSS 1–3) and Senior Secondary (SS 1–3) classes."
+            msg="Your school does not use computer-based tests (CBT) for your class. Your teachers will tell you how your tests are taken."
           />
         </Card>
       </>
