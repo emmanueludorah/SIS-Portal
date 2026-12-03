@@ -104,7 +104,7 @@ export function Shell({
               <img
                 src={logo}
                 alt={sub}
-                className="w-10 h-10 max-md:w-8.5 max-md:h-8.5 rounded-xl bg-white object-contain p-0.5 flex-none"
+                className="w-11 h-11 max-md:w-9 max-md:h-9 rounded-xl bg-white object-contain p-[3px] flex-none"
               />
             ) : (
               <span className="w-10 h-10 max-md:w-8.5 max-md:h-8.5 rounded-xl bg-white flex items-center justify-center flex-none shadow-[0_2px_6px_-2px_rgba(0,0,0,0.25)]" role="img" aria-label="SIS">
@@ -231,7 +231,7 @@ export function Shell({
           <div className="hidden max-md:flex items-center justify-between gap-2 px-1 pb-3 mb-2 border-b border-white/15">
             <div className="flex items-center gap-2.5 min-w-0">
               {logo ? (
-                <img src={logo} alt={sub} className="w-8 h-8 rounded-lg bg-white object-contain p-0.5 flex-none" />
+                <img src={logo} alt={sub} className="w-9 h-9 rounded-lg bg-white object-contain p-[3px] flex-none" />
               ) : (
                 <SisTile size={32} tile="white" radius={8} />
               )}

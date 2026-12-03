@@ -144,7 +144,7 @@
   .rc-card .rc-head h2 { font-size: 17px !important; line-height: 21px !important; }
   .rc-card .rc-head .text-\[12px\] { font-size: 10px !important; margin-top: 1px !important; }
   .rc-card .rc-head .text-\[14px\] { font-size: 12px !important; margin-top: 3px !important; }
-  .rc-card .rc-logo { width: 46px !important; height: 46px !important; }
+  .rc-card .rc-logo { width: 60px !important; height: 60px !important; }
   .rc-card .rc-body { padding: 10px 14px 12px !important; gap: 8px !important; }
   .rc-card .rc-student { padding: 8px 10px !important; gap: 7px !important; }
   .rc-card .rc-student .text-\[18px\] { font-size: 15px !important; }

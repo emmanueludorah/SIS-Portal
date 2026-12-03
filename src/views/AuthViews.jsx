@@ -7,6 +7,7 @@ import { SisMark, SisTile } from '../components/SisLogo';
 import { coloursFromImage } from '../components/ReportCardSheet';
 import { GoogleSignInButton, readGoogleCredential } from '../components/GoogleSignIn';
 import { TwoStepSignIn } from '../components/AccountSecurity';
+import { prepareLogo } from '../lib/logo';
 
 function GoogleButton({ label, onClick, disabled }) {
   return (
@@ -117,22 +118,10 @@ function AuthScene() {
   );
 }
 
-function resizeLogoImage(file, cb) {
+// Logos are trimmed, kept sharp and given a small colour lift (src/lib/logo.js)
+function resizeLogoImage(file, cb, onError) {
   if (!file) return;
-  const reader = new FileReader();
-  reader.onload = () => {
-    const img = new Image();
-    img.onload = () => {
-      const scale = Math.min(200 / img.width, 200 / img.height, 1);
-      const c = document.createElement('canvas');
-      c.width = Math.max(1, Math.round(img.width * scale));
-      c.height = Math.max(1, Math.round(img.height * scale));
-      c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
-      cb(c.toDataURL('image/png'));
-    };
-    img.src = reader.result;
-  };
-  reader.readAsDataURL(file);
+  prepareLogo(file).then(cb).catch(e => onError && onError(e.message));
 }
 
 export function AuthViews({ auth, setAuth, tokenInfo, clearTokenInfo, devLinks, authConfig, topError, onSignedIn, onBackHome, onToast }) {
@@ -652,7 +641,7 @@ export function AuthViews({ auth, setAuth, tokenInfo, clearTokenInfo, devLinks, 
                         accept="image/*"
                         className="hidden"
                         onChange={e => {
-                          resizeLogoImage(e.target.files?.[0], setSchoolLogo);
+                          resizeLogoImage(e.target.files?.[0], setSchoolLogo, onToast);
                           e.target.value = '';
                         }}
                       />

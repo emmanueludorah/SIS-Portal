@@ -549,7 +549,7 @@ export function IdCard({ student, schoolName, schoolLogo, termLabel }) {
     <div className="w-65 border border-[#C5CDD6] rounded-xl overflow-hidden bg-white relative flex flex-col flex-none">
       <div className={`bg-sis-navy text-white p-3 flex items-center gap-2 text-[13px] ${dim ? 'opacity-45' : ''}`}>
         {schoolLogo ? (
-          <img src={schoolLogo} alt="" className="w-6 h-6 rounded bg-white object-contain p-0.5 flex-none" />
+          <img src={schoolLogo} alt="" className="w-9 h-9 rounded-md bg-white object-contain p-0.5 flex-none" />
         ) : (
           <SisMark size={24} tone="light" title="SIS" />
         )}
