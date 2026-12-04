@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { api, downloadCsv } from '../lib/api';
-import { cbtClassOk, fmtDate, fmtHM, fmtWhen, gradeOf, pad, plural, statusOf } from '../lib/format';
+import { cbtClassOk, fmtDate, fmtDay, fmtHM, fmtWhen, gradeOf, pad, plural, statusOf } from '../lib/format';
 import {
   AlertBox, Button, Card, Chip, ConfirmModal, DataTable, DeniedBox,
   EmptyBox, Field, PageHead, StatCard, Switch, inputCls
@@ -17,8 +17,7 @@ export const TEACHER_NAV = [
   ['comments', 'Report comments'],
   ['cbt', 'CBT exams'],
   ['events', 'Calendar & events'],
-  ['attendance', 'Class attendance'],
-  ['approvals', 'Result approvals']
+  ['attendance', 'Class attendance']
 ];
 
 // The school's score setup (CA parts + exam = 100) comes with each sheet
@@ -174,7 +173,7 @@ export function TeacherViews({ screen, data, onNav, onReload, onToast }) {
                   <div>
                     <strong className="block">{ev.title}</strong>
                     <div className="text-[12px] text-[#4A5C73]">
-                      {fmtDate(ev.eventDate)}{ev.startTime ? ` · ${ev.startTime}` : ''}{ev.location ? ` · ${ev.location}` : ''}
+                      {fmtDay(ev.eventDate)}{ev.startTime ? ` · ${ev.startTime}` : ''}{ev.location ? ` · ${ev.location}` : ''}
                     </div>
                   </div>
                   <Chip label={ev.category || 'General'} kindOverride="Info" />

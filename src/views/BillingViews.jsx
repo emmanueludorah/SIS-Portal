@@ -119,7 +119,7 @@ function PlanCard({ data, onReload, onToast, onPay }) {
         </p>
       ) : null}
       <div className="grid grid-cols-3 max-lg:grid-cols-1 gap-4">
-        {PLAN_LIST.map(p => {
+        {(trialMode ? PLAN_LIST : [...PLAN_LIST].sort((a, b) => (b.name === cur) - (a.name === cur))).map(p => { // your current plan first
           const on = !trialMode && p.name === cur, higher = rank(p.name) > rank(cur), waiting = up && up.plan === p.name;
           return (
             <div key={p.name} className={`rounded-xl border p-4 flex flex-col gap-3 ${on || waiting ? 'border-sis-blue bg-sis-tint ring-1 ring-sis-blue' : 'border-sis-border bg-white'}`}>

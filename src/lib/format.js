@@ -37,8 +37,12 @@ export const fmtHM = s => {
 
 export const fmtTime = d => fmtHM(`${pad(d.getHours())}:${pad(d.getMinutes())}`);
 
-export const fmtDate = d =>
-  d.toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'short', year: 'numeric' });
+// Accepts a Date or a date string ('2026-12-04' or a full timestamp)
+export const fmtDate = d => {
+  if (!d) return '—';
+  const x = d instanceof Date ? d : new Date(String(d).length === 10 ? d + 'T12:00:00' : d);
+  return isNaN(x) ? '—' : x.toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'short', year: 'numeric' });
+};
 
 export const fmtDay = s => {
   if (!s) return '—';
