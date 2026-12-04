@@ -216,6 +216,10 @@ sample school, shows one-tap demo sign-in buttons (School Admin, Teacher, Studen
 and resets to fresh sample data every night at 03:00 and on every restart. Never set `DEMO_SITE` on your real site:
 it deletes the database on start.
 
+The demo's Super Admin (`super@sis.app`) has no button and doesn't use the public `demo1234` password. Only the owner signs in,
+with the password in `DEMO_SUPER_PASSWORD` (10+ characters, set in Railway → SIS-Demo → Variables). Without that variable,
+Super Admin can't sign in on the demo at all.
+
 ## Score setup (CA and exam)
 
 Each school decides how a subject's 100 marks are shared, under **Results → Grading setup → Score setup**:

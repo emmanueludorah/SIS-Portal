@@ -40,6 +40,13 @@ if (!LIVE || process.env.SEED_DEMO === '1' || DEMO_SITE) {
   if (seed()) console.log('Database created and seeded with sample data.');
   // the demo school shows every feature, including Premium ones
   if (DEMO_SITE) run("UPDATE schools SET plan='Premium' WHERE id=1");
+  // Demo Super Admin: only the owner signs in, with DEMO_SUPER_PASSWORD (set in Railway, never in the code).
+  // Without it, Super Admin can't sign in on the demo at all (the public demo1234 never works for it).
+  if (DEMO_SITE) {
+    const dsp = String(process.env.DEMO_SUPER_PASSWORD || '');
+    run("UPDATE users SET pw_hash=? WHERE role='super'", dsp.length >= 10 ? hashPw(dsp) : 'disabled');
+    console.log(dsp.length >= 10 ? 'Demo Super Admin: signs in with DEMO_SUPER_PASSWORD.' : 'Demo Super Admin: sign-in turned off (set DEMO_SUPER_PASSWORD, 10+ characters, to use it).');
+  }
 } else if (!one("SELECT id FROM users WHERE role='super' LIMIT 1")) {
   const email = String(process.env.SUPER_ADMIN_EMAIL || '').trim().toLowerCase(), pw = String(process.env.SUPER_ADMIN_PASSWORD || '');
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || pw.length < 10 || !/\d/.test(pw) || !/[a-z]/i.test(pw)) {
