@@ -33,7 +33,22 @@ const EXTRA = [
 const RATED = ['Achieved', 'Developing', 'Achieved', 'Emerging', 'Developing', 'Achieved'];
 const REMARK = { Achieved: 'Does this confidently.', Developing: 'Getting better every week.', Emerging: 'Just starting; keep practising at home.' };
 
-module.exports = function addDemoExtras({ one, run, tx, ymd, hhmm }) {
+// A tiny one-page PDF "receipt" for the payment waiting to be confirmed (clearly marked as a sample)
+function samplePdf(lines) {
+  const text = lines.map((l, i) => `BT /F1 ${i ? 12 : 16} Tf 50 ${770 - i * 26} Td (${l.replace(/[()\\]/g, '')}) Tj ET`).join('\n');
+  const objs = ['<< /Type /Catalog /Pages 2 0 R >>', '<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
+    '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 5 0 R >> >> /Contents 4 0 R >>',
+    `<< /Length ${Buffer.byteLength(text)} >>\nstream\n${text}\nendstream`, '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>'];
+  let pdf = '%PDF-1.4\n';
+  const at = objs.map((o, i) => { const off = Buffer.byteLength(pdf); pdf += `${i + 1} 0 obj\n${o}\nendobj\n`; return off; });
+  const xref = Buffer.byteLength(pdf);
+  pdf += `xref\n0 ${objs.length + 1}\n0000000000 65535 f \n${at.map(o => String(o).padStart(10, '0') + ' 00000 n \n').join('')}trailer\n<< /Size ${objs.length + 1} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF\n`;
+  return 'data:application/pdf;base64,' + Buffer.from(pdf).toString('base64');
+}
+
+const helpbot = require('./helpbot');
+
+module.exports = function addDemoExtras({ one, run, tx, ymd, hhmm, storage }) {
   if (!one('SELECT id FROM schools WHERE id=1') || one("SELECT id FROM classes WHERE school_id=1 AND name='Nursery 2A'")) return;
   const teacher = one("SELECT id FROM users WHERE email='teacher@greenfield.sch'");
   const term = one("SELECT * FROM terms WHERE school_id=1 AND status='Active' ORDER BY id DESC LIMIT 1");
@@ -106,6 +121,59 @@ module.exports = function addDemoExtras({ one, run, tx, ymd, hhmm }) {
         label, id, `${name.split(' ')[0]} is a cheerful child who loves songs and stories, and is learning to share with friends.`,
         'A lovely term. Keep reading together at home.', iso(now)));
     }
+    // ---- Calendar: upcoming school events ----
+    const admin = one("SELECT id FROM users WHERE email='admin@greenfield.sch'");
+    const dayFrom = n => { const d = new Date(now); d.setDate(d.getDate() + n); if (d.getDay() === 6) d.setDate(d.getDate() + 2); if (d.getDay() === 0) d.setDate(d.getDate() + 1); return ymd(d); }; // weekdays only
+    [[-6, 'Inter-house sports', 'Sports', '09:00', '14:00', 'School field', 'Red, Blue, Green and Yellow houses compete. Parents are welcome.', 'All'],
+      [2, 'PTA meeting', 'PTA / Meeting', '10:00', '12:00', 'School hall', 'Termly meeting with parents: results, fees and the new pick-up system.', 'All'],
+      [4, 'First term examinations begin', 'Examination', '08:00', null, null, 'Exams run for one week. Students should come with their ID cards.', 'Students'],
+      [9, 'Staff meeting: report cards', 'Academic', '14:00', '15:30', 'Staff room', 'Final check of scores and comments before report cards are printed.', 'Teachers'],
+      [11, 'Christmas carol service', 'General', '11:00', '13:00', 'School hall', 'Students perform carols. Parents and guardians are invited.', 'All'],
+      [14, 'School closes for Christmas', 'Holiday', null, null, null, 'Second term starts on 11 January.', 'All']]
+      .forEach(([d, title, cat, st, en, loc, desc, aud]) => run(
+        'INSERT INTO events(school_id,title,category,event_date,start_time,end_time,location,description,audience,created_by,created) VALUES(1,?,?,?,?,?,?,?,?,?,?)',
+        title, cat, dayFrom(d), st, en, loc, desc, aud, admin ? admin.id : null, iso(now)));
+
+    // ---- Support chats (with help bot replies and read ticks) ----
+    const ago = mi => iso(new Date(now.getTime() - mi * 60000));
+    const ticket = (sid, by, subject, cat, status, lastFrom, created, schoolRead, supportRead, msgs) => {
+      const tid = Number(run('INSERT INTO support_tickets(school_id,created_by,subject,category,status,created,updated,last_from,school_read,support_read) VALUES(?,?,?,?,?,?,?,?,?,?)',
+        sid, by, subject, cat, status, created, msgs[msgs.length - 1][3], lastFrom, schoolRead, supportRead).lastInsertRowid);
+      msgs.forEach(([side, author, body, at, bot]) => run('INSERT INTO support_messages(ticket_id,user_id,author,side,body,created,bot) VALUES(?,?,?,?,?,?,?)',
+        tid, side === 'school' ? by : null, author, side, body, at, bot ? JSON.stringify(bot) : null));
+    };
+    const reply = text => helpbot.replyFor(text);
+    const supName = 'Dr. Ngozi Okoro', gAdmin = admin ? admin.id : null, kAdmin = one("SELECT id FROM users WHERE email='admin@kingscrest.sch'");
+    let r = reply('How do I print all report cards at once?');
+    ticket(1, gAdmin, 'How do I print all report cards at once?', 'Question', 'Answered', 'support', ago(2900), ago(2780), ago(2790), [
+      ['school', 'Mr. Tunde Bello', 'We want to print report cards for the whole of JSS 2A before the PTA meeting. Is there a quick way?', ago(2900)],
+      ['bot', helpbot.BOT_NAME, r.body, ago(2900), { found: r.found.map(a => a.id) }],
+      ['support', supName, 'Hi Mr. Bello. Yes: go to Results → Report cards, choose the term and JSS 2A, then tap "Print all report cards". Each student prints on its own A4 page.', ago(2800)],
+      ['school', 'Mr. Tunde Bello', 'It worked, thank you!', ago(2785)]]);
+    r = reply('A teacher is locked out after typing the wrong password');
+    ticket(1, gAdmin, 'A teacher is locked out', 'Problem / bug', 'Resolved', 'school', ago(1500), ago(1490), ago(1400), [
+      ['school', 'Mr. Tunde Bello', 'Mrs. Bello typed the wrong password many times and now cannot sign in.', ago(1500)],
+      ['bot', helpbot.BOT_NAME, r.body, ago(1500), { found: r.found.map(a => a.id) }],
+      ['bot', helpbot.BOT_NAME, 'Great, glad that helped! I have marked this conversation as solved. If you need anything else, just write here and it reopens for the SIS team.', ago(1490), { solved: true }]]);
+    r = reply('Can we have a second School Admin for our bursar?');
+    ticket(1, gAdmin, 'Can we have a second School Admin?', 'Question', 'Open', 'school', ago(35), ago(35), null, [
+      ['school', 'Mr. Tunde Bello', 'Our bursar needs to see billing. Can we add another School Admin account for her?', ago(35)],
+      ['bot', helpbot.BOT_NAME, r.body, ago(35), { found: r.found.map(a => a.id) }]]);
+    r = reply('Parents are not getting SMS alerts');
+    if (kAdmin) ticket(2, kAdmin.id, 'Some parents are not getting SMS', 'Problem / bug', 'Open', 'school', ago(90), ago(90), null, [
+      ['school', 'Mrs. Hauwa Garba', 'About five parents in SS 1 say they did not get the arrival SMS this morning.', ago(90)],
+      ['bot', helpbot.BOT_NAME, r.body, ago(90), { found: r.found.map(a => a.id) }]]);
+    run("INSERT INTO contact_inquiries(name,email,school_name,phone,message,status,created) VALUES('Mrs. Grace Eze','grace.eze@example.com','Royal Gems Academy, Owerri','08030000001','We have 420 students and would like a demo of the gate scanner and report cards next week.','Open',?)", ago(300));
+    run("INSERT INTO app_updates(title,body,audience,created,created_by) VALUES(?,?,'all',?,NULL)", 'New: help bot and read ticks in Support',
+      'When you send a message, the SIS help bot now replies straight away with the steps for common questions. Your messages also show blue ticks once someone from SIS has read them.', ago(600));
+
+    // ---- Billing: next term's invoice for Greenfield (to show Pay now) and a receipt waiting for the Super Admin ----
+    const t2 = one("SELECT id FROM terms WHERE school_id=1 AND name='Term 2'");
+    const kids = one("SELECT COUNT(*) n FROM students WHERE school_id=1 AND status='Active'").n;
+    if (!one("SELECT 1 FROM invoices WHERE id='INV-1054'")) run("INSERT INTO invoices(id,school_id,amount,due,status,term,term_id,created,students) VALUES('INV-1054',1,?,'2027-01-25','Due','Term 2, 2026/2027',?,?,?)", kids * 2500, t2 ? t2.id : null, iso(now), kids);
+    const receipt = storage && storage.saveDataUrl(samplePdf(['SAMPLE RECEIPT (demo only, not a real payment)', 'Bank transfer to: SIS Demo, do not pay', 'From: Kings Crest College', 'Amount: NGN 5,375,000', 'Narration: INV-1051']), 'receipts');
+    if (receipt && one("SELECT 1 FROM invoices WHERE id='INV-1051'")) run("INSERT INTO payments(reference,invoice_id,school_id,amount,provider,status,created,receipt,payer,sent_on,note) VALUES('BANK-INV-1051-demo','INV-1051',2,5375000,'Bank transfer','Pending',?,?,'Kings Crest College','" + ymd(now) + "','Paid from our school account at Zenith.')", ago(180), receipt);
+
     // Sample bank details so visitors can see the Pay now screen (clearly not a real account)
     run("INSERT OR IGNORE INTO platform_settings(key,value) VALUES('bank',?)", JSON.stringify({
       bankName: 'Sample Bank (demo only)', accountName: 'SIS Demo, do not pay', accountNumber: '0000000000',

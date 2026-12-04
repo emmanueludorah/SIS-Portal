@@ -10,18 +10,15 @@ const toYmd = d => `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDat
 
 export function SchoolCalendar({ events = [], canDelete = false, onDeleteEvent }) {
   const todayStr = toYmd(new Date());
+  // open on this month, with the next upcoming event selected (or the latest past one if nothing is coming up)
+  const upcoming = events.find(e => e.eventDate >= todayStr) || events[events.length - 1] || null;
   const [cursor, setCursor] = useState(() => {
-    const first = events[0]?.eventDate;
-    if (first && /^\d{4}-\d{2}-\d{2}$/.test(first)) {
-      const [y, m] = first.split('-').map(Number);
-      return new Date(y, m - 1, 1);
-    }
     const d = new Date();
     return new Date(d.getFullYear(), d.getMonth(), 1);
   });
-  const [selectedId, setSelectedId] = useState(() => events[0]?.id || null);
+  const [selectedId, setSelectedId] = useState(() => upcoming?.id || null);
 
-  const selectedEvent = events.find(e => e.id === selectedId) || events[0] || null;
+  const selectedEvent = events.find(e => e.id === selectedId) || upcoming;
 
   const { monthLabel, cells, byDate } = useMemo(() => {
     const y = cursor.getFullYear();

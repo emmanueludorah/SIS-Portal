@@ -1752,7 +1752,6 @@ const parentLinks = require('./parentlinks')({ hasFeature, route, fail, one, all
 /* ---------- safe pick-up (see server/pickup.js) ---------- */
 const pickup = require('./pickup')({ hasFeature, needFeature, route, fail, one, all, run, tx, nowIso, today, str, school, audit, isPhone, sendMessage, storage, settingsOf, saveSettings, hhmm, fmt12, notifyCustom, linkFromToken: parentLinks.linkFromToken, ADMIN });
 // Demo site only: add Nursery and Primary pupils so visitors can try safe pick-up and early-years report cards
-if (DEMO_SITE) require('./demo')({ one, run, tx, ymd, hhmm });
 // Export all of a school's data, and backups (nightly copy + full download for the Super Admin)
 const exporter = require('./exporter')({ route, one, all, run, fail, audit, school, J, ymd, termLabel, schemeOf, partsOf, splitScore, storage, DB_FILE, SUPER, ADMIN,
   enabled: (LIVE && !DEMO_SITE) || process.env.BACKUPS === '1' });
@@ -1763,6 +1762,7 @@ const drive = require('./drive')({ route, one, all, run, fail, audit, sendMessag
 
 /* ---------- support channel and app updates (see server/support.js) ---------- */
 const support = require('./support')({ route, fail, one, all, run, tx, nowIso, str, school, audit, sendMessage, PUBLIC_URL, storage });
+if (DEMO_SITE) require('./demo')({ one, run, tx, ymd, hhmm, storage }); // after support and billing tables exist
 
 /* ======================= background jobs ======================= */
 function jobs() {
