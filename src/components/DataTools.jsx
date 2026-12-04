@@ -137,7 +137,7 @@ export function BackupsCard({ onToast }) {
   return (
     <Card title="Backups">
       <p className="text-[14px] text-[#4A5C73] -mt-1">
-        SIS saves a copy of the whole database every night after 2:00 AM and keeps the last {info?.keep || 7} on the server. Those copies are on the same storage
+        SIS saves a copy of the whole database every night after 2:00 AM and keeps the last {info?.keep || 3} on the server. Those copies are on the same storage
         as the live data, so keep Google Drive backups on (above), or download a <b className="text-sis-navy">full backup</b> now and then.
       </p>
       {info && !info.enabled ? (

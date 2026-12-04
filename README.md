@@ -183,7 +183,7 @@ characters (sent as 2 SMS). Schools saved before this setting keep their earlier
   attendance, scores, report comments, safe pick-up, CBT, messages, invoices…) and the school's photos. Allowed even while a
   school is locked for an unpaid invoice.
 - **Nightly backups:** on the live site (`NODE_ENV=production`, not the demo) SIS saves a copy of the database every night after
-  02:00 to `backups/` next to the database (e.g. `/data/backups`), keeping the last 7. Turn on elsewhere with `BACKUPS=1`;
+  02:00 to `backups/` next to the database (e.g. `/data/backups`), keeping the last 3 (a full copy also goes to Google Drive weekly). Turn on elsewhere with `BACKUPS=1`;
   change the folder with `BACKUP_DIR`.
 - **Full backup:** Super Admin → Service health → Download full backup: the database plus every uploaded photo, as one ZIP.
   Keep a recent copy off the server (your computer or Google Drive). To restore, stop SIS, put `sis.db` where `SIS_DB` points
