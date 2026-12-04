@@ -4,10 +4,9 @@ node_modules/
 # Build output (run `npm run build`)
 dist/
 
-# Local SQLite database (created and seeded automatically on first run)
-data/*.db
-data/*.db-wal
-data/*.db-shm
+# Everything the app writes while running: database, nightly backups, uploaded photos and logos, receipts.
+# It's real (or sample) school data, so it never goes to GitHub.
+data/
 
 # Secrets and local config
 .env
@@ -20,6 +19,3 @@ Thumbs.db
 *.log
 .vscode/
 .idea/
-
-# Uploaded photos and logos (back these up together with the database)
-data/uploads/
