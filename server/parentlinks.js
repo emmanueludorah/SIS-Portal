@@ -47,6 +47,13 @@ module.exports = function createParentLinks(ctx) {
     return m;
   }
 
+  // WhatsApp needs the number in international form without "+" (0803… -> 234803…)
+  const waNumber = ph => { const d = String(ph || '').replace(/\D/g, ''); return d.startsWith('234') ? d : d.startsWith('0') ? '234' + d.slice(1) : d; };
+  const waMessage = (sc, s, g, url, expires) => {
+    const fn = firstName(s);
+    return `Good day ${g.name || 'Parent'},\n\nThis is ${sc.name}. We are updating our student records, and we would like you to complete ${s.name}'s school profile: a recent photo, date of birth, address and medical details.\n\nPlease use this private link. It takes about 3 minutes:\n${url}\n\nThe link is only for ${fn} and expires on ${shortDate(expires)}. If you have any questions, please reply to this message.\n\nThank you,\n${sc.name}`;
+  };
+
   const activeLink = sid => one('SELECT * FROM profile_links WHERE student_id=? AND revoked=0 AND expires>? ORDER BY created DESC LIMIT 1', sid, nowIso());
 
   function createLink(s, via, to) {
@@ -90,7 +97,9 @@ module.exports = function createParentLinks(ctx) {
 
   route('POST', '/api/profile-links/send', ADMIN, async ({ user, body }) => {
     const sid = user.school_id, sc = school(sid);
-    const channel = ['sms', 'email', 'both', 'none'].includes(body.channel) ? body.channel : 'sms';
+    const channel = ['sms', 'email', 'both', 'none', 'whatsapp'].includes(body.channel) ? body.channel : 'sms';
+    // WhatsApp opens one chat at a time, so it is for one student only (the admin sends it from their own WhatsApp)
+    if (channel === 'whatsapp' && !(Array.isArray(body.ids) && body.ids.length === 1)) fail(400, 'WhatsApp works for one parent at a time.');
     const skipDays = Math.max(0, Math.min(60, +body.skipRecentDays || 0));
     const onlyIncomplete = body.onlyIncomplete !== false;
     const ids = Array.isArray(body.ids) ? new Set(body.ids.map(String)) : null;
@@ -107,6 +116,14 @@ module.exports = function createParentLinks(ctx) {
       const cur = activeLink(s.id);
       if (!ids && skipDays && cur && cur.created > recentCut && !cur.submitted) { out.skipped.push({ id: s.id, name: s.name, reason: `Link already sent in the last ${skipDays} days` }); return; }
       const phoneOk = isPhone(g.phone), emailOk = isEmail(g.email);
+      if (channel === 'whatsapp') {
+        if (!phoneOk) { out.skipped.push({ id: s.id, name: s.name, reason: 'No valid parent phone number' }); return; }
+        const { url, expires } = createLink(s, 'whatsapp', g.phone);
+        out.created++;
+        out.links.push({ id: s.id, name: s.name, cls: s.class_name, guardian: g.name || '', phone: g.phone || '', url,
+          whatsapp: `https://wa.me/${waNumber(g.phone)}?text=${encodeURIComponent(waMessage(sc, s, g, url, expires))}` });
+        return;
+      }
       const wantSms = channel === 'sms' || channel === 'both', wantEmail = channel === 'email' || channel === 'both';
       if (channel !== 'none' && !(wantSms && phoneOk) && !(wantEmail && emailOk)) {
         out.skipped.push({ id: s.id, name: s.name, reason: wantSms && !wantEmail ? 'No valid parent phone number' : wantEmail && !wantSms ? 'No parent email' : 'No valid parent phone or email' });
