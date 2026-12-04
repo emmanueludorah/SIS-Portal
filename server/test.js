@@ -1707,6 +1707,12 @@ describe('SIS full-stack integration', () => {
     const nightly = await get('/api/super/backups/file?name=' + now.json.backups[0].name, sup);
     assert.equal(nightly.buf.slice(0, 15).toString(), 'SQLite format 3');
     assert.equal((await get('/api/super/backups/file?name=../sis.db', sup)).status, 404);
+    // only the newest 3 nightly copies are kept on the server (a weekly full copy goes to Google Drive)
+    assert.equal((await req('GET', '/api/super/backups', undefined, sup)).json.keep, 3);
+    const bdir = path.join(path.dirname(process.env.SIS_DB), 'backups');
+    for (const d of ['2026-11-01', '2026-11-02', '2026-11-03', '2026-11-04']) fs.copyFileSync(path.join(bdir, now.json.backups[0].name), path.join(bdir, `sis-${d}.db`));
+    const again = await req('POST', '/api/super/backups/now', {}, sup);
+    assert.equal(again.json.backups.length, 3);
     const full = await get('/api/super/backups/full', sup);
     assert.equal(full.status, 200);
     const fz = unzip(full.buf);

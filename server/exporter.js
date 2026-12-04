@@ -3,7 +3,7 @@
  * Data export and backups.
  *  - Export all of one school's data: a ZIP with an Excel workbook (one sheet per kind of record)
  *    and the school's photos. The Students sheet uses the same columns as the Excel student import.
- *  - Backups: a copy of the whole database every night (last 7 kept), and a full backup
+ *  - Backups: a copy of the whole database every night (last 3 kept), and a full backup
  *    (database + all uploaded photos) the Super Admin can download at any time.
  */
 const fs = require('node:fs');
@@ -13,7 +13,7 @@ const path = require('node:path');
 const crypto = require('node:crypto');
 const { zipToFile, xlsx } = require('./zip');
 
-const KEEP_NIGHTLY = 7; // a weekly copy also goes to Google Drive (server/drive.js)
+const KEEP_NIGHTLY = 3; // kept small to save space: a full weekly copy also goes to Google Drive (server/drive.js)
 const NIGHTLY_RE = /^sis-\d{4}-\d{2}-\d{2}\.db$/;
 const IMPORT_TITLES = ['First name *', 'Middle name', 'Surname *', 'Gender *', 'Date of birth', 'Class *', 'Admission date', 'Admission number',
   'Guardian name *', 'Guardian phone *', 'Guardian email', 'Guardian relationship', 'Address', 'State of origin', 'LGA'];
