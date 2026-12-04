@@ -10,6 +10,19 @@ const FILTERS = ['Missing details', 'Link sent, waiting', 'Completed by parent',
 const statusOf = s =>
   s.link?.submitted || s.completedAt ? ['Completed', 'Published'] : s.link?.opened ? ['Opened', 'Info'] : s.link ? ['Sent', 'Pending'] : ['Not sent', 'Draft'];
 
+// Round green button with a white chat icon: opens the parent's WhatsApp chat with the message ready
+function WhatsAppButton({ s, ok, busy, onClick }) {
+  const who = s.guardian || 'the parent';
+  return (
+    <button type="button" onClick={onClick} disabled={busy || !ok}
+      title={ok ? `Send on WhatsApp to ${who}` : 'No valid parent phone number'}
+      aria-label={ok ? `Send the profile link to ${who} on WhatsApp` : `No valid phone number for ${who}`}
+      className="w-10 h-10 rounded-full flex-none inline-flex items-center justify-center text-white bg-[#1FA855] hover:bg-[#178A45] shadow-[0_2px_6px_rgba(31,168,85,0.35)] disabled:bg-[#C3CDD7] disabled:shadow-none disabled:cursor-not-allowed transition-colors">
+      <MessageCircle size={20} strokeWidth={2.3} aria-hidden="true" />
+    </button>
+  );
+}
+
 export function ParentLinksModal({ open, onClose, classes, onReload, onToast }) {
   const [d, setD] = useState(null);
   const [cls, setCls] = useState('');
@@ -156,12 +169,9 @@ export function ParentLinksModal({ open, onClose, classes, onReload, onToast }) 
                       {s.missing.length ? <>Missing: {s.missing.join(', ')}</> : <span className="text-[#166534]">Profile complete</span>}
                       {s.link ? <span className="block text-[11.5px] mt-0.5">{label} {fmtStamp(s.link.submitted || s.link.opened || s.link.created)}{s.link.via ? ` · ${s.link.via}` : ''}</span> : null}
                     </div>
-                    <div className="flex gap-2">
-                      <button type="button" onClick={() => whatsapp(s)} disabled={busy || !isPhone(s.phone)}
-                        aria-label={`Send the profile link to ${s.guardian || 'the parent'} on WhatsApp`}
-                        className="flex-1 inline-flex items-center justify-center gap-1.5 h-10 rounded-lg text-[14px] font-semibold text-white bg-[#1FA855] hover:bg-[#178A45] disabled:bg-[#B9C4CF]">
-                        <MessageCircle size={16} aria-hidden="true" /> {isPhone(s.phone) ? 'WhatsApp' : 'No phone number'}
-                      </button>
+                    <div className="flex gap-2 items-center justify-end">
+                      {!isPhone(s.phone) ? <span className="text-[12px] text-[#8796A8] mr-auto">No parent phone number</span> : null}
+                      <WhatsAppButton s={s} ok={isPhone(s.phone)} busy={busy} onClick={() => whatsapp(s)} />
                       <Button size="sm" variant="secondary" disabled={busy} onClick={() => copyLink(s)}>Copy link</Button>
                     </div>
                   </div>
@@ -182,13 +192,8 @@ export function ParentLinksModal({ open, onClose, classes, onReload, onToast }) 
                         {s.link ? <div className="text-[11px] text-[#4A5C73] mt-1">{fmtStamp(s.link.submitted || s.link.opened || s.link.created)}{s.link.via ? ` · ${s.link.via}` : ''}</div> : null}
                       </td>
                       <td>
-                        <div className="flex gap-1.5 justify-end flex-wrap">
-                          <button type="button" onClick={() => whatsapp(s)} disabled={busy || !isPhone(s.phone)}
-                            title={isPhone(s.phone) ? `Send ${s.guardian || 'the parent'} the link on WhatsApp` : 'No valid parent phone number'}
-                            aria-label={`Send the profile link to ${s.guardian || 'the parent'} on WhatsApp`}
-                            className="inline-flex items-center gap-1.5 h-8.5 px-3 rounded-lg text-[13px] font-semibold text-white bg-[#1FA855] hover:bg-[#178A45] disabled:bg-[#B9C4CF] disabled:cursor-not-allowed whitespace-nowrap">
-                            <MessageCircle size={15} aria-hidden="true" /> WhatsApp
-                          </button>
+                        <div className="flex gap-1.5 justify-end items-center">
+                          <WhatsAppButton s={s} ok={isPhone(s.phone)} busy={busy} onClick={() => whatsapp(s)} />
                           <Button size="sm" variant="ghost" disabled={busy} onClick={() => copyLink(s)}>Copy link</Button>
                         </div>
                       </td>
