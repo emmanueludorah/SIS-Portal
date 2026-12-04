@@ -1,5 +1,4 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { MessageCircle } from 'lucide-react';
 import { api, downloadCsv } from '../lib/api';
 import { fmtStamp, plural } from '../lib/format';
 import { AlertBox, Button, Chip, DataTable, Field, Modal, Skeleton, StatCard, Switch, inputCls } from '../components/ui';
@@ -10,7 +9,7 @@ const FILTERS = ['Missing details', 'Link sent, waiting', 'Completed by parent',
 const statusOf = s =>
   s.link?.submitted || s.completedAt ? ['Completed', 'Published'] : s.link?.opened ? ['Opened', 'Info'] : s.link ? ['Sent', 'Pending'] : ['Not sent', 'Draft'];
 
-// Round green button with a white chat icon: opens the parent's WhatsApp chat with the message ready
+// Round green button with the white WhatsApp icon: opens the parent's WhatsApp chat with the message ready
 function WhatsAppButton({ s, ok, busy, onClick }) {
   const who = s.guardian || 'the parent';
   return (
@@ -18,7 +17,8 @@ function WhatsAppButton({ s, ok, busy, onClick }) {
       title={ok ? `Send on WhatsApp to ${who}` : 'No valid parent phone number'}
       aria-label={ok ? `Send the profile link to ${who} on WhatsApp` : `No valid phone number for ${who}`}
       className="w-10 h-10 rounded-full flex-none inline-flex items-center justify-center text-white bg-[#1FA855] hover:bg-[#178A45] shadow-[0_2px_6px_rgba(31,168,85,0.35)] disabled:bg-[#C3CDD7] disabled:shadow-none disabled:cursor-not-allowed transition-colors">
-      <MessageCircle size={20} strokeWidth={2.3} aria-hidden="true" />
+      {/* official WhatsApp glyph from Meta's brand resources (public/whatsapp-glyph.png), not altered */}
+      <img src="/whatsapp-glyph.png" alt="" width="22" height="22" className="w-5.5 h-5.5" draggable="false" />
     </button>
   );
 }
