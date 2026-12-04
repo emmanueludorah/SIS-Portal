@@ -871,6 +871,28 @@ describe('SIS full-stack integration', () => {
     // only complete students are skipped when sending to "missing details"
     const bulk = await req('POST', '/api/profile-links/send', { cls: 'JSS 1A', channel: 'none', onlyIncomplete: true }, admin);
     assert.ok(!bulk.json.links.some(l => l.id === ife.id));
+    // WhatsApp: one parent at a time; opens the parent's chat with the message and a new private link
+    assert.equal((await req('POST', '/api/profile-links/send', { cls: 'JSS 1A', channel: 'whatsapp' }, admin)).status, 400);
+    const wa = await req('POST', '/api/profile-links/send', { ids: [ife.id], channel: 'whatsapp', onlyIncomplete: false }, admin);
+    assert.equal(wa.status, 200);
+    assert.equal(wa.json.sms + wa.json.email, 0); // SIS sends nothing itself; the admin sends it from WhatsApp
+    const waUrl = new URL(wa.json.links[0].whatsapp);
+    assert.equal(waUrl.host, 'wa.me');
+    const gPhone = dbm.one('SELECT phone FROM guardians WHERE student_id=?', ife.id).phone.replace(/\D/g, '');
+    assert.equal(waUrl.pathname, '/' + (gPhone.startsWith('0') ? '234' + gPhone.slice(1) : gPhone));
+    const text = waUrl.searchParams.get('text');
+    assert.ok(text.includes(wa.json.links[0].url));
+    assert.ok(text.includes('Greenfield'));
+    assert.match(text, /^Good day /);
+    assert.equal((await req('GET', `/api/profile-link?t=${new URL(wa.json.links[0].url).searchParams.get('p')}`)).status, 200);
+    assert.equal(dbm.one('SELECT sent_via FROM profile_links WHERE student_id=? AND revoked=0', ife.id).sent_via, 'whatsapp');
+    // no valid phone: skipped with a reason
+    const g0 = dbm.one('SELECT phone FROM guardians WHERE student_id=?', ife.id).phone;
+    dbm.run('UPDATE guardians SET phone=? WHERE student_id=?', '12345', ife.id);
+    const noPhone = await req('POST', '/api/profile-links/send', { ids: [ife.id], channel: 'whatsapp', onlyIncomplete: false }, admin);
+    assert.equal(noPhone.json.created, 0);
+    assert.match(noPhone.json.skipped[0].reason, /phone/);
+    dbm.run('UPDATE guardians SET phone=? WHERE student_id=?', g0, ife.id);
     // other roles cannot send links
     assert.equal((await req('POST', '/api/profile-links/send', { channel: 'none' }, await loginAs('teacher@greenfield.sch'))).status, 403);
   });

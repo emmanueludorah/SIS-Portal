@@ -163,7 +163,7 @@ Admin → **Students → Import from Excel**: download the template (`public/stu
 So big schools never type student profiles by hand:
 
 1. Import the student list from Excel (names, class, parent phone are enough).
-2. Admin → **Students → Parent links**: send each parent a private link by **SMS**, **email**, or create the links and download them as a spreadsheet to share on **WhatsApp**. Filter by class and send only to students with missing details.
+2. Admin → **Students → Parent links**: send each parent a private link by **SMS**, **email**, or create the links and download them as a spreadsheet. Filter by class and send only to students with missing details. Each student also has a green **WhatsApp** button: it opens WhatsApp on the parent's chat with a polite message and the private link already typed, and the admin just taps send (from the school's own WhatsApp, one parent at a time).
 3. The parent opens the link on their phone (no account needed), sees their child's name and class already filled in, takes or uploads a photo and fills in date of birth, address, state of origin, blood group, genotype, their own details and an emergency contact.
 4. The profile updates immediately. The school sees who has completed, who opened the link and who hasn't, plus a list of recent updates with exactly what changed and any note from the parent (e.g. a name correction).
 

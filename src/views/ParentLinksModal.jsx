@@ -1,9 +1,10 @@
 import React, { useEffect, useMemo, useState } from 'react';
+import { MessageCircle } from 'lucide-react';
 import { api, downloadCsv } from '../lib/api';
 import { fmtStamp, plural } from '../lib/format';
 import { AlertBox, Button, Chip, DataTable, Field, Modal, Skeleton, StatCard, Switch, inputCls } from '../components/ui';
 
-const CHANNELS = [['sms', 'SMS'], ['email', 'Email'], ['both', 'SMS and email'], ['none', 'Just create links (to share on WhatsApp)']];
+const CHANNELS = [['sms', 'SMS'], ['email', 'Email'], ['both', 'SMS and email'], ['none', 'Just create links (to share yourself)']];
 const FILTERS = ['Missing details', 'Link sent, waiting', 'Completed by parent', 'All students'];
 
 const statusOf = s =>
@@ -61,6 +62,16 @@ export function ParentLinksModal({ open, onClose, classes, onReload, onToast }) 
     if (r && r.links[0]) {
       try { await navigator.clipboard.writeText(r.links[0].url); } catch { window.prompt('Copy this link:', r.links[0].url); }
     }
+  };
+
+  // Opens WhatsApp on the parent's chat with the message and their new private link already typed
+  const isPhone = ph => /^(\+?234|0)[789][01]\d{8}$/.test(String(ph || '').replace(/\s/g, ''));
+  const whatsapp = async s => {
+    const win = window.open('', '_blank'); // opened now, while the tap still counts, so phones don't block it
+    const r = await send({ ids: [s.id], channel: 'whatsapp', onlyIncomplete: false }, `WhatsApp opened for ${s.guardian || 'the parent'}. Tap send in WhatsApp. Any earlier link for ${s.name.split(' ')[0]} no longer works.`);
+    const url = r && r.links[0] && r.links[0].whatsapp;
+    if (!url) { if (win) win.close(); if (r && r.skipped[0]) onToast(`Couldn't open WhatsApp: ${r.skipped[0].reason.toLowerCase()}.`); return; }
+    if (win) win.location.href = url; else window.location.href = url;
   };
 
   const linksCsv = r => downloadCsv('parent-profile-links.csv', [['Admission No', 'Student', 'Class', 'Parent', 'Parent phone', 'Link']].concat(r.links.map(l => [l.id, l.name, l.cls, l.guardian, l.phone, l.url])));
@@ -128,7 +139,36 @@ export function ParentLinksModal({ open, onClose, classes, onReload, onToast }) 
                 <input id="pl-q" className={inputCls(false)} placeholder="Name, admission no or class" value={q} onChange={e => setQ(e.target.value)} />
               </Field>
             </div>
-            <div className="max-h-90 overflow-y-auto">
+            {/* phones: one card per student, with the WhatsApp and Copy link buttons underneath */}
+            <div className="md:hidden flex flex-col gap-2.5 max-h-110 overflow-y-auto">
+              {shown.slice(0, 200).map(s => {
+                const [label, kind] = statusOf(s);
+                return (
+                  <div key={s.id} className="border border-sis-border rounded-xl p-3 flex flex-col gap-2 bg-white">
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <strong className="block text-[14.5px] text-sis-navy">{s.name}</strong>
+                        <div className="text-[12.5px] text-[#4A5C73]">{s.cls} · {s.guardian || 'No parent name'} · {s.phone || 'no phone'}</div>
+                      </div>
+                      <Chip label={label} kindOverride={kind} />
+                    </div>
+                    <div className="text-[12.5px] text-[#4A5C73]">
+                      {s.missing.length ? <>Missing: {s.missing.join(', ')}</> : <span className="text-[#166534]">Profile complete</span>}
+                      {s.link ? <span className="block text-[11.5px] mt-0.5">{label} {fmtStamp(s.link.submitted || s.link.opened || s.link.created)}{s.link.via ? ` · ${s.link.via}` : ''}</span> : null}
+                    </div>
+                    <div className="flex gap-2">
+                      <button type="button" onClick={() => whatsapp(s)} disabled={busy || !isPhone(s.phone)}
+                        aria-label={`Send the profile link to ${s.guardian || 'the parent'} on WhatsApp`}
+                        className="flex-1 inline-flex items-center justify-center gap-1.5 h-10 rounded-lg text-[14px] font-semibold text-white bg-[#1FA855] hover:bg-[#178A45] disabled:bg-[#B9C4CF]">
+                        <MessageCircle size={16} aria-hidden="true" /> {isPhone(s.phone) ? 'WhatsApp' : 'No phone number'}
+                      </button>
+                      <Button size="sm" variant="secondary" disabled={busy} onClick={() => copyLink(s)}>Copy link</Button>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+            <div className="max-md:hidden max-h-90 overflow-y-auto">
               <DataTable heads={['Student', 'Class', 'Missing', 'Link', '']}>
                 {shown.slice(0, 200).map(s => {
                   const [label, kind] = statusOf(s);
@@ -141,7 +181,17 @@ export function ParentLinksModal({ open, onClose, classes, onReload, onToast }) 
                         <Chip label={label} kindOverride={kind} />
                         {s.link ? <div className="text-[11px] text-[#4A5C73] mt-1">{fmtStamp(s.link.submitted || s.link.opened || s.link.created)}{s.link.via ? ` · ${s.link.via}` : ''}</div> : null}
                       </td>
-                      <td><Button size="sm" variant="ghost" disabled={busy} onClick={() => copyLink(s)}>Copy link</Button></td>
+                      <td>
+                        <div className="flex gap-1.5 justify-end flex-wrap">
+                          <button type="button" onClick={() => whatsapp(s)} disabled={busy || !isPhone(s.phone)}
+                            title={isPhone(s.phone) ? `Send ${s.guardian || 'the parent'} the link on WhatsApp` : 'No valid parent phone number'}
+                            aria-label={`Send the profile link to ${s.guardian || 'the parent'} on WhatsApp`}
+                            className="inline-flex items-center gap-1.5 h-8.5 px-3 rounded-lg text-[13px] font-semibold text-white bg-[#1FA855] hover:bg-[#178A45] disabled:bg-[#B9C4CF] disabled:cursor-not-allowed whitespace-nowrap">
+                            <MessageCircle size={15} aria-hidden="true" /> WhatsApp
+                          </button>
+                          <Button size="sm" variant="ghost" disabled={busy} onClick={() => copyLink(s)}>Copy link</Button>
+                        </div>
+                      </td>
                     </tr>
                   );
                 })}
