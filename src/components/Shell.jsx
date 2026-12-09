@@ -6,7 +6,7 @@ import {
   Settings, UserCircle, Users, X, ArrowUpCircle, MessageSquareText, LifeBuoy, Megaphone, ShieldCheck, Lock
 } from 'lucide-react';
 import { ROLE_LABEL, fmtDay, fmtWhen } from '../lib/format';
-import { SisMark, SisTile } from './SisLogo';
+import { SisMark, SisTile, isChristmasSeason } from './SisLogo';
 
 const NAV_ICONS = {
   overview: LayoutDashboard,
@@ -108,7 +108,7 @@ export function Shell({
               />
             ) : (
               <span className="w-10 h-10 max-md:w-8.5 max-md:h-8.5 rounded-xl bg-white flex items-center justify-center flex-none shadow-[0_2px_6px_-2px_rgba(0,0,0,0.25)]" role="img" aria-label="SIS">
-                <SisMark size={28} className="max-md:w-6 max-md:h-6" />
+                <SisMark size={isChristmasSeason() ? 34 : 28} className={isChristmasSeason() ? 'max-md:w-7.5 max-md:h-7.5' : 'max-md:w-6 max-md:h-6'} />
               </span>
             )}
             <div className="flex flex-col min-w-0 leading-4.5 text-white/80">
