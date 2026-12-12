@@ -15,6 +15,7 @@ import { BillingBanner, SchoolBilling } from './views/BillingViews';
 import { PromotionView } from './views/PromotionView';
 import { SchoolSupport, SuperSupport, SuperUpdates } from './views/SupportViews';
 import { ReportCardsPanel } from './views/ReportCardsPanel';
+import { makeAppIcon } from './lib/photo';
 
 const NAV_BY_ROLE = {
   super: SUPER_NAV,
@@ -108,6 +109,13 @@ export function App() {
     },
     [reload, showToast]
   );
+
+  // The parent app's Home Screen icon is drawn from the school logo; redraw it whenever the logo changes
+  const logo = data?.school?.logo, iconFor = data?.school?.appIconFor;
+  useEffect(() => {
+    if (user?.role !== 'admin' || !logo || iconFor === logo) return;
+    makeAppIcon(logo).then(icon => api('PUT', '/api/settings/app-icon', { icon, src: logo })).catch(() => {});
+  }, [user?.role, logo, iconFor]);
 
   useEffect(() => {
     setSessionExpiredHandler(() => {

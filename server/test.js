@@ -10,6 +10,7 @@ process.env.SIS_RATE_LIMIT = 'off'; // the security test turns limits on for its
 process.env.SIS_DB = path.join(tmpDir, 'test.db');
 process.env.PORT = '0';
 process.env.DEV_MODE = '1';
+process.env.SIS_PUSH_TEST = '1'; // lets the parent app send to a fake push service on 127.0.0.1
 
 const server = require('./server');
 const dbm = require('./db');
@@ -1542,7 +1543,7 @@ describe('SIS full-stack integration', () => {
     assert.equal((await req('POST', `/api/schools/${sch}/plan`, { plan: 'Standard' }, await loginAs('super@sis.app'))).status, 200);
     assert.equal(dbm.one("SELECT COUNT(*) n FROM invoices WHERE school_id=? AND source='upgrade'", sch).n, 0); // replaced by the Super Admin's change
     d = (await req('GET', '/api/data', undefined, admin)).json;
-    assert.deepEqual(d.features.sort(), ['alerts', 'cbt', 'gate', 'parentLinks']);
+    assert.deepEqual(d.features.sort(), ['alerts', 'cbt', 'gate', 'parentApp', 'parentLinks']);
     assert.notEqual((await req('POST', '/api/gate/scan', { mode: 'Arrival', code: 'NOPE' }, admin)).status, 403);
     assert.equal((await req('GET', '/api/pickup/today', undefined, admin)).json.upgrade, 'Premium');
     assert.equal((await req('POST', '/api/billing/plan', { plan: 'Gold' }, admin)).status, 400);
@@ -2180,5 +2181,117 @@ describe('SIS full-stack integration', () => {
     assert.equal(score('SIS/24/007'), before7); assert.equal(score('SIS/24/003'), before3);
     assert.equal((await fix(square, { action: 'undo' })).status, 400); // nothing to undo
     assert.equal((await fix(square, { action: 'keep', note: 'Question is fine' })).status, 200);
+  });
+  it('parent app: family link, free phone alerts instead of SMS, safe pick-up and link reset', async () => {
+    const http = require('node:http');
+    const admin = await loginAs('admin@greenfield.sch'), student = await loginAs('student@greenfield.sch');
+    const png = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
+    // two pupils with the same parent phone are one family
+    const kids = dbm.all("SELECT id, name FROM students WHERE school_id=1 AND status='Active' AND class_name LIKE 'Nursery%' AND id NOT IN (SELECT student_id FROM pickups) ORDER BY id LIMIT 2");
+    assert.equal(kids.length, 2);
+    kids.forEach((k, i) => dbm.run('INSERT OR REPLACE INTO guardians(student_id,name,phone,email,rel) VALUES(?,?,?,?,?)', k.id, 'Mrs. Ada Family', i ? '+234 803 777 0001' : '08037770001', 'ada.family@example.com', 'Mother'));
+    assert.equal((await req('PUT', '/api/settings/pickup', { stages: ['Creche', 'Nursery', 'KG', 'Primary'] }, admin)).status, 200);
+
+    // a fake push service that decrypts like a phone
+    const ua = crypto.createECDH('prime256v1'); ua.generateKeys(); const auth = crypto.randomBytes(16), got = [];
+    const fake = http.createServer((rq, rs) => { const c = []; rq.on('data', d => c.push(d)); rq.on('end', () => { got.push({ h: rq.headers, b: Buffer.concat(c) }); rs.writeHead(201); rs.end(); }); });
+    await new Promise(r => fake.listen(0, '127.0.0.1', r));
+    const open = b => {
+      const salt = b.subarray(0, 16), n = b[20], as = b.subarray(21, 21 + n), ct = b.subarray(21 + n), sh = ua.computeSecret(as);
+      const ikm = Buffer.from(crypto.hkdfSync('sha256', sh, auth, Buffer.concat([Buffer.from('WebPush: info\0'), ua.getPublicKey(), as]), 32));
+      const d = crypto.createDecipheriv('aes-128-gcm', Buffer.from(crypto.hkdfSync('sha256', ikm, salt, Buffer.from('Content-Encoding: aes128gcm\0'), 16)), Buffer.from(crypto.hkdfSync('sha256', ikm, salt, Buffer.from('Content-Encoding: nonce\0'), 12)));
+      d.setAuthTag(ct.subarray(ct.length - 16)); const pt = Buffer.concat([d.update(ct.subarray(0, ct.length - 16)), d.final()]);
+      return JSON.parse(pt.subarray(0, -1).toString());
+    };
+    const plan = dbm.one('SELECT plan FROM schools WHERE id=1').plan;
+    const wait = async (fn, ms = 3000) => { const end = Date.now() + ms; while (Date.now() < end) { if (fn()) return true; await new Promise(r => setTimeout(r, 30)); } return false; };
+
+    try {
+      // the school sees the family and sends the link on WhatsApp
+      assert.equal((await req('GET', '/api/family-links', undefined, student)).status, 403);
+      const fl = await req('GET', '/api/family-links', undefined, admin);
+      assert.equal(fl.status, 200);
+      const fam = fl.json.families.find(f => f.phone === '08037770001');
+      assert.equal(fam.children.length, 2);
+      assert.equal(fam.link, null);
+      const sent = await req('POST', '/api/family-links/link', { phone: fam.phone, via: 'whatsapp' }, admin);
+      assert.equal(sent.status, 200);
+      assert.ok(sent.json.whatsapp.startsWith('https://wa.me/2348037770001?text='));
+      const t = sent.json.url.split('?f=')[1];
+      assert.equal((await req('POST', '/api/family-links/link', { phone: fam.phone, via: 'copy' }, admin)).json.url, sent.json.url); // same link every time
+
+      // the parent opens the app
+      assert.equal((await req('GET', '/api/family?t=nope')).status, 404);
+      const app = await req('GET', `/api/family?t=${t}`);
+      assert.equal(app.status, 200);
+      assert.deepEqual(app.json.children.map(c => c.id).sort(), kids.map(k => k.id).sort());
+      assert.ok(app.json.push.publicKey.length > 80);
+      assert.equal(app.json.children[0].pickup.enabled, true);
+      const man = await req('GET', `/api/family/manifest?t=${t}`);
+      assert.equal(man.json.start_url, `/?f=${t}`);
+      assert.equal(man.json.name, 'Greenfield Secondary School');
+      assert.ok((await req('POST', '/api/family/profile-link', { t, studentId: kids[0].id })).json.url.includes('?p='));
+      assert.equal((await req('POST', '/api/family/profile-link', { t, studentId: 'SIS/24/001' })).status, 404); // not their child
+
+      // turn on alerts (only real push services, or the fake one in tests)
+      const sub = { endpoint: `http://127.0.0.1:${fake.address().port}/push/abc`, keys: { p256dh: ua.getPublicKey().toString('base64url'), auth: auth.toString('base64url') } };
+      assert.equal((await req('POST', '/api/family/push', { t, sub: Object.assign({}, sub, { endpoint: 'https://evil.example.com/x' }) })).status, 400);
+      assert.equal((await req('POST', '/api/family/push', { t, sub })).status, 200);
+      const test = await req('POST', '/api/family/push/test', { t });
+      assert.equal(test.json.delivered, 1);
+      const first = got[got.length - 1];
+      assert.ok(/^vapid t=.+, k=/.test(first.h.authorization));
+      assert.equal(first.h['content-encoding'], 'aes128gcm');
+      assert.ok(open(first.b).body.startsWith('Alerts are on.'));
+      assert.equal(open(first.b).url, `/?f=${t}`);
+
+      // the parent sets up safe pick-up for both children; the school sees it, and no SMS goes out
+      const smsCount = () => dbm.one("SELECT COUNT(*) n FROM outbox WHERE channel='sms' AND to_addr IN ('08037770001','+234 803 777 0001')").n;
+      const sms0 = smsCount(), n0 = got.length;
+      const add = await req('POST', '/api/family/pickup', { t, studentIds: kids.map(k => k.id), person: { name: 'Uncle Tunde', rel: 'Uncle', phone: '08039990000', photo: png } });
+      assert.equal(add.status, 200);
+      const tunde = add.json.pickup[kids[0].id].people.find(p => p.name === 'Uncle Tunde');
+      assert.ok(tunde && add.json.pickup[kids[1].id].people.some(p => p.name === 'Uncle Tunde'));
+      const seen = await req('GET', `/api/pickup/student/${encodeURIComponent(kids[1].id)}`, undefined, admin);
+      assert.equal(seen.json.people.find(p => p.name === 'Uncle Tunde').addedBy, 'parent');
+      assert.ok(await wait(() => got.length >= n0 + 2));
+      assert.ok(open(got[got.length - 1].b).body.includes('Uncle Tunde (Uncle) can now pick up'));
+      assert.equal(smsCount(), sms0);
+
+      // home time: released to the uncle, the parent's phone gets it, the SMS is skipped
+      const rel = await req('POST', '/api/pickup/release', { studentId: kids[0].id, personId: tunde.id, method: 'list' }, admin);
+      assert.equal(rel.status, 200);
+      assert.ok(await wait(() => (dbm.one("SELECT channels FROM notifications WHERE student_id=? AND kind='Collected' ORDER BY id DESC LIMIT 1", kids[0].id) || {}).channels?.startsWith('App')));
+      assert.equal(smsCount(), sms0);
+      const app2 = await req('GET', `/api/family?t=${t}`);
+      assert.ok(app2.json.messages.some(m => m.kind === 'Collected' && m.body.includes('Uncle Tunde')));
+      assert.equal(app2.json.children.find(c => c.id === kids[0].id).today.collected.name, 'Uncle Tunde');
+
+      // a family cannot remove another child's pick-up person
+      const other = dbm.one("SELECT id FROM pickup_people WHERE removed IS NULL AND student_id NOT IN (?,?) LIMIT 1", kids[0].id, kids[1].id);
+      if (other) assert.equal((await req('POST', '/api/family/pickup/remove', { t, id: other.id })).status, 404);
+      assert.equal((await req('POST', '/api/family/pickup/remove', { t, id: add.json.pickup[kids[1].id].people.find(p => p.name === 'Uncle Tunde').id })).status, 200);
+
+      // a new calendar date reaches every family
+      const n1 = got.length;
+      const d = new Date(Date.now() + 5 * 86400000).toISOString().slice(0, 10);
+      assert.equal((await req('POST', '/api/events', { title: 'Inter-house sports', eventDate: d, category: 'Sports', description: 'Come and cheer.', audience: 'All' }, admin)).status, 200);
+      assert.ok(await wait(() => got.slice(n1).some(g => open(g.b).body.startsWith('Inter-house sports'))));
+
+      // lost phone: the school replaces the link; the old one and its alerts stop
+      const reset = await req('POST', '/api/family-links/reset', { phone: fam.phone }, admin);
+      assert.equal(reset.status, 200);
+      assert.notEqual(reset.json.url, sent.json.url);
+      assert.equal((await req('GET', `/api/family?t=${t}`)).status, 404);
+      assert.equal(dbm.one('SELECT COUNT(*) n FROM push_subs WHERE token=?', t).n, 0);
+      // a school without the parent app (Basic plan) cannot open family links
+      const t2 = reset.json.url.split('?f=')[1];
+      dbm.run("UPDATE schools SET plan='Basic' WHERE id=1"); // restored in finally
+      assert.equal((await req('GET', `/api/family?t=${t2}`)).status, 404);
+      assert.equal((await req('GET', '/api/family-links', undefined, admin)).status, 403);
+    } finally {
+      dbm.run('UPDATE schools SET plan=? WHERE id=1', plan);
+      fake.close();
+    }
   });
 });

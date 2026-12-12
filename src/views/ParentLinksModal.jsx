@@ -10,7 +10,7 @@ const statusOf = s =>
   s.link?.submitted || s.completedAt ? ['Completed', 'Published'] : s.link?.opened ? ['Opened', 'Info'] : s.link ? ['Sent', 'Pending'] : ['Not sent', 'Draft'];
 
 // Round green button with the white WhatsApp icon: opens the parent's WhatsApp chat with the message ready
-function WhatsAppButton({ s, ok, busy, onClick }) {
+export function WhatsAppButton({ s, ok, busy, onClick }) {
   const who = s.guardian || 'the parent';
   return (
     <button type="button" onClick={onClick} disabled={busy || !ok}

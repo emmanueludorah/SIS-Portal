@@ -118,6 +118,7 @@ async function sendBrevo(to, subject, body) {
   });
   if (!r.ok) { let m = ''; try { m = (await r.json()).message || ''; } catch { /* no body */ } throw new Error(`Brevo answered HTTP ${r.status}${m ? ': ' + m : ''}`); }
 }
+let parentApp = null; // set up further down (server/parentapp.js); sends free phone alerts to the parent app
 const deliveryDriver = () => [brevoOn() ? 'Email: Brevo' : WEBHOOK ? 'Email: webhook relay' : 'Email: console log', WEBHOOK ? 'SMS: webhook relay' : 'SMS: console log'].join(' · ');
 
 async function sendMessage(channel, to, subject, body, notificationId) {
@@ -162,11 +163,15 @@ function notifyCustom(schoolId, student, kind, body) {
 async function deliverNotification(id) {
   const n = one('SELECT * FROM notifications WHERE id=?', id); if (!n) return;
   const g = one('SELECT * FROM guardians WHERE student_id=?', n.student_id) || {}, use = channelsOf(school(n.school_id))[KIND_KEY[n.kind]] || { sms: true, email: true };
-  const ch = []; if (use.sms && g.phone) ch.push(['sms', g.phone]); if (use.email && g.email) ch.push(['email', g.email]);
+  // the parent app first: it is free, and when the parent's phone gets it the SMS is skipped
+  let app = 0;
+  try { if (parentApp) app = await parentApp.pushToStudent(n.school_id, n.student_id, { kind: n.kind, title: school(n.school_id).name, body: n.body, tag: `${n.kind}-${n.student_id}` }); } catch (e) { console.error('push', e); }
+  const ch = []; if (use.sms && g.phone && !app) ch.push(['sms', g.phone]); if (use.email && g.email) ch.push(['email', g.email]);
   let status = 'Failed', err = null;
-  if (!ch.length) err = use.sms && !use.email ? 'No guardian phone on file' : !use.sms && use.email ? 'No guardian email on file' : 'No guardian phone or email on file';
-  else { const ok = await Promise.all(ch.map(([c, to]) => sendMessage(c, to, c === 'email' ? 'Attendance notice' : null, n.body, id))); status = ok.some(Boolean) ? 'Delivered' : 'Failed'; if (status === 'Failed') err = 'Delivery failed on every channel'; }
-  run('UPDATE notifications SET status=?, error=?, channels=?, attempts=attempts+1 WHERE id=?', status, err, ch.map(c => c[0] === 'sms' ? 'SMS' : 'email').join(' + ') || '—', id);
+  if (!ch.length && !app) err = use.sms && !use.email ? 'No guardian phone on file' : !use.sms && use.email ? 'No guardian email on file' : 'No guardian phone or email on file';
+  else { const ok = await Promise.all(ch.map(([c, to]) => sendMessage(c, to, c === 'email' ? 'Attendance notice' : null, n.body, id))); status = app || ok.some(Boolean) ? 'Delivered' : 'Failed'; if (status === 'Failed') err = 'Delivery failed on every channel'; }
+  const used = (app ? ['App'] : []).concat(ch.map(c => c[0] === 'sms' ? 'SMS' : 'email'));
+  run('UPDATE notifications SET status=?, error=?, channels=?, attempts=attempts+1 WHERE id=?', status, err, used.join(' + ') || '—', id);
   if (n.kind !== 'Absent') run('UPDATE attendance SET notice=? WHERE student_id=? AND date=?', status, n.student_id, ymd(new Date(n.created)));
 }
 async function emailLink(user, kind, byUser) {
@@ -286,6 +291,7 @@ const FEATURE_ROUTES = [
   [/^\/api\/(gate\/|cards\/)/, 'gate'],
   [/^\/api\/(exams|attempts|questions)(\/|$)/, 'cbt'],
   [/^\/api\/profile-links(\/|$)/, 'parentLinks'],
+  [/^\/api\/family-links(\/|$)/, 'parentApp'],
   [/^\/api\/(settings\/notifications$|notifications\/)/, 'alerts']
 ];
 const featureOfRoute = pattern => (FEATURE_ROUTES.find(([re]) => re.test(pattern)) || [])[1] || null;
@@ -674,7 +680,7 @@ function pageOf(f, total, maxAll = 20000) {
   return { size, pages, page, offset: (page - 1) * size };
 }
 const likeOf = v => { const q = str(v, 80).replace(/[%_\\]/g, ''); return q ? `%${q}%` : ''; };
-function schoolInfo(s) { return { id: s.id, name: s.name, short: s.short, city: s.city, plan: s.plan, status: s.status, motto: s.motto, email: s.email, phone: s.phone, address: s.address, logo: s.logo || '', settings: settingsOf(s), alertChannels: channelsOf(s) }; }
+function schoolInfo(s) { return { id: s.id, name: s.name, short: s.short, city: s.city, plan: s.plan, status: s.status, motto: s.motto, email: s.email, phone: s.phone, address: s.address, logo: s.logo || '', appIconFor: s.app_icon_src || '', settings: settingsOf(s), alertChannels: channelsOf(s) }; }
 function eventsFor(sid, role) {
   const audClause = role === 'student'
     ? "AND e.audience IN ('All','Students')"
@@ -940,6 +946,7 @@ route('DELETE', '/api/schools/:id', SUPER, ({ user, params }) => {
     run('DELETE FROM past_results WHERE student_id IN (SELECT id FROM students WHERE school_id=?)', s.id);
     run('DELETE FROM students WHERE school_id=?', s.id);
     run('DELETE FROM users WHERE school_id=?', s.id);
+    if (parentApp) parentApp.forgetSchool(s.id);
     run('DELETE FROM schools WHERE id=?', s.id);
   });
   audit(user, 'Deleted school ' + s.name, null);
@@ -1322,7 +1329,7 @@ route('POST', '/api/sheets/:id/return', ADMIN, ({ user, params, body }) => {
   const t = s.teacher_id && one('SELECT * FROM users WHERE id=?', s.teacher_id); if (t) sendMessage('email', t.email, 'Results returned: ' + s.class_name + ' ' + s.subject, c);
   return { ok: true };
 });
-route('POST', '/api/sheets/:id/publish', ADMIN, ({ user, params }) => { const s = ownSheet(user, params.id); if (s.status !== 'Approved') fail(400, 'Approve the results before publishing.'); run("UPDATE sheets SET status='Published' WHERE id=?", s.id); audit(user, `Published results: ${s.class_name} ${s.subject}`); return { ok: true }; });
+route('POST', '/api/sheets/:id/publish', ADMIN, ({ user, params }) => { const s = ownSheet(user, params.id); if (s.status !== 'Approved') fail(400, 'Approve the results before publishing.'); run("UPDATE sheets SET status='Published' WHERE id=?", s.id); audit(user, `Published results: ${s.class_name} ${s.subject}`); if (parentApp) parentApp.resultsPublished(s); return { ok: true }; });
 route('GET', '/api/students/:id/results', ['admin'], ({ user, params }) => { const s = ownStudent(user, params.id); return { results: academics.resultsForStudent(user.school_id, s.id), days: all('SELECT * FROM attendance WHERE student_id=? ORDER BY date DESC LIMIT 10', s.id) }; });
 // Results options: CBT for Primary 2–6, and report cards for Creche, Nursery and KG
 route('PUT', '/api/settings/academic', ADMIN, ({ user, body }) => {
@@ -1417,6 +1424,7 @@ route('POST', '/api/events', ADMIN, ({ user, body }) => {
     user.school_id, title, category, eventDate, startTime || null, endTime || null, location || null, description, audience, user.id, nowIso()
   ).lastInsertRowid);
   audit(user, `Posted school event: ${title} (${eventDate})`);
+  if (parentApp) parentApp.eventCreated(user.school_id, { id, title, eventDate, audience });
   return { ok: true, id };
 });
 route('DELETE', '/api/events/:id', ADMIN, ({ user, params }) => {
@@ -1832,7 +1840,11 @@ const academics = require('./academics')({ route, fail, one, all, run, tx, nowIs
 const parentLinks = require('./parentlinks')({ hasFeature, route, fail, one, all, run, tx, nowIso, today, str, school, audit, isPhone, isEmail, sendMessage, PUBLIC_URL, ADMIN, storage });
 
 /* ---------- safe pick-up (see server/pickup.js) ---------- */
-const pickup = require('./pickup')({ hasFeature, needFeature, route, fail, one, all, run, tx, nowIso, today, str, school, audit, isPhone, sendMessage, storage, settingsOf, saveSettings, hhmm, fmt12, notifyCustom, linkFromToken: parentLinks.linkFromToken, ADMIN });
+const pickup = require('./pickup')({ hasFeature, needFeature, route, fail, one, all, run, tx, nowIso, today, str, school, audit, isPhone, sendMessage, storage, settingsOf, saveSettings, hhmm, fmt12, notifyCustom, linkFromToken: parentLinks.linkFromToken, ADMIN,
+  pushToStudent: (...a) => (parentApp ? parentApp.pushToStudent(...a) : Promise.resolve(0)) });
+/* ---------- parent app with free phone alerts (see server/parentapp.js) ---------- */
+parentApp = require('./parentapp')({ route, fail, one, all, run, tx, nowIso, today, str, school, schoolInfo, audit, isEmail, sendMessage, PUBLIC_URL, ADMIN, hasFeature,
+  studentsOf, academics, eventsFor, termLabel, pickup, createProfileLink: parentLinks.createLink, storage, isSchoolDay });
 // Demo site only: add Nursery and Primary pupils so visitors can try safe pick-up and early-years report cards
 // Export all of a school's data, and backups (nightly copy + full download for the Super Admin)
 const exporter = require('./exporter')({ route, one, all, run, fail, audit, school, J, ymd, termLabel, schemeOf, partsOf, splitScore, storage, DB_FILE, SUPER, ADMIN,
@@ -1898,7 +1910,7 @@ function serveStatic(req, res, pathname) {
   const file = path.normalize(path.join(STATIC, p)); if (!file.startsWith(STATIC + path.sep)) { res.writeHead(403); return res.end(); }
   fs.readFile(file, (err, data) => {
     if (err) { res.writeHead(404, { 'Content-Type': 'text/plain' }); return res.end('Not found'); }
-    res.writeHead(200, Object.assign({ 'Content-Type': TYPES[path.extname(file)] || 'application/octet-stream', 'Cache-Control': p === '/index.html' ? 'no-cache' : 'public, max-age=300' }, SEC_HEADERS)); res.end(data);
+    res.writeHead(200, Object.assign({ 'Content-Type': TYPES[path.extname(file)] || 'application/octet-stream', 'Cache-Control': p === '/index.html' || p === '/sw.js' ? 'no-cache' : 'public, max-age=300' }, SEC_HEADERS)); res.end(data);
   });
 }
 const server = http.createServer(async (req, res) => {

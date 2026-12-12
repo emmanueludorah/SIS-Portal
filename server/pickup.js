@@ -19,7 +19,7 @@ const MAX_APPROVED = 6;
 const CODE_CHARS = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
 
 module.exports = function createPickup(ctx) {
-  const { hasFeature, route, fail, one, all, run, tx, nowIso, today, str, school, audit, isPhone, sendMessage, storage, settingsOf, saveSettings, hhmm, fmt12, notifyCustom, linkFromToken, ADMIN } = ctx;
+  const { hasFeature, route, fail, one, all, run, tx, nowIso, today, str, school, audit, isPhone, sendMessage, storage, settingsOf, saveSettings, hhmm, fmt12, notifyCustom, linkFromToken, ADMIN, pushToStudent } = ctx;
 
   run(`CREATE TABLE IF NOT EXISTS pickup_people(id INTEGER PRIMARY KEY, school_id INTEGER NOT NULL, student_id TEXT NOT NULL REFERENCES students(id) ON DELETE CASCADE,
     name TEXT NOT NULL, rel TEXT, phone TEXT, photo TEXT, kind TEXT NOT NULL DEFAULT 'approved', valid_on TEXT, code TEXT, added_by TEXT, created TEXT NOT NULL, removed TEXT)`);
@@ -45,10 +45,13 @@ module.exports = function createPickup(ctx) {
   const guardianOf = sid => one('SELECT * FROM guardians WHERE student_id=?', sid) || {};
   const collectedOut = c => (c ? { name: c.person_name, rel: c.rel || '', method: c.method, at: c.at, staff: c.staff || '' } : null);
 
-  // Tell the main parent whenever the pick-up list changes
+  // Tell the main parent whenever the pick-up list changes: in the parent app if they have it, otherwise by SMS
   function tellParent(sch, stu, msg) {
-    const g = guardianOf(stu.id);
-    if (g.phone && isPhone(g.phone)) sendMessage('sms', g.phone, null, `${sch.name}: ${msg} If you did not ask for this, call the school straight away.`).catch(() => {});
+    const g = guardianOf(stu.id), text = `${msg} If you did not ask for this, call the school straight away.`;
+    Promise.resolve(pushToStudent ? pushToStudent(sch.id, stu.id, { kind: 'Pick-up', title: sch.name, body: text, tag: `pickup-${stu.id}` }) : 0)
+      .catch(() => 0)
+      .then(n => { if (!n && g.phone && isPhone(g.phone)) return sendMessage('sms', g.phone, null, `${sch.name}: ${text}`); })
+      .catch(() => {});
   }
 
   function addPerson(sch, stu, input, by, user) {
@@ -204,6 +207,13 @@ module.exports = function createPickup(ctx) {
     return { cards: [...by.values()] };
   });
 
+  // What parents set up themselves (from the parent app or profile link), newest first
+  route('GET', '/api/pickup/parent-changes', ADMIN, ({ user }) => {
+    const rows = all(`SELECT p.*, s.name child, s.class_name cls FROM pickup_people p JOIN students s ON s.id=p.student_id
+      WHERE p.school_id=? AND p.added_by='parent' AND p.kind='approved' ORDER BY COALESCE(p.removed, p.created) DESC LIMIT 20`, user.school_id);
+    return { changes: rows.map(p => ({ id: p.id, studentId: p.student_id, child: p.child, cls: p.cls, name: p.name, rel: p.rel || '', photo: p.photo || '', oneDay: !!p.valid_on, at: p.removed || p.created, removed: !!p.removed })) };
+  });
+
   route('PUT', '/api/settings/pickup', ADMIN, ({ user, body }) => {
     const stages = (Array.isArray(body.stages) ? body.stages : []).filter(x => STAGES.includes(x));
     saveSettings(user.school_id, { pickup: { stages } });
@@ -236,5 +246,5 @@ module.exports = function createPickup(ctx) {
     return Object.assign({ ok: true }, parentView(sc, s));
   });
 
-  return { enabledFor, stagesOf, RELS, STAGES };
+  return { enabledFor, stagesOf, RELS, STAGES, addPerson, removePerson, parentView };
 };

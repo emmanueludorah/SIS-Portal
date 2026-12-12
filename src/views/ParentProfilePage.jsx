@@ -29,8 +29,10 @@ function Section({ n, title, sub, children }) {
 }
 
 // Who can collect the child from school. Saves straight away (separate from the profile form).
-function PickupSection({ token, first }) {
-  const [p, setP] = useState(null);
+// Used by the profile link (token) and by the parent app (source: { view, add(person, alsoIds), remove(person) } returning the new view).
+export function PickupSection({ token, first, source, siblings = [] }) {
+  const [p, setP] = useState(source ? source.view : null);
+  const [also, setAlso] = useState([]);
   const [adding, setAdding] = useState(false);
   const [v, setV] = useState({ name: '', rel: '', phone: '', photo: '', oneDay: false });
   const [errs, setErrs] = useState({});
@@ -39,7 +41,10 @@ function PickupSection({ token, first }) {
   const [removing, setRemoving] = useState(null);
   const camRef = useRef(null);
   const galRef = useRef(null);
-  useEffect(() => { api('GET', `/api/profile-link/pickup?t=${encodeURIComponent(token)}`).then(setP).catch(() => setP(false)); }, [token]);
+  useEffect(() => {
+    if (source) { setP(source.view); return; }
+    api('GET', `/api/profile-link/pickup?t=${encodeURIComponent(token)}`).then(setP).catch(() => setP(false));
+  }, [token, source?.view]); // eslint-disable-line react-hooks/exhaustive-deps
   if (!p || !p.enabled) return null;
 
   const KEY = { name: 'pName', rel: 'pRel', phone: 'pPhone', photo: 'pPhoto' };
@@ -48,15 +53,17 @@ function PickupSection({ token, first }) {
   const add = async () => {
     setBusy(true); setMsg('');
     try {
-      const r = await api('POST', '/api/profile-link/pickup', { t: token, person: v });
+      const r = source ? await source.add(v, also) : await api('POST', '/api/profile-link/pickup', { t: token, person: v });
       setP(r); setAdding(false);
-      setMsg(`${v.name} can now collect ${first}${v.oneDay ? ' today' : ''}. We sent you an SMS to confirm.`);
+      const names = [first, ...siblings.filter(x => also.includes(x.id)).map(x => x.firstName)];
+      setMsg(`${v.name} can now collect ${names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}` : first}${v.oneDay ? ' today' : ''}. We sent you a message to confirm.`);
+      setAlso([]);
       setV({ name: '', rel: '', phone: '', photo: '', oneDay: false });
     } catch (e) { setErrs(e.fields || {}); if (!e.fields) setMsg(e.message); } finally { setBusy(false); }
   };
   const remove = async person => {
     setBusy(true); setMsg('');
-    try { setP(await api('POST', '/api/profile-link/pickup/remove', { t: token, id: person.id })); setMsg(`${person.name} has been removed.`); } catch (e) { setMsg(e.message); } finally { setBusy(false); setRemoving(null); }
+    try { setP(source ? await source.remove(person) : await api('POST', '/api/profile-link/pickup/remove', { t: token, id: person.id })); setMsg(`${person.name} has been removed.`); } catch (e) { setMsg(e.message); } finally { setBusy(false); setRemoving(null); }
   };
   const permanent = p.people.filter(x => !x.oneDay).length;
 
@@ -64,7 +71,7 @@ function PickupSection({ token, first }) {
     <section className="bg-white border border-sis-border rounded-2xl p-5 max-sm:p-4 flex flex-col gap-4" id="pickup">
       <div>
         <h2 className="text-[16px] font-bold text-sis-navy">Who can pick up {first}?</h2>
-        <p className="text-[13px] text-[#4A5C73] mt-1">The school will only release {first} to people on this list, after checking their face against the photo. You get an SMS every time {first} is collected. This saves straight away.</p>
+        <p className="text-[13px] text-[#4A5C73] mt-1">The school will only release {first} to people on this list, after checking their face against the photo. You get a message every time {first} is collected. This saves straight away.</p>
       </div>
       {p.people.length ? (
         <div className="flex flex-col gap-2.5">
@@ -113,6 +120,16 @@ function PickupSection({ token, first }) {
             <input type="checkbox" className="mt-0.5 w-5 h-5 accent-sis-blue flex-none" checked={v.oneDay} onChange={e => set('oneDay', e.target.checked)} />
             <span>Just for today <span className="block text-[12px] text-[#4A5C73]">e.g. an uncle collecting {first} once. They are removed automatically tomorrow.</span></span>
           </label>
+          {siblings.length ? (
+            <div className="flex flex-col gap-2">
+              {siblings.map(x => (
+                <label key={x.id} className="flex items-center gap-3 text-[14px] cursor-pointer">
+                  <input type="checkbox" className="w-5 h-5 accent-sis-blue flex-none" checked={also.includes(x.id)} onChange={e => setAlso(a => (e.target.checked ? [...a, x.id] : a.filter(y => y !== x.id)))} />
+                  Also allow them to pick up {x.firstName}
+                </label>
+              ))}
+            </div>
+          ) : null}
           <div className="flex gap-2.5">
             <Button disabled={busy} onClick={add}>{busy ? 'Saving…' : 'Add person'}</Button>
             <Button variant="secondary" onClick={() => { setAdding(false); setErrs({}); }}>Cancel</Button>
