@@ -2144,4 +2144,41 @@ describe('SIS full-stack integration', () => {
     assert.equal((await req('POST', `/api/users/${arow.id}/2fa-reset`, {}, superCookie)).status, 200);
     assert.ok((await req('POST', '/api/auth/login', { email: 'admin@greenfield.sch', password: 'demo1234' })).json.user);
   });
+  it('shows teachers which questions students flagged and lets them resolve and re-mark', async () => {
+    const teacher = await loginAs('teacher@greenfield.sch'), student = await loginAs('student@greenfield.sch');
+    const x = dbm.one("SELECT id FROM exams WHERE title='JSS 2 Mathematics · Term 1 CBT'");
+    const score = sid => dbm.one('SELECT objective FROM attempts WHERE exam_id=? AND student_id=?', x.id, sid).objective;
+    assert.equal((await req('GET', `/api/exams/${x.id}/flags`, undefined, student)).status, 403);
+    const r = await req('GET', `/api/exams/${x.id}/flags`, undefined, teacher);
+    assert.equal(r.status, 200);
+    const prime = r.json.questions.find(q => q.text === 'Which of these is a prime number?');
+    const square = r.json.questions.find(q => q.text.startsWith('The perimeter of a square'));
+    assert.equal(prime.flaggedBy.length, 2); assert.equal(square.flaggedBy.length, 1);
+    assert.ok(prime.picks[0] >= 1 && prime.picks[2] >= 1); // shows what students picked
+    const fix = (q, b) => req('POST', `/api/exams/${x.id}/questions/${q.id}/fix`, b, teacher);
+    assert.equal((await fix(prime, { action: 'answer', answers: [2] })).status, 400); // already the answer
+    assert.equal((await fix(prime, { action: 'answer', answers: [] })).status, 400);
+    assert.equal((await fix(prime, { action: 'nonsense' })).status, 400);
+    const before7 = score('SIS/24/007'), before3 = score('SIS/24/003');
+    // accept A as well as C: the student who picked A gains a mark
+    const acc = await fix(prime, { action: 'answer', answers: [2, 0], note: 'Option A was printed wrongly' });
+    assert.equal(acc.status, 200); assert.ok(acc.json.changed >= 1);
+    assert.equal(score('SIS/24/007'), before7 + 1); assert.equal(score('SIS/24/003'), before3);
+    // give everyone the mark, then undo
+    assert.equal((await fix(prime, { action: 'void' })).status, 200);
+    assert.equal(score('SIS/24/007'), before7 + 1);
+    assert.equal((await fix(prime, { action: 'undo' })).status, 200);
+    assert.equal(score('SIS/24/007'), before7);
+    // change the key to B and update the bank; undo puts the bank back
+    assert.equal((await fix(square, { action: 'answer', answers: [1], updateBank: true })).status, 200);
+    assert.equal(dbm.one('SELECT answer FROM questions WHERE id=?', square.id).answer, 1);
+    assert.equal(score('SIS/24/007'), before7 + 1); assert.equal(score('SIS/24/003'), before3 - 1);
+    const again = (await req('GET', `/api/exams/${x.id}/flags`, undefined, teacher)).json.questions.find(q => q.id === square.id);
+    assert.equal(again.fix.action, 'answer'); assert.deepEqual(again.fix.answers, [1]);
+    assert.equal((await fix(square, { action: 'undo' })).status, 200);
+    assert.equal(dbm.one('SELECT answer FROM questions WHERE id=?', square.id).answer, 2);
+    assert.equal(score('SIS/24/007'), before7); assert.equal(score('SIS/24/003'), before3);
+    assert.equal((await fix(square, { action: 'undo' })).status, 400); // nothing to undo
+    assert.equal((await fix(square, { action: 'keep', note: 'Question is fine' })).status, 200);
+  });
 });
