@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { api } from '../lib/api';
+import { Flag } from 'lucide-react';
 import {
   cbtClassOk, fmtDate, fmtDay, fmtHM, fmtTime, fmtWhen, initials, maskPhone,
   minsOf, nowMins, ordinal, pad, plural, pwChecklist
@@ -272,9 +273,15 @@ export function LiveExamRunner({ session, student, onFinished, onToast }) {
             <Button variant="secondary" disabled={cur === 0 || noBack} onClick={() => goQuestion(cur - 1)}>
               Previous
             </Button>
-            <Button variant="secondary" onClick={() => toggleFlag(q.id)}>
-              {isFlagged ? 'Remove flag' : 'Flag for review'}
-            </Button>
+            {/* flag icon: tap to mark this question to come back to (amber when flagged) */}
+            <button type="button" onClick={() => toggleFlag(q.id)} aria-pressed={isFlagged}
+              aria-label={isFlagged ? `Remove flag from question ${cur + 1}` : `Flag question ${cur + 1} for review`}
+              title={isFlagged ? 'Remove flag' : 'Flag for review'}
+              className={`w-11 h-11 rounded-full flex items-center justify-center border transition-colors ${isFlagged
+                ? 'bg-[#FEF3C7] border-[#F59E0B] text-[#B45309]'
+                : 'bg-white border-[#CBD7E1] text-[#4A5C73] hover:border-[#F59E0B] hover:text-[#B45309]'}`}>
+              <Flag size={19} strokeWidth={2.2} fill={isFlagged ? 'currentColor' : 'none'} aria-hidden="true" />
+            </button>
             <Button disabled={cur === qs.length - 1} onClick={() => goQuestion(cur + 1)}>
               Next
             </Button>
@@ -667,7 +674,7 @@ export function StudentViews({ screen, data, onNav, onReload, onStartExam, examD
             {instrExam.settings?.back ? (
               <li><strong>No going back:</strong> once you move to the next question, you cannot return to earlier questions.</li>
             ) : (
-              <li>Use <strong>Flag for review</strong> for questions you want to revisit.</li>
+              <li>Tap the <strong>flag</strong> on a question you want to come back to before you submit.</li>
             )}
             {instrExam.settings?.tab !== false ? (
               <li><strong>Stay on this screen.</strong> Leaving the exam tab is recorded. After <strong>{maxW} warnings</strong> the exam is submitted automatically.</li>
