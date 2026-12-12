@@ -1597,6 +1597,56 @@ route('POST', '/api/attempts/:id/theory', STAFF_EXAM, ({ user, params, body }) =
   run('UPDATE attempts SET theory=? WHERE id=?', v, a.id); const s = one('SELECT name FROM students WHERE id=?', a.student_id);
   audit(user, `Marked theory for ${s.name} (${x.title}): ${v}/${a.theory_max}`); return { ok: true };
 });
+/* ---------- flagged questions: what students flagged, and how the teacher settled it ---------- */
+route('GET', '/api/exams/:id/flags', STAFF_EXAM, ({ user, params }) => {
+  const x = ownExam(user, params.id), fixes = all('SELECT * FROM exam_fixes WHERE exam_id=?', x.id);
+  const atts = all("SELECT a.*, s.name FROM attempts a JOIN students s ON s.id=a.student_id WHERE a.exam_id=? AND a.status='Submitted' ORDER BY s.name", x.id);
+  const qs = all('SELECT q.* FROM exam_questions eq JOIN questions q ON q.id=eq.question_id WHERE eq.exam_id=? ORDER BY eq.pos', x.id);
+  return { exam: examRow(x), submitted: atts.length, questions: qs.map((q, i) => {
+    const opts = J(q.options, null), picks = opts ? opts.map(() => 0) : null, by = []; let blank = 0;
+    atts.forEach(a => {
+      if (J(a.flags, []).map(Number).includes(q.id)) by.push(a.name);
+      if (!opts) return; const o = pickedOption(a, q.id); if (o === null) blank++; else if (picks[o] != null) picks[o]++;
+    });
+    const f = fixes.find(r => r.question_id === q.id);
+    return { id: q.id, no: i + 1, type: q.type, text: q.text, options: opts, answer: q.answer, picks, blank, flaggedBy: by,
+      fix: f ? { action: f.action, answers: J(f.answers, []), note: f.note, by: f.by_name, at: f.at, bank: !!f.bank } : null };
+  }) };
+});
+route('POST', '/api/exams/:id/questions/:qid/fix', STAFF_EXAM, ({ user, params, body }) => {
+  const x = ownExam(user, params.id), qid = +params.qid;
+  if (!one('SELECT 1 FROM exam_questions WHERE exam_id=? AND question_id=?', x.id, qid)) fail(404, 'That question is not in this exam.');
+  const q = one('SELECT * FROM questions WHERE id=?', qid), opts = J(q.options, null), action = String(body.action || '');
+  const prev = one('SELECT * FROM exam_fixes WHERE exam_id=? AND question_id=?', x.id, qid), label = `Q${one('SELECT pos FROM exam_questions WHERE exam_id=? AND question_id=?', x.id, qid).pos + 1}`;
+  // put the question bank back if this fix changed it and nobody has changed it since
+  const undoBank = () => { if (prev && prev.bank && prev.old_answer != null && J(prev.answers, [])[0] === q.answer) run('UPDATE questions SET answer=? WHERE id=?', prev.old_answer, qid); };
+  let changed = 0;
+  tx(() => {
+    if (action === 'undo') {
+      if (!prev) fail(400, 'This question has not been resolved yet.');
+      undoBank(); run('DELETE FROM exam_fixes WHERE exam_id=? AND question_id=?', x.id, qid);
+    } else {
+      if (!['keep', 'answer', 'void'].includes(action)) fail(400, 'Choose how to resolve this question.');
+      if (action !== 'keep' && q.type !== 'Objective') fail(400, 'Theory answers are marked by hand. Change the marks from the Scores list instead.');
+      let answers = null, bank = 0;
+      if (action === 'answer') {
+        answers = [...new Set((Array.isArray(body.answers) ? body.answers : []).map(Number))].filter(n => Number.isInteger(n) && n >= 0 && n < opts.length).sort();
+        if (!answers.length) fail(400, 'Choose the correct answer.', { field: 'fixAns' });
+        if (answers.length === 1 && answers[0] === q.answer && !(prev && prev.bank)) fail(400, `${'ABCD'[q.answer]} is already the correct answer. Choose "Keep as it is" instead.`, { field: 'fixAns' });
+        if (answers.length === opts.length) fail(400, 'Every option is ticked. Choose "Give everyone the mark" instead.', { field: 'fixAns' });
+      }
+      undoBank();
+      const old = one('SELECT answer FROM questions WHERE id=?', qid).answer;
+      if (action === 'answer' && answers.length === 1 && body.updateBank) { run('UPDATE questions SET answer=? WHERE id=?', answers[0], qid); bank = 1; }
+      run('INSERT OR REPLACE INTO exam_fixes(exam_id,question_id,action,answers,note,by_name,at,old_answer,bank) VALUES(?,?,?,?,?,?,?,?,?)',
+        x.id, qid, action, answers ? JSON.stringify(answers) : null, str(body.note, 300) || null, user.name, nowIso(), old, bank);
+    }
+    changed = remarkExam(x.id);
+  });
+  const what = { undo: 'Undid the fix for', keep: 'Kept', answer: 'Changed the correct answer for', void: 'Gave everyone the mark for' }[action];
+  audit(user, `${what} ${label} in ${x.title}${changed ? ` (${changed} score${changed === 1 ? '' : 's'} changed)` : ''}`);
+  return { ok: true, changed };
+});
 route('POST', '/api/questions', STAFF_EXAM, ({ user, body }) => {
   const type = body.type === 'Theory' ? 'Theory' : 'Objective', text = str(body.text, 1000), subject = str(body.subject, 60), e = {};
   if (text.length < 10) e.qx = 'Write the full question (at least 10 characters).'; if (!subject) e.qsub = 'Choose a subject.';
@@ -1668,11 +1718,36 @@ function attemptView(a) {
   return { attempt: { id: a.id, status: a.status, started: a.started, deadline: a.deadline, answers: J(a.answers, {}), flags: J(a.flags, []), warns: a.warns, maxWarns: settings.max || 3, tab: settings.tab !== false, noBack: !!settings.back, furthest: a.furthest, ref: a.ref, auto: !!a.auto, now: nowIso() },
     exam: { id: x.id, title: x.title, mins: x.mins }, questions };
 }
+// Teacher fixes for one exam: { questionId: { action: 'keep'|'answer'|'void', answers: [option indexes] } }
+function examFixes(examId) {
+  const m = {}; all('SELECT * FROM exam_fixes WHERE exam_id=?', examId).forEach(f => { m[f.question_id] = { action: f.action, answers: J(f.answers, []) }; }); return m;
+}
+// The original option index a student picked (options can be shuffled per student), or null if blank
+const pickedOption = (a, qid) => { const d = J(a.answers, {})[qid], perms = J(a.perms, {}); if (d === undefined || d === null || d === '') return null; return perms[qid] ? perms[qid][+d] : +d; };
+// Marks the objective questions of an attempt, applying any teacher fixes for the exam
+function markObjective(a, fixes) {
+  let obj = 0, objMax = 0, thMax = 0;
+  J(a.qorder, []).forEach(qid => {
+    const q = one('SELECT * FROM questions WHERE id=?', qid); if (q.type === 'Theory') { thMax += 10; return; }
+    objMax++; const f = fixes[qid];
+    if (f && f.action === 'void') { obj++; return; } // everyone gets this mark
+    const orig = pickedOption(a, qid); if (orig === null) return;
+    if (f && f.action === 'answer' ? f.answers.includes(orig) : orig === q.answer) obj++;
+  });
+  return { obj, objMax, thMax };
+}
 function submitAttempt(id, auto) {
   const a = one('SELECT * FROM attempts WHERE id=?', id); if (!a || a.status === 'Submitted') return;
-  const ans = J(a.answers, {}), perms = J(a.perms, {}); let obj = 0, objMax = 0, thMax = 0;
-  J(a.qorder, []).forEach(qid => { const q = one('SELECT * FROM questions WHERE id=?', qid); if (q.type === 'Theory') { thMax += 10; return; } objMax++; const d = ans[qid]; if (d === undefined || d === null || d === '') return; const orig = perms[qid] ? perms[qid][+d] : +d; if (orig === q.answer) obj++; });
+  const { obj, objMax, thMax } = markObjective(a, examFixes(a.exam_id));
   run("UPDATE attempts SET status='Submitted', submitted=?, objective=?, objective_max=?, theory_max=?, auto=?, ref=? WHERE id=?", nowIso(), obj, objMax, thMax, auto ? 1 : 0, 'CBT-' + crypto.randomInt(100000, 999999), id);
+}
+// Re-marks every submitted attempt after a fix; returns how many students' scores changed
+function remarkExam(examId) {
+  const fixes = examFixes(examId); let changed = 0;
+  all("SELECT * FROM attempts WHERE exam_id=? AND status='Submitted'", examId).forEach(a => {
+    const { obj } = markObjective(a, fixes); if (obj !== a.objective) { run('UPDATE attempts SET objective=? WHERE id=?', obj, a.id); changed++; }
+  });
+  return changed;
 }
 const myAttempt = (u, id) => { const a = one('SELECT * FROM attempts WHERE id=?', +id); if (!a || a.student_id !== u.student_id) fail(404, 'Not found.'); if (a.status === 'In progress' && Date.now() > Date.parse(a.deadline) + 30000) { submitAttempt(a.id, false); return one('SELECT * FROM attempts WHERE id=?', a.id); } return a; };
 route('POST', '/api/exams/:id/start', ['student'], ({ user, params }) => {

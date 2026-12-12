@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import { Check, Flag } from 'lucide-react';
 import { api } from '../lib/api';
 import { fmtStamp, fmtWhen, plural } from '../lib/format';
 import {
@@ -14,6 +15,7 @@ import {
   PageHead,
   Skeleton,
   StatCard,
+  Tabs,
   inputCls
 } from './ui';
 
@@ -241,6 +243,7 @@ export function SubmissionsMarking({ exams, selectedId, onSelect, onReload, onTo
   const [scoreErr, setScoreErr] = useState('');
   const [busy, setBusy] = useState(false);
   const [confirmRel, setConfirmRel] = useState(false);
+  const [tab, setTab] = useState('scores');
 
   const load = async id => {
     if (!id) return;
@@ -359,6 +362,11 @@ export function SubmissionsMarking({ exams, selectedId, onSelect, onReload, onTo
             </AlertBox>
           ) : null}
 
+          <Tabs items={[['scores', 'Scores'], ['flags', 'Flagged questions']]} active={tab} onChange={setTab} />
+
+          {tab === 'flags' ? (
+            <FlaggedQuestions examId={ex.id} released={!!ex.released} onChanged={async () => { await load(ex.id); await onReload(); }} onToast={onToast} />
+          ) : (
           <DataTable
             heads={['Student', { label: 'Objective', num: true }, { label: 'Theory', num: true }, { label: 'Total', num: true }, 'Marking']}
             empty={<EmptyBox title="No submissions for this exam yet" />}
@@ -416,6 +424,7 @@ export function SubmissionsMarking({ exams, selectedId, onSelect, onReload, onTo
               </tr>
             ))}
           </DataTable>
+          )}
         </>
       )}
 
@@ -464,6 +473,286 @@ export function SubmissionsMarking({ exams, selectedId, onSelect, onReload, onTo
         onConfirm={releaseResults}
       />
     </Card>
+  );
+}
+
+/* ---------- Flagged questions: what students flagged during the exam, and how the teacher settles it ---------- */
+const LETTERS = 'ABCD';
+const FIX_TEXT = {
+  keep: 'Kept as it is',
+  answer: 'Correct answer changed',
+  void: 'Everyone given the mark'
+};
+
+// The answer(s) that currently earn the mark for this question
+const rightAnswers = q => (q.fix && q.fix.action === 'answer' ? q.fix.answers : q.answer == null ? [] : [q.answer]);
+
+function FlaggedQuestions({ examId, released, onChanged, onToast }) {
+  const [data, setData] = useState(null);
+  const [showAll, setShowAll] = useState(false);
+  const [resolving, setResolving] = useState(null);
+  const [undoing, setUndoing] = useState(null);
+  const [busy, setBusy] = useState(false);
+
+  const load = async () => {
+    try {
+      setData(await api('GET', `/api/exams/${examId}/flags`));
+    } catch (e) {
+      onToast(e.message);
+    }
+  };
+  useEffect(() => {
+    setData(null);
+    load();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [examId]);
+
+  if (!data) return <Skeleton rows={3} />;
+
+  const flagged = data.questions.filter(q => q.flaggedBy.length || q.fix);
+  const open = flagged.filter(q => q.flaggedBy.length && !q.fix).length;
+  const list = (showAll ? data.questions : flagged).slice().sort((a, b) => b.flaggedBy.length - a.flaggedBy.length || a.no - b.no);
+
+  const undo = async () => {
+    setBusy(true);
+    try {
+      const r = await api('POST', `/api/exams/${examId}/questions/${undoing.id}/fix`, { action: 'undo' });
+      setUndoing(null);
+      await load();
+      await onChanged();
+      onToast(r.changed ? `Undone. ${plural(r.changed, 'score')} changed back.` : 'Undone.');
+    } catch (e) {
+      onToast(e.message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div className="flex flex-col gap-4">
+      <p className="text-[13px] text-[#4A5C73]">
+        Students tap the flag on questions they were unsure about. A question many students flag may be wrong or unclear.
+        Check it, then resolve it. Scores update for everyone straight away.
+      </p>
+
+      <div className="flex justify-between items-center gap-3 flex-wrap">
+        <div className="flex gap-2 flex-wrap">
+          <Chip label={open ? `${plural(open, 'question')} to check` : 'Nothing to check'} kindOverride={open ? 'Needs marking' : 'Achieved'} />
+          <Chip label={`${plural(data.submitted, 'submission')}`} kindOverride="Answered" />
+        </div>
+        <label className="flex items-center gap-2 text-[13px] cursor-pointer">
+          <input type="checkbox" checked={showAll} onChange={e => setShowAll(e.target.checked)} />
+          Show all questions
+        </label>
+      </div>
+
+      {!list.length ? (
+        <EmptyBox
+          title="No flagged questions"
+          msg={data.submitted ? 'No student flagged a question in this exam.' : 'Flags show here once students submit.'}
+        />
+      ) : (
+        list.map(q => (
+          <FlaggedCard key={q.id} q={q} total={data.submitted} onResolve={() => setResolving(q)} onUndo={() => setUndoing(q)} />
+        ))
+      )}
+
+      <ResolveModal
+        q={resolving}
+        examId={examId}
+        released={released}
+        onClose={() => setResolving(null)}
+        onSaved={async r => {
+          setResolving(null);
+          await load();
+          await onChanged();
+          onToast(r.changed ? `Saved. Scores changed for ${plural(r.changed, 'student')}.` : 'Saved. No scores changed.');
+        }}
+      />
+
+      <ConfirmModal
+        open={!!undoing}
+        title={undoing ? `Undo the fix for Q${undoing.no}?` : ''}
+        msg="The question goes back to its original answer and every score is marked again."
+        label="Undo fix"
+        busy={busy}
+        onCancel={() => setUndoing(null)}
+        onConfirm={undo}
+      />
+    </div>
+  );
+}
+
+function FlaggedCard({ q, total, onResolve, onUndo }) {
+  const right = rightAnswers(q);
+  const answered = q.picks ? q.picks.reduce((a, b) => a + b, 0) : 0;
+  const n = q.flaggedBy.length;
+  return (
+    <article className="border border-sis-border rounded-xl p-4 flex flex-col gap-3 bg-white">
+      <div className="flex justify-between items-start gap-3 flex-wrap">
+        <div className="flex items-center gap-2 flex-wrap">
+          <strong className="text-[14px]">Q{q.no}</strong>
+          <span className="text-[12px] text-[#4A5C73]">{q.type}</span>
+          {n ? (
+            <span className="inline-flex items-center gap-1.5 text-[12px] font-semibold text-[#B45309] bg-[#FEF3C7] border border-[#F59E0B]/50 rounded-full px-2.5 py-1">
+              <Flag size={13} fill="currentColor" aria-hidden="true" />
+              Flagged by {n} of {total}
+            </span>
+          ) : null}
+        </div>
+        {q.fix ? <Chip label={FIX_TEXT[q.fix.action]} kindOverride="Achieved" /> : n ? <Chip label="Needs checking" kindOverride="Needs marking" /> : null}
+      </div>
+
+      <p className="text-[15px] font-medium leading-6">{q.text}</p>
+
+      {q.options ? (
+        <ul className="flex flex-col gap-1.5" aria-label="What students picked">
+          {q.options.map((o, i) => {
+            const c = q.picks[i], pct = answered ? Math.round((c / answered) * 100) : 0, ok = q.fix?.action === 'void' || right.includes(i);
+            return (
+              <li key={i} className={`relative rounded-lg border px-3 py-2 overflow-hidden ${ok ? 'border-[#10B981]/60' : 'border-sis-border'}`}>
+                <div className={`absolute inset-y-0 left-0 ${ok ? 'bg-[#D1FAE5]' : 'bg-[#EEF2F6]'}`} style={{ width: `${pct}%` }} aria-hidden="true" />
+                <div className="relative flex justify-between gap-3 text-[13px]">
+                  <span className="flex items-center gap-1.5">
+                    <strong>{LETTERS[i]}.</strong> {o}
+                    {right.includes(i) ? <Check size={15} className="text-[#047857]" aria-label="earns the mark" /> : null}
+                  </span>
+                  <span className="text-[#4A5C73] whitespace-nowrap">{plural(c, 'student')}</span>
+                </div>
+              </li>
+            );
+          })}
+          {q.blank ? <li className="text-[12px] text-[#4A5C73]">Left blank: {q.blank}</li> : null}
+        </ul>
+      ) : (
+        <p className="text-[12px] text-[#4A5C73]">Theory answers are marked by hand from the Scores tab.</p>
+      )}
+
+      {n ? <p className="text-[12px] text-[#4A5C73]"><strong>Flagged by:</strong> {q.flaggedBy.join(', ')}</p> : null}
+
+      {q.fix ? (
+        <div className="text-[12px] bg-[#ECFDF5] border border-[#10B981]/40 rounded-lg px-3 py-2">
+          <strong>{FIX_TEXT[q.fix.action]}</strong>
+          {q.fix.action === 'answer' ? ` · now ${q.fix.answers.map(i => LETTERS[i]).join(' or ')}` : ''}
+          {q.fix.bank ? ' · question bank updated' : ''}
+          <div className="text-[#4A5C73]">By {q.fix.by} · {fmtStamp(q.fix.at)}{q.fix.note ? ` · “${q.fix.note}”` : ''}</div>
+        </div>
+      ) : null}
+
+      <div className="flex gap-2 justify-end">
+        {q.fix ? (
+          <>
+            <Button variant="ghost" size="sm" onClick={onUndo}>Undo</Button>
+            <Button variant="secondary" size="sm" onClick={onResolve}>Change</Button>
+          </>
+        ) : (
+          <Button size="sm" onClick={onResolve}>Resolve</Button>
+        )}
+      </div>
+    </article>
+  );
+}
+
+function ResolveModal({ q, examId, released, onClose, onSaved }) {
+  const [action, setAction] = useState('keep');
+  const [answers, setAnswers] = useState([]);
+  const [bank, setBank] = useState(true);
+  const [note, setNote] = useState('');
+  const [err, setErr] = useState('');
+  const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    if (!q) return;
+    setAction(q.fix ? q.fix.action : 'keep');
+    setAnswers(q.fix?.action === 'answer' ? q.fix.answers : []);
+    setBank(q.fix ? q.fix.bank : true);
+    setNote(q.fix?.note || '');
+    setErr('');
+  }, [q]);
+
+  if (!q) return null;
+  const objective = !!q.options;
+  const choices = [
+    ['keep', 'Keep as it is', 'The question and its answer are correct. No scores change.'],
+    ...(objective
+      ? [
+          ['answer', 'Change the correct answer', 'Pick the right option. Tick two options to accept both. Every student is marked again.'],
+          ['void', 'Give everyone the mark', 'The question is wrong or unclear. Every student who sat the exam gets this mark.']
+        ]
+      : [])
+  ];
+  const toggle = i => {
+    setErr('');
+    setAnswers(a => (a.includes(i) ? a.filter(x => x !== i) : [...a, i].sort()));
+  };
+
+  const save = async () => {
+    if (action === 'answer' && !answers.length) return setErr('Choose the correct answer.');
+    setBusy(true);
+    try {
+      const r = await api('POST', `/api/exams/${examId}/questions/${q.id}/fix`, { action, answers, note, updateBank: answers.length === 1 && bank });
+      onSaved(r);
+    } catch (e) {
+      setErr(e.message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <Modal open={!!q} onClose={onClose} title={`Resolve Q${q.no}`}>
+      <div className="flex flex-col gap-4">
+        <p className="text-[14px] font-medium">{q.text}</p>
+        {released ? (
+          <AlertBox kind="warn" title="Results are already released.">
+            Students will see their new scores straight away.
+          </AlertBox>
+        ) : null}
+
+        <fieldset className="flex flex-col gap-2">
+          <legend className="text-[13px] font-semibold mb-1">What should happen?</legend>
+          {choices.map(([v, t, h]) => (
+            <label key={v} className={`flex gap-3 items-start border rounded-lg px-3 py-2.5 cursor-pointer ${action === v ? 'border-sis-blue bg-sis-tint' : 'border-sis-border'}`}>
+              <input type="radio" name="fix" className="mt-1" checked={action === v} onChange={() => { setAction(v); setErr(''); }} />
+              <span>
+                <span className="block text-[14px] font-semibold">{t}</span>
+                <span className="block text-[12px] text-[#4A5C73]">{h}</span>
+              </span>
+            </label>
+          ))}
+        </fieldset>
+
+        {action === 'answer' ? (
+          <div className="flex flex-col gap-2" id="fixAns">
+            <span className="text-[13px] font-semibold">Correct answer</span>
+            {q.options.map((o, i) => (
+              <label key={i} className="flex items-center gap-2.5 text-[14px] cursor-pointer">
+                <input type="checkbox" checked={answers.includes(i)} onChange={() => toggle(i)} />
+                <strong>{LETTERS[i]}.</strong> {o}
+                {i === q.answer ? <span className="text-[12px] text-[#4A5C73]">(current answer)</span> : null}
+              </label>
+            ))}
+            {answers.length === 1 ? (
+              <label className="flex items-start gap-2.5 text-[13px] cursor-pointer mt-1">
+                <input type="checkbox" className="mt-0.5" checked={bank} onChange={e => setBank(e.target.checked)} />
+                <span>Also fix it in the question bank, so future exams use this answer</span>
+              </label>
+            ) : null}
+          </div>
+        ) : null}
+
+        <Field label="Note (optional)" id="fixNote" help="e.g. Option C was printed wrongly">
+          <input id="fixNote" className={inputCls(false)} value={note} maxLength={300} onChange={e => setNote(e.target.value)} />
+        </Field>
+
+        {err ? <p className="text-[13px] text-[#B42318]" role="alert">{err}</p> : null}
+
+        <div className="flex justify-end gap-3">
+          <Button variant="secondary" onClick={onClose} disabled={busy}>Cancel</Button>
+          <Button onClick={save} disabled={busy}>{busy ? 'Saving…' : 'Save'}</Button>
+        </div>
+      </div>
+    </Modal>
   );
 }
 

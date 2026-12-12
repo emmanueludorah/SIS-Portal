@@ -146,6 +146,9 @@ CREATE TABLE IF NOT EXISTS exam_questions(exam_id INTEGER NOT NULL REFERENCES ex
 CREATE TABLE IF NOT EXISTS attempts(id INTEGER PRIMARY KEY, exam_id INTEGER NOT NULL REFERENCES exams(id) ON DELETE CASCADE, student_id TEXT NOT NULL, status TEXT NOT NULL, started TEXT NOT NULL, deadline TEXT NOT NULL,
   last_seen TEXT, submitted TEXT, qorder TEXT NOT NULL, perms TEXT NOT NULL, answers TEXT NOT NULL DEFAULT '{}', flags TEXT NOT NULL DEFAULT '[]', furthest INTEGER NOT NULL DEFAULT 0, warns INTEGER NOT NULL DEFAULT 0,
   auto INTEGER NOT NULL DEFAULT 0, objective INTEGER, objective_max INTEGER, theory REAL, theory_max INTEGER, ref TEXT, UNIQUE(exam_id, student_id));
+-- how a teacher settled a question after students sat the exam (one row per exam and question)
+CREATE TABLE IF NOT EXISTS exam_fixes(exam_id INTEGER NOT NULL REFERENCES exams(id) ON DELETE CASCADE, question_id INTEGER NOT NULL, action TEXT NOT NULL, answers TEXT,
+  note TEXT, by_name TEXT, at TEXT NOT NULL, old_answer INTEGER, bank INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(exam_id, question_id));
 CREATE TABLE IF NOT EXISTS audit(id INTEGER PRIMARY KEY, at TEXT NOT NULL, who TEXT NOT NULL, school_id INTEGER, school TEXT, msg TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS invoices(id TEXT PRIMARY KEY, school_id INTEGER NOT NULL REFERENCES schools(id), amount INTEGER NOT NULL, due TEXT NOT NULL, status TEXT NOT NULL, term TEXT);
 CREATE TABLE IF NOT EXISTS events(id INTEGER PRIMARY KEY, school_id INTEGER NOT NULL REFERENCES schools(id), title TEXT NOT NULL, category TEXT NOT NULL DEFAULT 'General',
@@ -427,17 +430,18 @@ function seed() {
     const bioStart = at(daysAgo(10), 10, 0);
     const e4 = addExam('SS 2 Biology Mid-term', 'SS 2A', 'Biology', 'Mr. Danjuma Musa', bioStart, new Date(bioStart.getTime() + 2 * 3600000), 60, 'Scheduled', 0, ['b1', 'b2']);
     // seeded submissions
-    const addAttempt = (exam, sid, answers, warns, auto, objective, objMax, theory, theoryMax, qorder, theoryText) => {
+    const addAttempt = (exam, sid, answers, warns, auto, objective, objMax, theory, theoryMax, qorder, theoryText, flags = []) => {
       const started = exam === e4 ? bioStart : at(now, now.getHours(), Math.max(0, now.getMinutes() - 14));
       const ans = Object.assign({}, answers); if (theoryText) ans[Q.b2] = theoryText;
       run(`INSERT INTO attempts(exam_id,student_id,status,started,deadline,last_seen,submitted,qorder,perms,answers,flags,furthest,warns,auto,objective,objective_max,theory,theory_max,ref)
-        VALUES(?,?,'Submitted',?,?,?,?,?,?,?,'[]',?,?,?,?,?,?,?,?)`, exam, sid, iso(started), iso(new Date(started.getTime() + 3600000)), iso(started), iso(new Date(started.getTime() + 20 * 60000)),
-        JSON.stringify(qorder), '{}', JSON.stringify(ans), qorder.length - 1, warns, auto, objective, objMax, theory, theoryMax, 'CBT-' + ri(100000, 999999));
+        VALUES(?,?,'Submitted',?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`, exam, sid, iso(started), iso(new Date(started.getTime() + 3600000)), iso(started), iso(new Date(started.getTime() + 20 * 60000)),
+        JSON.stringify(qorder), '{}', JSON.stringify(ans), JSON.stringify(flags), qorder.length - 1, warns, auto, objective, objMax, theory, theoryMax, 'CBT-' + ri(100000, 999999));
     };
     const mq = ['m1', 'm2', 'm3', 'm4', 'm5', 'm6', 'm7', 'm8'].map(k => Q[k]);
     const correct = { [Q.m1]: 1, [Q.m2]: 2, [Q.m3]: 0, [Q.m4]: 1, [Q.m5]: 2, [Q.m6]: 1, [Q.m7]: 2, [Q.m8]: 2 };
-    addAttempt(e1, 'SIS/24/003', correct, 0, 0, 8, 8, null, 0, mq);
-    addAttempt(e1, 'SIS/24/007', Object.assign({}, correct, { [Q.m5]: 0, [Q.m8]: 1 }), 3, 1, 6, 8, null, 0, mq);
+    // students flag questions they were unsure about; teachers see these under "Flagged questions"
+    addAttempt(e1, 'SIS/24/003', correct, 0, 0, 8, 8, null, 0, mq, null, [Q.m5]);
+    addAttempt(e1, 'SIS/24/007', Object.assign({}, correct, { [Q.m5]: 0, [Q.m8]: 1 }), 3, 1, 6, 8, null, 0, mq, null, [Q.m5, Q.m8]);
     [['SIS/24/501', 1, 6, 'It controls what enters and leaves the cell and protects the cell.'], ['SIS/24/502', 1, null, 'It holds the cell together.'], ['SIS/24/503', 0, null, 'The membrane lets water in.'], ['SIS/24/504', 1, null, 'Selective permeability; cell recognition.']]
       .forEach(([sid, a, th, txt]) => addAttempt(e4, sid, { [Q.b1]: a ? 1 : 0 }, 0, 0, a, 1, th, 10, [Q.b1, Q.b2], txt));
 
