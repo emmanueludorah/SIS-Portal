@@ -159,6 +159,9 @@ module.exports = function createPickup(ctx) {
       if (name.length < 2) fail(400, 'Enter the name of the person collecting the child.', { field: 'pcName' });
       const blocked = blockedFor(stu.id).find(b => b.name.toLowerCase() === name.toLowerCase());
       if (blocked) fail(403, `Do not release ${firstName(stu)} to ${blocked.name}. Call the parent and the School Admin.`);
+      // a phone release needs the full record: who, how they're related, and what the parent said
+      if (!rel) fail(400, 'Choose how this person is related to the child.', { field: 'pcRel' });
+      if (str(body.note, 200).length < 5) fail(400, 'Add a short note, e.g. when the parent called and what ID they showed.', { field: 'pcNote' });
     }
     const note = str(body.note, 200) || (method === 'phone' ? 'Parent approved by phone call' : null);
     const t = hhmm(new Date()), d = today();

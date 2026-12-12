@@ -1476,10 +1476,13 @@ describe('SIS full-stack integration', () => {
 
     // the parent approves someone new on the phone: released with a note, logged
     assert.equal((await req('POST', '/api/pickup/release', { studentId: 'NUR/26/002', method: 'phone', name: '' }, admin)).status, 400);
-    assert.equal((await req('POST', '/api/pickup/release', { studentId: 'NUR/26/002', method: 'phone', name: 'Mr. Femi Bello', rel: 'Uncle' }, admin)).status, 200);
+    // phone release: relationship and a note are required too
+    assert.equal((await req('POST', '/api/pickup/release', { studentId: 'NUR/26/002', method: 'phone', name: 'Mr. Femi Bello', note: 'Mother called at 2:10pm' }, admin)).status, 400);
+    assert.equal((await req('POST', '/api/pickup/release', { studentId: 'NUR/26/002', method: 'phone', name: 'Mr. Femi Bello', rel: 'Uncle' }, admin)).status, 400);
+    assert.equal((await req('POST', '/api/pickup/release', { studentId: 'NUR/26/002', method: 'phone', name: 'Mr. Femi Bello', rel: 'Uncle', note: 'Mother called at 2:10pm, showed ID card' }, admin)).status, 200);
     const day = (await req('GET', '/api/pickup/today', undefined, admin)).json;
     assert.equal(day.waiting.some(w => w.id.startsWith('NUR/26/')), false);
-    assert.equal(day.released.find(r => r.studentId === 'NUR/26/002').note, 'Parent approved by phone call');
+    assert.equal(day.released.find(r => r.studentId === 'NUR/26/002').note, 'Mother called at 2:10pm, showed ID card'); // the note typed at the gate is kept
 
     // one-day permission counts only today; removing a person tells the parent
     const oneDay = await req('POST', '/api/profile-link/pickup', { t: token, person: { name: 'Mr. Tunde', rel: 'Uncle', phone: '08037770000', photo: png, oneDay: true } });

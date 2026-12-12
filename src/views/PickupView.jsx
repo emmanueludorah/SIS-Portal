@@ -81,23 +81,33 @@ function AddPersonModal({ open, student, onClose, onSaved, onToast }) {
 // Released after the parent said yes on the phone
 function PhoneModal({ open, child, onClose, onRelease }) {
   const [v, setV] = useState({ name: '', rel: '', note: '' });
-  const [err, setErr] = useState('');
-  useEffect(() => { if (open) { setV({ name: '', rel: '', note: '' }); setErr(''); } }, [open]);
+  const [errs, setErrs] = useState({});
+  useEffect(() => { if (open) { setV({ name: '', rel: '', note: '' }); setErrs({}); } }, [open]);
   if (!child) return null;
+  const set = (k, val) => { setErrs(e => ({ ...e, [k]: '' })); setV(x => ({ ...x, [k]: val })); };
+  // all three are required: the release is logged and the parent is told who collected their child
+  const release = () => {
+    const e = {};
+    if (v.name.trim().length < 2) e.name = 'Enter their full name.';
+    if (!v.rel) e.rel = 'Choose how they are related to the child.';
+    if (v.note.trim().length < 5) e.note = 'Add a short note, e.g. when the parent called and what ID they showed.';
+    setErrs(e);
+    if (!Object.keys(e).length) onRelease({ method: 'phone', ...v });
+  };
   return (
     <Modal open={open} onClose={onClose} title="Parent approved on the phone">
       <div className="flex flex-col gap-4">
         <AlertBox kind="warn" label="Before you release" title={`Call the parent first${child.guardian?.phone ? ` on ${child.guardian.phone}` : ''}.`}>
           Only release {child.firstName} if the parent says yes and describes the person in front of you. This is logged with your name.
         </AlertBox>
-        <Field label="Name of the person collecting" id="pm-n" error={err}><input id="pm-n" className={inputCls(err)} value={v.name} onChange={e => { setErr(''); setV({ ...v, name: e.target.value }); }} /></Field>
-        <Field label="Relationship (optional)" id="pm-r">
-          <select id="pm-r" className={inputCls(false)} value={v.rel} onChange={e => setV({ ...v, rel: e.target.value })}><option value="">Choose…</option>{RELS.map(r => <option key={r}>{r}</option>)}</select>
+        <Field label="Name of the person collecting" id="pm-n" error={errs.name}><input id="pm-n" className={inputCls(errs.name)} value={v.name} onChange={e => set('name', e.target.value)} /></Field>
+        <Field label="Relationship" id="pm-r" error={errs.rel}>
+          <select id="pm-r" className={inputCls(errs.rel)} value={v.rel} onChange={e => set('rel', e.target.value)}><option value="">Choose…</option>{RELS.map(r => <option key={r}>{r}</option>)}</select>
         </Field>
-        <Field label="Note (optional)" id="pm-x" help="e.g. Mother called at 2:10pm, showed their ID card"><input id="pm-x" className={inputCls(false)} value={v.note} onChange={e => setV({ ...v, note: e.target.value })} /></Field>
+        <Field label="Note" id="pm-x" error={errs.note} help={errs.note ? '' : 'e.g. Mother called at 2:10pm, showed their ID card'}><input id="pm-x" className={inputCls(errs.note)} value={v.note} onChange={e => set('note', e.target.value)} /></Field>
         <div className="flex justify-end gap-3">
           <Button variant="secondary" onClick={onClose}>Cancel</Button>
-          <Button onClick={() => (v.name.trim().length < 2 ? setErr('Enter their full name.') : onRelease({ method: 'phone', ...v }))}>Release {child.firstName}</Button>
+          <Button onClick={release}>Release {child.firstName}</Button>
         </div>
       </div>
     </Modal>
