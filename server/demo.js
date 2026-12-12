@@ -174,6 +174,21 @@ module.exports = function addDemoExtras({ one, run, tx, ymd, hhmm, storage }) {
     const receipt = storage && storage.saveDataUrl(samplePdf(['SAMPLE RECEIPT (demo only, not a real payment)', 'Bank transfer to: SIS Demo, do not pay', 'From: Kings Crest College', 'Amount: NGN 5,375,000', 'Narration: INV-1051']), 'receipts');
     if (receipt && one("SELECT 1 FROM invoices WHERE id='INV-1051'")) run("INSERT INTO payments(reference,invoice_id,school_id,amount,provider,status,created,receipt,payer,sent_on,note) VALUES('BANK-INV-1051-demo','INV-1051',2,5375000,'Bank transfer','Pending',?,?,'Kings Crest College','" + ymd(now) + "','Paid from our school account at Zenith.')", ago(180), receipt);
 
+    // ---- Parent app: a short history for the Okafor family (Tobi and Chidera) so the demo app is not empty ----
+    // (taken from their last school day, so it matches the attendance the app shows)
+    if (one("SELECT name FROM sqlite_master WHERE type='table' AND name='family_messages'")) {
+      const fmt = hm => { const [h, m] = hm.split(':').map(Number); return `${h % 12 || 12}:${String(m).padStart(2, '0')} ${h < 12 ? 'AM' : 'PM'}`; };
+      const when = (date, hm) => { const [y, mo, d] = date.split('-').map(Number), [h, m] = hm.split(':').map(Number); return new Date(y, mo - 1, d, h, m); };
+      const msg = (sid, kind, body, w) => run('INSERT OR IGNORE INTO family_messages(school_id,student_id,kind,title,body,created,dedupe) VALUES(1,?,?,?,?,?,?)',
+        sid, kind, 'Greenfield Secondary School', body, iso(w), `demo:${kind}:${sid}`);
+      [['SIS/25/104', 'Tobi Okafor'], ['SIS/25/204', 'Chidera Okafor']].forEach(([sid, name]) => {
+        const a = one('SELECT date, arr, dep FROM attendance WHERE student_id=? AND arr IS NOT NULL AND dep IS NOT NULL ORDER BY date DESC LIMIT 1', sid);
+        if (!a) return;
+        msg(sid, 'Arrival', `Dear parent, ${name} arrived at Greenfield Secondary School at ${fmt(a.arr)}.`, when(a.date, a.arr));
+        msg(sid, 'Collected', `Dear parent, ${name} was collected from Greenfield Secondary School by Musa Danjuma (Driver) at ${fmt(a.dep)}.`, when(a.date, a.dep));
+      });
+    }
+
     // Sample bank details so visitors can see the Pay now screen (clearly not a real account)
     run("INSERT OR IGNORE INTO platform_settings(key,value) VALUES('bank',?)", JSON.stringify({
       bankName: 'Sample Bank (demo only)', accountName: 'SIS Demo, do not pay', accountNumber: '0000000000',

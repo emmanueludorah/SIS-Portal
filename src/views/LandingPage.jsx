@@ -1,8 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import {
-  ArrowDownRight, ArrowRight, Award, Bell, BookOpen, Building2, Check, Clock, CreditCard, FileText,
-  Baby, GraduationCap, LifeBuoy, Mail, MapPin, Menu, MonitorCheck, Phone, QrCode, ShieldCheck, Smartphone, Sparkles, Users, X, Zap
-} from 'lucide-react';
+import { ArrowDownRight, ArrowRight, Award, Bell, BookOpen, Building2, Check, Clock, CreditCard, FileText, Baby, GraduationCap, LifeBuoy, Mail, MapPin, Menu, MonitorCheck, Phone, QrCode, ShieldCheck, Smartphone, Sparkles, Users, X, Zap } from 'lucide-react';
 import { api } from '../lib/api';
 import { TERM_NAMES, isEmail, naira, pwChecklist, sessionNow, termNow } from '../lib/format';
 import { AlertBox, Field, Modal, PasswordInput, PasswordRules, inputCls } from '../components/ui';
@@ -15,24 +12,24 @@ import { prepareLogo } from '../lib/logo';
 /* ------------------------------------------------------------------ data */
 const NAV_ITEMS = [['platform', 'Platform'], ['roles', 'Roles'], ['pricing', 'Pricing'], ['about', 'Why SIS'], ['contact', 'Contact']];
 
-const KEYWORDS = ['Attendance', 'Results', 'Report cards', 'Early years', 'Safe pick-up', 'CBT exams', 'ID cards', 'Parent links', 'Promotion', 'Billing'];
+const KEYWORDS = ['Attendance', 'Results', 'Report cards', 'Early years', 'Safe pick-up', 'CBT exams', 'ID cards', 'Parent app', 'Promotion', 'Billing'];
 
 const MODULES = [
   { key: 'gate', icon: QrCode, name: 'Gate & attendance', tag: 'Check in', title: 'Attendance',
-    desc: 'QR ID cards are scanned at the gate. Parents get an SMS the moment their child arrives, is late or leaves.',
+    desc: 'QR ID cards are scanned at the gate. Parents get a free alert in the parent app the moment their child arrives, is late or leaves.',
     point: 'Know who is in school, in real time.', tint: '#E8F1F2' },
   { key: 'results', icon: Award, name: 'Results & report cards', tag: 'Assess', title: 'Report cards',
     desc: 'Teachers enter CA and exam scores. Class position, averages and cumulative results are worked out for you. Print a whole class in one click.',
     point: 'Days of calculation, done in seconds.', tint: '#EDF2F7' },
   { key: 'early', icon: Baby, name: 'Early years', tag: 'Nurture', title: 'Early years',
-    desc: 'Creche, Nursery and KG get skill-rating report cards (Emerging, Developing, Achieved), a class register for teachers, and safe pick-up: staff check a photo before releasing each child, and the parent gets an SMS.',
+    desc: 'Creche, Nursery and KG get skill-rating report cards (Emerging, Developing, Achieved), a class register for teachers, and safe pick-up: staff check a photo before releasing each child, and the parent gets an alert straight away.',
     point: 'Little ones, looked after properly.', tint: '#E8F1F2' },
   { key: 'cbt', icon: MonitorCheck, name: 'CBT exams', tag: 'Practice', title: 'CBT exams',
     desc: 'Question banks, timed exams, autosave and tab-switch warnings. Objective questions mark themselves.',
     point: 'Exams without the paper chase.', tint: '#E8F1F2' },
-  { key: 'parents', icon: Users, name: 'Parent links', tag: 'Connect', title: 'Parent links',
-    desc: 'Send each parent a private link. They add the photo and details from their phone, so your staff never type a profile.',
-    point: 'Your school live in 24 hours.', tint: '#EDF2F7' },
+  { key: 'parents', icon: Smartphone, name: 'Parent app', tag: 'Connect', title: 'Parent app',
+    desc: 'Every family gets your school’s own app on their phone, with your logo. Free alerts when children arrive and leave, results, the school calendar and safe pick-up. Parents also add their child’s photo and details, so your staff never type a profile.',
+    point: 'Parents in the loop, with no SMS bills.', tint: '#EDF2F7' },
   { key: 'promotion', icon: GraduationCap, name: 'Promotion', tag: 'Grow', title: 'Promotion',
     desc: 'Close the session in one go: promote, repeat or graduate whole classes, then start the new session.',
     point: 'A new session in minutes, not weeks.', tint: '#E8F1F2' },
@@ -45,14 +42,14 @@ const ROLES = [
   { icon: Building2, title: 'Proprietors & admins', points: ['Live attendance and results', 'Billing, invoices and payments', 'Promotion and student records'] },
   { icon: BookOpen, title: 'Teachers', points: ['Score entry in minutes', 'CBT tests and question banks', 'Class register and report comments'] },
   { icon: GraduationCap, title: 'Students', points: ['Results and report cards', 'Live CBT exams', 'Digital ID card'] },
-  { icon: Bell, title: 'Parents', points: ['Arrival, late and absence alerts', 'Choose who can pick up their child', "Complete their child's profile by phone"] }
+  { icon: Bell, title: 'Parents', points: ['The school’s app with free alerts', 'Results, calendar and safe pick-up', "Update their child's profile by phone"] }
 ];
 
 const PLANS_DATA = PLAN_LIST; // shared with the Billing page (src/lib/plans.js)
 
 const SETUP = [
   { t: 'Send us your Excel list', s: 'Students imported in one upload' },
-  { t: 'Parent links go out', s: 'By SMS or WhatsApp' },
+  { t: 'Parents get the app', s: 'One link on WhatsApp' },
   { t: 'Teachers start', s: 'Attendance and scores' },
   { t: 'First report cards', s: 'Printed in one click' }
 ];
@@ -267,7 +264,7 @@ function ModuleVisual({ k }) {
             <div className="mx-4 grid grid-cols-6 gap-1 p-2 rounded-lg bg-[#F2F5F7]">{Array.from({ length: 36 }, (_, i) => <span key={i} className={`aspect-square rounded-[2px] ${(i * 7 + (i % 5)) % 3 ? 'bg-[#0B2545]' : 'bg-transparent'}`} />)}</div>
           </div>
           <div className="lp-face absolute inset-0 rounded-2xl bg-[#0F9DA8] text-white flex flex-col items-center justify-center gap-2 shadow-[0_14px_28px_-22px_rgba(11,37,69,.3)]" style={{ transform: 'rotateY(180deg)' }}>
-            <Check className="w-10 h-10" /><span className="text-[15px] font-semibold">Arrived 7:42 AM</span><span className="lp-mono text-[9px]! text-white/80">SMS sent to parent</span>
+            <Check className="w-10 h-10" /><span className="text-[15px] font-semibold">Arrived 7:42 AM</span><span className="lp-mono text-[9px]! text-white/80">Parent alerted on app</span>
           </div>
         </div>
       </div>
@@ -298,7 +295,7 @@ function ModuleVisual({ k }) {
           ))}
         </Tilt>
         <div className="w-72 rounded-2xl bg-[#0B2545] text-white px-4 py-3 flex items-center gap-3 lp-float" style={{ '--fdur': '3.2s' }}>
-          <ShieldCheck className="w-5 h-5 text-[#5FD3DB] flex-none" /><span className="text-[12px] leading-4"><b className="block text-[13px]">Ada collected by Aunty Chioma</b><span className="text-white/70">2:41 PM · photo checked · SMS sent</span></span>
+          <ShieldCheck className="w-5 h-5 text-[#5FD3DB] flex-none" /><span className="text-[12px] leading-4"><b className="block text-[13px]">Ada collected by Aunty Chioma</b><span className="text-white/70">2:41 PM · photo checked · parent alerted</span></span>
         </div>
       </div>
     );

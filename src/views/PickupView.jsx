@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Camera, CameraOff, Phone, Printer, Search, ShieldCheck, Trash2, UserPlus } from 'lucide-react';
 import { api } from '../lib/api';
-import { fmtHM, initials } from '../lib/format';
+import { fmtHM, fmtWhen, initials } from '../lib/format';
 import { shrinkPhoto } from '../lib/photo';
 import { AlertBox, AlertIcon, Button, Card, Chip, ConfirmModal, EmptyBox, Field, Modal, PageHead, QrCode, Tabs, inputCls } from '../components/ui';
 
@@ -162,7 +162,12 @@ function ChildPanel({ v, onRelease, onAdd, onRemove, onPhone }) {
                 <div className="flex-1 min-w-0 flex flex-col gap-1">
                   <b className="text-[15px] text-[#0B2545] leading-5">{p.name}</b>
                   <span className="text-[13px] text-[#4A5C73]">{p.rel}{p.phone ? ` · ${p.phone}` : ''}</span>
-                  {p.oneDay ? <span><Chip label="Today only" kindOverride="Pending" /></span> : null}
+                  {p.oneDay || p.addedBy === 'parent' ? (
+                    <span className="flex gap-1.5 flex-wrap">
+                      {p.oneDay ? <Chip label="Today only" kindOverride="Pending" /> : null}
+                      {p.addedBy === 'parent' ? <Chip label="Added by parent" kindOverride="Answered" /> : null}
+                    </span>
+                  ) : null}
                   <div className="mt-auto flex items-center gap-1.5 pt-1">
                     <Button size="sm" disabled={!!v.collected} onClick={() => onRelease({ personId: p.id, method: 'list', who: p })}>Release to {shortName(p.name)}</Button>
                     <Button variant="ghost" size="sm" aria-label={`Remove ${p.name}`} onClick={() => onRemove(p)}><Trash2 size={15} /></Button>
@@ -172,7 +177,7 @@ function ChildPanel({ v, onRelease, onAdd, onRemove, onPhone }) {
             ))}
           </div>
         ) : (
-          <AlertBox kind="warn" label="No pick-up people" title="Nobody is on the list yet.">Ask the parent to add people from their profile link, or call them and use “Approved on the phone”.</AlertBox>
+          <AlertBox kind="warn" label="No pick-up people" title="Nobody is on the list yet.">Ask the parent to add people in the parent app or their profile link, or call them and use “Approved on the phone”.</AlertBox>
         )}
       </div>
       <div className="flex flex-wrap gap-2">
@@ -227,7 +232,11 @@ export function PickupView({ data, onToast }) {
   const inputRef = useRef(null);
   const lastRef = useRef(null); // how to refresh the open panel: { scan: code } | { id }
 
-  const loadDay = useCallback(() => api('GET', '/api/pickup/today').then(r => { setDay(r); setStages(s => s || r.stages); }).catch(e => onToast(e.message)), [onToast]);
+  const [changes, setChanges] = useState(null);
+  const loadDay = useCallback(() => {
+    api('GET', '/api/pickup/parent-changes').then(r => setChanges(r.changes)).catch(() => setChanges([]));
+    return api('GET', '/api/pickup/today').then(r => { setDay(r); setStages(s => s || r.stages); }).catch(e => onToast(e.message));
+  }, [onToast]);
   useEffect(() => { loadDay(); const t = setInterval(loadDay, 30000); return () => clearInterval(t); }, [loadDay]);
   useEffect(() => { if (tab === 'cards') api('GET', '/api/pickup/cards').then(r => setCards(r.cards)).catch(e => onToast(e.message)); }, [tab, onToast]);
 
@@ -306,7 +315,7 @@ export function PickupView({ data, onToast }) {
 
   return (
     <div className="flex flex-col gap-5">
-      <div className="no-print"><PageHead title="Safe pick-up" sub="Check who is collecting each child before they leave. Parents get an SMS the moment their child is released." /></div>
+      <div className="no-print"><PageHead title="Safe pick-up" sub="Check who is collecting each child before they leave. Parents get an alert in the parent app (or an SMS) the moment their child is released." /></div>
       <div className="no-print"><Tabs items={[['release', 'Release children'], ['cards', 'Pick-up cards'], ['settings', 'Settings']]} active={tab} onChange={setTab} /></div>
 
       {tab === 'release' ? (
@@ -395,6 +404,21 @@ export function PickupView({ data, onToast }) {
                 </div>
               ) : <p className="text-[13px] text-[#4A5C73]">Nobody collected yet today.</p>}
             </Card>
+            <Card title="Set up by parents">
+              {changes?.length ? (
+                <div className="flex flex-col gap-2.5 max-h-90 overflow-y-auto">
+                  {changes.map(x => (
+                    <button key={x.id} type="button" onClick={() => open({ id: x.studentId })} className="flex items-center gap-2.5 text-left text-[13px] leading-5 rounded-lg hover:bg-sis-tint px-1 py-1 -mx-1">
+                      <Face src={x.photo} name={x.name} className="w-9 h-10" text="text-[11px]" />
+                      <span className="min-w-0 flex-1">
+                        <b className={x.removed ? 'text-[#4A5C73] line-through' : 'text-[#0B2545]'}>{x.name}</b> <span className="text-[#4A5C73]">· {x.rel}{x.oneDay ? ' · today only' : ''}</span>
+                        <span className="block text-[#4A5C73]">{x.removed ? 'Removed from' : 'Can collect'} {x.child} ({x.cls}) · {fmtWhen(x.at)}</span>
+                      </span>
+                    </button>
+                  ))}
+                </div>
+              ) : <p className="text-[13px] text-[#4A5C73]">{changes ? 'When parents add people in the parent app, they show here and on each child’s list.' : 'Loading…'}</p>}
+            </Card>
           </div>
         </div>
       ) : tab === 'cards' ? (
@@ -405,7 +429,7 @@ export function PickupView({ data, onToast }) {
           </div>
           {!cards ? <p className="text-[14px] text-[#4A5C73]">Loading…</p> : cards.length ? (
             <div className="flex flex-wrap gap-4">{cards.map(c => <PickupCard key={c.code} card={c} school={data.school} />)}</div>
-          ) : <EmptyBox title="No pick-up cards yet" msg="Cards appear here when parents add pick-up people from their profile link, or when you add them on the Release tab." />}
+          ) : <EmptyBox title="No pick-up cards yet" msg="Cards appear here when parents add pick-up people in the parent app or their profile link, or when you add them on the Release tab." />}
         </div>
       ) : (
         <Card title="Which classes use safe pick-up?">
@@ -444,11 +468,11 @@ export function PickupPeopleCard({ studentId, onOpen }) {
         <div className="flex flex-col gap-2.5">
           {v.people.map(p => (
             <div key={p.id} className="flex items-center gap-2.5 text-[13px]"><Face src={p.photo} name={p.name} className="w-9 h-10" text="text-[11px]" />
-              <span className="min-w-0"><b className="text-[#0B2545]">{p.name}</b> <span className="text-[#4A5C73]">· {p.rel}{p.oneDay ? ' · today only' : ''}</span><span className="block text-[#4A5C73]">{p.phone}</span></span></div>
+              <span className="min-w-0"><b className="text-[#0B2545]">{p.name}</b> <span className="text-[#4A5C73]">· {p.rel}{p.oneDay ? ' · today only' : ''}{p.addedBy === 'parent' ? ' · added by parent' : ''}</span><span className="block text-[#4A5C73]">{p.phone}</span></span></div>
           ))}
           {v.blocked.map(p => <div key={p.id} className="text-[13px] text-sis-danger font-semibold">Do not release to {p.name}</div>)}
         </div>
-      ) : <p className="text-[13px] text-[#4A5C73]">{v.enabled ? 'No pick-up people yet. The parent can add them from their profile link.' : 'Safe pick-up is off for this class.'}</p>}
+      ) : <p className="text-[13px] text-[#4A5C73]">{v.enabled ? 'No pick-up people yet. The parent can add them in the parent app or their profile link.' : 'Safe pick-up is off for this class.'}</p>}
       {v.collected ? <p className="text-[12px] text-[#166534] mt-2">Collected today by {v.collected.name} at {timeOf(v.collected.at)}</p> : null}
     </Card>
   );

@@ -19,3 +19,25 @@ export function shrinkPhoto(file) {
     reader.readAsDataURL(file);
   });
 }
+
+// A square 512px PNG app icon from the school logo (logo centred on white with a margin),
+// used as the parent app's Home Screen icon
+export function makeAppIcon(src) {
+  return new Promise((resolve, reject) => {
+    const img = new Image();
+    img.onerror = () => reject(new Error('Could not read the logo.'));
+    img.onload = () => {
+      const size = 512, box = size * 0.76, r = Math.min(box / img.naturalWidth, box / img.naturalHeight);
+      const w = img.naturalWidth * r, h = img.naturalHeight * r;
+      const c = document.createElement('canvas');
+      c.width = c.height = size;
+      const g = c.getContext('2d');
+      g.fillStyle = '#FFFFFF';
+      g.fillRect(0, 0, size, size);
+      g.imageSmoothingQuality = 'high';
+      g.drawImage(img, (size - w) / 2, (size - h) / 2, w, h);
+      resolve(c.toDataURL('image/png'));
+    };
+    img.src = src;
+  });
+}

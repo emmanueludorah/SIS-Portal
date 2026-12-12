@@ -27,6 +27,7 @@ import { RC_DEFAULT, RC_PRESETS, ReportCardSheet, ReportColourPreview, SchoolLog
 import { ReportCardsPanel } from './ReportCardsPanel';
 import { StudentImportModal } from './StudentImportModal';
 import { ParentLinksModal } from './ParentLinksModal';
+import { ParentAppModal } from './ParentAppModal';
 import { SchoolCalendar } from '../components/SchoolCalendar';
 import { ScoreSetupCard } from '../components/ScoreSetupCard';
 import { ExportDataCard } from '../components/DataTools';
@@ -50,6 +51,7 @@ export function AdminViews({ screen, data, onNav, onReload, onToast }) {
   const [linkModal, setLinkModal] = useState(null);
   const [importOpen, setImportOpen] = useState(false);
   const [linksOpen, setLinksOpen] = useState(false);
+  const [appOpen, setAppOpen] = useState(false);
   const [upgrade, setUpgrade] = useState(null); // feature the school's plan doesn't include
 
   // students
@@ -654,7 +656,7 @@ export function AdminViews({ screen, data, onNav, onReload, onToast }) {
                 ]}
               />
               <AlertBox kind="info" title="Guardians have no login">
-                They are notified by SMS and email on arrival, late arrival and departure.
+                They are alerted in the parent app (free), or by SMS and email, on arrival, late arrival and departure.
               </AlertBox>
             </Card>
             <PickupPeopleCard studentId={profileStu.id} onOpen={() => onNav('pickup')} />
@@ -904,12 +906,14 @@ export function AdminViews({ screen, data, onNav, onReload, onToast }) {
           sub={`${liveStats.active.toLocaleString('en-NG')} active students`}
           actions={
             <div className="flex gap-2 flex-wrap">
+              <Button variant="secondary" onClick={() => (canUse(data, 'parentApp') ? setAppOpen(true) : setUpgrade('parentApp'))}>Parent app{canUse(data, 'parentApp') ? null : <Lock size={14} className="opacity-60" />}</Button>
               <Button variant="secondary" onClick={() => (canUse(data, 'parentLinks') ? setLinksOpen(true) : setUpgrade('parentLinks'))}>Parent links{canUse(data, 'parentLinks') ? null : <Lock size={14} className="opacity-60" />}</Button>
               <Button variant="secondary" onClick={() => setImportOpen(true)}>Import from Excel</Button>
               <Button onClick={() => openAddStudent()}>Register student</Button>
             </div>
           }
         />
+        <ParentAppModal open={appOpen} onClose={() => setAppOpen(false)} onToast={onToast} />
         <ParentLinksModal open={linksOpen} onClose={() => setLinksOpen(false)} classes={data.classes.map(c => c.name)} onReload={onReload} onToast={onToast} />
         <UpgradeModal feature={upgrade} current={data.school.plan} onClose={() => setUpgrade(null)} onNav={onNav} />
         <StudentImportModal open={importOpen} onClose={() => setImportOpen(false)} classes={data.classes.map(c => c.name)} onReload={onReload} onToast={onToast} />
@@ -2075,7 +2079,7 @@ export function AdminViews({ screen, data, onNav, onReload, onToast }) {
     const rows = data.notifs.filter(n => notifFilter === 'All' || n.status === notifFilter);
     return (
       <>
-        <PageHead title="Notifications" sub="SMS and email delivery to registered guardians" crumbs="Notifications / Delivery log" />
+        <PageHead title="Notifications" sub="Parent app, SMS and email delivery to registered guardians" crumbs="Notifications / Delivery log" />
         <AlertBox kind="info" title="Attendance is always kept">
           If a message fails, the attendance record stays saved. Retry from here.
         </AlertBox>
@@ -2616,6 +2620,11 @@ export function AdminViews({ screen, data, onNav, onReload, onToast }) {
         <UpgradePanel compact feature="alerts" current={data.school.plan} onNav={onNav} />
       ) : (
         <>
+          {canUse(data, 'parentApp') ? (
+            <AlertBox kind="info" title="Parents with the parent app get alerts free">
+              Every alert that is on goes to the parent app first. When the parent&rsquo;s phone gets it, no SMS is sent, so you only pay for SMS to parents without the app. Send the app link from Students → Parent app.
+            </AlertBox>
+          ) : null}
           <AlertChannelsCard
             value={nVal.channels}
             onChange={c => setNotifCfg({ ...nVal, channels: c })}
